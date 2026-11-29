@@ -680,7 +680,7 @@ async function main() {
   assert.equal(typeof reorder.props.onMove,'function');assert.equal(reorder.props.active.value,null)
   assert.deepEqual(Array.from(reorder.props.data,a=>a.id),['p0','p1','p2','p3'])
   const card=reorder.props.builder(reorder.props.data[0],0)
-  assert.equal(card.key,'p0');assert.equal(card.props.children.props.children,'1. Codex · 匿名0')
+  assert.equal(card.key,'p0');assert.ok(expand(card).includes('1.')&&expand(card).includes('匿名0'))
   const cardMods=card.props.modifiers.calls
   assert.equal(JSON.stringify(cardMods.find(c=>c[0]==='contentShape')[1]),JSON.stringify({kind:'dragPreview',shape:{type:'rect',cornerRadius:12}}))
   assert.equal(cardMods.find(c=>c[0]==='background')[1].props.cornerRadius,12)
@@ -692,7 +692,7 @@ async function main() {
   const move=(from,to)=>{page=pageTree(dest);reorder=page.find(x=>x.type==='ReorderableForEach');reorder.props.onMove(from,to);page=pageTree(dest);reorder=page.find(x=>x.type==='ReorderableForEach')}
   move([0],2) // down
   assert.deepEqual(ids(),['p1','p2','p0','p3']);assert.deepEqual(Array.from(reorder.props.data,a=>a.id),ids())
-  assert.equal(reorder.props.builder(reorder.props.data[2],2).props.children.props.children,'3. Codex · 匿名0')
+  {const moved=expand(reorder.props.builder(reorder.props.data[2],2));assert.ok(moved.includes('3.')&&moved.includes('匿名0'))}
   assert.ok(linesIn(render()).some(l=>l.n==='3.'&&l.icon==='codex'&&l.name==='匿名0')) // Form summary updated via onSaved
   assert.deepEqual(Array.from(api.widgetAccounts(accounts),a=>a.id),['p1','p2','p0','p3'])
   assert.deepEqual(Array.from(api.widgetAccounts(accounts,'3,1'),a=>a.id),['p0','p1'])

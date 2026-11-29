@@ -61,7 +61,8 @@ const ORANGE = C("#D9770B", "#FF9F0A")
 const RED = C("#D93025", "#FF453A")
 const SEG_OFF = C("rgba(0, 0, 0, 0.13)", "rgba(255, 255, 255, 0.14)")
 const DIVIDER = C("rgba(0, 0, 0, 0.08)", "rgba(255, 255, 255, 0.10)")
-const PILL_BG = C("rgba(10, 132, 255, 0.12)", "rgba(64, 156, 255, 0.20)")
+const TILE_BG = C("rgba(0, 0, 0, 0.035)", "rgba(255, 255, 255, 0.06)")
+const PILL_BG = C("rgba(10, 132, 255, 0.11)", "rgba(64, 156, 255, 0.19)")
 const MUTED_PILL_BG = C("rgba(0, 0, 0, 0.06)", "rgba(255, 255, 255, 0.11)")
 const GREEN_PILL_BG = C("rgba(46, 158, 79, 0.13)", "rgba(126, 217, 87, 0.18)")
 const ORANGE_PILL_BG = C("rgba(217, 119, 11, 0.12)", "rgba(255, 159, 10, 0.18)")
@@ -83,8 +84,14 @@ function cacheRateText(m: Metric): string {
   return inputSide > 0 ? (m.cacheReadTokens / inputSide * 100).toFixed(1) + "%" : "--"
 }
 function Pill({ text, color = SUB, bg = MUTED_PILL_BG }: { text: string; color?: DC; bg?: DC }) {
-  return <HStack fixedSize={{ horizontal: true, vertical: true }} background={<RoundedRectangle cornerRadius={6} fill={bg} />}>
+  return <HStack fixedSize={{ horizontal: true, vertical: true }} background={<RoundedRectangle cornerRadius={5} fill={bg} />}>
     <Text font={10} fontWeight="semibold" monospacedDigit foregroundStyle={color} lineLimit={1} padding={{ horizontal: 6, vertical: 2 }}>{text}</Text>
+  </HStack>
+}
+function StatusNotice({ text, icon = "exclamationmark.triangle.fill", color = ORANGE }: { text: string; icon?: string; color?: DC | string }) {
+  return <HStack spacing={7} padding={{ vertical: 2 }}>
+    <Image systemName={icon} font={12} foregroundStyle={color} />
+    <Text font={12} foregroundStyle={color} fixedSize={{ horizontal: false, vertical: true }}>{text}</Text>
   </HStack>
 }
 // Matches widget.tsx SegBar: lit body uses FG, rightmost lit head uses status color, unlit uses SEG_OFF.
@@ -116,11 +123,11 @@ function MiniQuotaBlock({ label, remaining, resetsAt, fmt, muted = false }: { la
   const countdown = fmt(resetsAt)
   const showReset = countdown !== "--" && countdown !== "--:--"
   return <VStack alignment="leading" spacing={4} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
-    <HStack spacing={4}>
-      <Text font={11} fontWeight="medium" monospaced foregroundStyle={SUB} lineLimit={1}>{label}</Text>
-      {showReset ? <Text font={10} monospacedDigit foregroundStyle={SUB} lineLimit={1}>{countdown}</Text> : null}
+    <HStack spacing={3}>
+      <Text font={11} fontWeight="semibold" monospaced foregroundStyle={SUB} lineLimit={1}>{label}</Text>
+      {showReset ? <Text font={10} monospacedDigit foregroundStyle={SUB} lineLimit={1}>{`· ${countdown}`}</Text> : null}
       <Spacer />
-      <Text font={11} fontWeight="semibold" monospacedDigit foregroundStyle={muted ? SUB : quotaColor(remaining)} lineLimit={1}>{fmtPct(remaining)}</Text>
+      <Text font={12} fontWeight="bold" monospacedDigit foregroundStyle={muted ? SUB : quotaColor(remaining)} lineLimit={1}>{fmtPct(remaining)}</Text>
     </HStack>
     <MiniQuotaBar remaining={remaining} muted={muted} />
   </VStack>
@@ -133,9 +140,9 @@ function AccountDashboardMeta({ acc }: { acc?: Account }) {
     const checkedIn = checkin === "已签到"
     const pct = c?.reliable && typeof c.remaining === "number" && typeof c.capacity === "number" && c.capacity > 0
       ? (c.remaining / c.capacity) * 100 : null
-    return c ? <VStack alignment="leading" spacing={4}>
+    return c ? <VStack alignment="leading" spacing={5}>
       <HStack spacing={6}>
-        <Text font={12} fontWeight="semibold" monospacedDigit foregroundStyle={exhausted ? SUB : FG} lineLimit={1}>
+        <Text font={13} fontWeight="semibold" monospacedDigit foregroundStyle={exhausted ? SUB : FG} lineLimit={1}>
           {`剩余积分 ${c.reliable ? fmtWorkBuddyNumber(c.remaining) : "未提供"}`}
         </Text>
         <Spacer />
@@ -151,9 +158,9 @@ function AccountDashboardMeta({ acc }: { acc?: Account }) {
     const subText = b?.money?.length ? b.money.map(m => b.auth === "网页Token"
       ? `近7日 ${fmtDeepSeekMoney(m.currency, m.weekCost)}`
       : `充值 ${fmtDeepSeekMoney(m.currency, m.toppedUp)} · 赠送 ${fmtDeepSeekMoney(m.currency, m.granted)}`).join(" · ") : ""
-    return moneyText ? <VStack alignment="leading" spacing={2}>
+    return moneyText ? <VStack alignment="leading" spacing={3}>
       <HStack spacing={6}>
-        <Text font={12} fontWeight="semibold" monospacedDigit foregroundStyle={FG} lineLimit={1}>{`余额 ${moneyText}`}</Text>
+        <Text font={13} fontWeight="semibold" monospacedDigit foregroundStyle={FG} lineLimit={1}>{`余额 ${moneyText}`}</Text>
         <Spacer />
         {b?.auth ? <Pill text={b.auth} /> : null}
       </HStack>
@@ -163,7 +170,7 @@ function AccountDashboardMeta({ acc }: { acc?: Account }) {
   }
   if (acc && (acc.fiveHour?.remainingPercent != null || acc.sevenDay?.remainingPercent != null)) {
     return <VStack alignment="leading" spacing={4}>
-      <HStack spacing={12}>
+      <HStack spacing={14}>
         <MiniQuotaBlock label="5h" remaining={acc.fiveHour?.remainingPercent ?? null} resetsAt={acc.fiveHour?.resetsAt ?? null} fmt={fmtReset} muted={exhausted} />
         <MiniQuotaBlock label="7d" remaining={acc.sevenDay?.remainingPercent ?? null} resetsAt={acc.sevenDay?.resetsAt ?? null} fmt={fmtResetDays} muted={exhausted} />
       </HStack>
@@ -194,39 +201,43 @@ function DashboardHeroCard({ source, statisticsSource, accountCount, hiddenCount
     <Text font={10} foregroundStyle={SUB} lineLimit={1}>{label}</Text>
     <Text font={12} fontWeight="semibold" monospacedDigit foregroundStyle={FG} lineLimit={1} minScaleFactor={0.7}>{value}</Text>
   </VStack>
-  const periodRow = (title: string, m: Metric, badge?: string) => <VStack alignment="leading" spacing={7}>
+  const periodRow = (title: string, m: Metric, primary = false) => <VStack alignment="leading" spacing={6}>
     <HStack spacing={6}>
-      <Text font={12} fontWeight="semibold" foregroundStyle={SUB}>{title}</Text>
-      <Pill text={`请求 ${fmtTokens(m.requests)}`} />
-      {badge ? <Pill text={badge} color={ACCENT} bg={PILL_BG} /> : null}
+      <RoundedRectangle cornerRadius={1.5} fill={primary ? FG : SUB} frame={{ width: 3, height: 12 }} />
+      <Text font={13} fontWeight="semibold" foregroundStyle={FG}>{title}</Text>
+      <Text font={11} monospacedDigit foregroundStyle={SUB}>{`· 请求 ${fmtTokens(m.requests)}`}</Text>
       <Spacer />
-      <Text font={18} fontWeight="bold" monospacedDigit foregroundStyle={FG} lineLimit={1} minScaleFactor={0.75}>{fmtUsd(m.costUsd)}</Text>
+      <Text font={19} fontWeight="bold" monospacedDigit foregroundStyle={FG} lineLimit={1} minScaleFactor={0.75}>{fmtUsd(m.costUsd)}</Text>
     </HStack>
-    <HStack spacing={6}>
-      {metricCell("输入", fmtTokens(m.inputTokens))}
-      {metricCell("输出", fmtTokens(m.outputTokens))}
-      {metricCell("缓存", fmtTokens(m.cacheReadTokens + m.cacheCreationTokens))}
-      {metricCell("缓存率", cacheRateText(m))}
-      {metricCell("Token", fmtTokens(m.totalTokens))}
+    <HStack frame={{ maxWidth: "infinity", alignment: "leading" as any }} background={<RoundedRectangle cornerRadius={9} fill={TILE_BG} />}>
+      <HStack spacing={6} padding={{ horizontal: 10, vertical: 8 }} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
+        {metricCell("输入", fmtTokens(m.inputTokens))}
+        {metricCell("输出", fmtTokens(m.outputTokens))}
+        {metricCell("缓存", fmtTokens(m.cacheReadTokens + m.cacheCreationTokens))}
+        {metricCell("缓存率", cacheRateText(m))}
+        {metricCell("Token", fmtTokens(m.totalTokens))}
+      </HStack>
     </HStack>
   </VStack>
   return <VStack alignment="leading" spacing={10} padding={{ vertical: 4 }} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
     <HStack spacing={6}>
-      <Image systemName="gauge.with.dots.needle.67percent" font={14} foregroundStyle={ACCENT} />
+      <Image systemName="gauge.with.dots.needle.67percent" font={14} foregroundStyle={FG} />
       <Text font={15} fontWeight="bold">{sourceLabel}</Text>
-      <Pill text={`${accountCount} 账号`} color={ACCENT} bg={PILL_BG} />
+      <Pill text={`${accountCount} 账号`} />
       {hiddenCount > 0 ? <Pill text={`${hiddenCount} 隐藏`} /> : null}
       <Spacer />
-      <Text font={11} monospacedDigit foregroundStyle={SUB}>{latestAt ? `更新 ${fmtTime(latestAt)}` : "本机缓存"}</Text>
+      <Pill text={statsLabel} />
+      <Text font={11} monospacedDigit foregroundStyle={SUB}>{latestAt ? fmtTime(latestAt) : "本机缓存"}</Text>
     </HStack>
     <Rectangle fill={DIVIDER} frame={{ maxWidth: "infinity", height: 1 }} />
-    {overview.today && overview.month ? <>
-      {periodRow("今日用量", overview.today, statsLabel)}
-      <Rectangle fill={DIVIDER} frame={{ maxWidth: "infinity", height: 1 }} />
-      {periodRow("本月用量", overview.month)}
-    </> : <HStack spacing={8} padding={{ vertical: 2 }}>
-      <Image systemName="chart.bar.xaxis" font={13} foregroundStyle={SUB} />
-      <Text font={12} foregroundStyle={SUB} lineLimit={2}>{`今日/本月统计暂未缓存（${statsLabel}），点击右上角刷新获取`}</Text>
+    {overview.today && overview.month ? <VStack alignment="leading" spacing={10}>
+      {periodRow("今日", overview.today, true)}
+      {periodRow("本月", overview.month, false)}
+    </VStack> : <HStack frame={{ maxWidth: "infinity", alignment: "leading" as any }} background={<RoundedRectangle cornerRadius={9} fill={TILE_BG} />}>
+      <HStack spacing={8} padding={{ horizontal: 10, vertical: 9 }} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
+        <Image systemName="chart.bar.xaxis" font={13} foregroundStyle={SUB} />
+        <Text font={12} foregroundStyle={SUB} lineLimit={2}>{`今日/本月统计暂未缓存（${statsLabel}），点击右上角刷新获取`}</Text>
+      </HStack>
     </HStack>}
   </VStack>
 }
@@ -247,8 +258,6 @@ function AccountLine({ index, provider, name, fixed = false }: { index: number; 
     {nameText}
   </HStack>
 }
-const accountLabel = (a: Account, i: number) => `${i + 1}. ${providerWord(a.provider)} · ${a.name}`
-
 // Separate ScrollView: ReorderableForEach stays outside List/Form.
 function AccountOrderPage({ source, onSaved, expectedScope }: { source: DataSource; onSaved: (next: Account[]) => void; expectedScope?: number }) {
   const data = useObservable<Account[]>(() => managementAccounts())
@@ -270,14 +279,18 @@ function AccountOrderPage({ source, onSaved, expectedScope }: { source: DataSour
     void Widget.reloadAll()
   }
   return <ScrollView navigationTitle={"账号排序"} navigationBarTitleDisplayMode={"inline"}>
-    <VStack alignment="leading" spacing={10} padding>
-      <Text font={13} foregroundStyle={"secondaryLabel"}>长按账号卡片拖到新位置，松手即保存。小号默认显示前2个、中大号前4个；数字参数按此序号。</Text>
+    <VStack alignment="leading" spacing={12} padding>
+      <HStack spacing={8} padding={{ horizontal: 12, vertical: 10 }} frame={{ maxWidth: "infinity", alignment: "leading" as any }} background={<RoundedRectangle cornerRadius={10} fill={TILE_BG} />}>
+        <Image systemName="arrow.up.arrow.down" font={13} foregroundStyle={SUB} />
+        <Text font={12} foregroundStyle={SUB}>长按账号卡片拖到新位置，松手即保存。小号默认显示前 2 个、中大号前 4 个；数字参数按此序号。</Text>
+      </HStack>
       {data.value.length ? <LazyVGrid columns={[{ size: { type: "flexible" } }]} spacing={8}>
         <ReorderableForEach
           active={active}
           data={data.value}
-          builder={(a: Account, i: number) => <VStack
+          builder={(a: Account, i: number) => <HStack
             key={a.id}
+            spacing={8}
             modifiers={modifiers()
               .frame({ maxWidth: "infinity", alignment: "leading" as any })
               .padding({ horizontal: 14, vertical: 12 })
@@ -285,11 +298,16 @@ function AccountOrderPage({ source, onSaved, expectedScope }: { source: DataSour
                 fill={active.value?.id === a.id ? "tertiarySystemFill" : "secondarySystemGroupedBackground"} />)
               .contentShape({ kind: "dragPreview", shape: { type: "rect", cornerRadius: 12 } })}
           >
-            {a.provider === "workbuddy" || a.provider === "antigravity" ? <AccountLine index={i} provider={a.provider} name={a.provider === "workbuddy" ? `WorkBuddy · ${a.name}` : a.name} /> : <Text>{accountLabel(a, i)}</Text>}
-          </VStack>}
+            <AccountLine index={i} provider={a.provider} name={a.name} />
+            <Spacer />
+            <Image systemName="line.3.horizontal" font={13} foregroundStyle={SUB} />
+          </HStack>}
           onMove={onMove}
         />
-      </LazyVGrid> : <Text>连接成功后显示账号列表</Text>}
+      </LazyVGrid> : <HStack spacing={8} padding={{ vertical: 8 }}>
+        <Image systemName="tray" font={14} foregroundStyle={SUB} />
+        <Text font={13} foregroundStyle={SUB}>连接成功后显示账号列表</Text>
+      </HStack>}
     </VStack>
   </ScrollView>
 }
@@ -373,12 +391,14 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
     return beijingTime(at)
   }
   const identityHeader = <Section>
-    <HStack spacing={10} padding={{ vertical: 2 }}>
-      <ProviderMark provider={account.provider} size={22} />
-      <VStack alignment="leading" spacing={3}>
-        <Text font={15} fontWeight="semibold" fixedSize={{ horizontal: false, vertical: true }}>{account.name}</Text>
+    <HStack spacing={12} padding={{ vertical: 4 }}>
+      <HStack frame={{ width: 38, height: 38 }} background={<RoundedRectangle cornerRadius={10} fill={TILE_BG} />}>
+        <ProviderMark provider={account.provider} size={22} />
+      </HStack>
+      <VStack alignment="leading" spacing={4}>
+        <Text font={16} fontWeight="semibold" fixedSize={{ horizontal: false, vertical: true }}>{account.name}</Text>
         <HStack spacing={6}>
-          <Pill text={providerWord(account.provider)} color={ACCENT} bg={PILL_BG} />
+          <Pill text={providerWord(account.provider)} color={FG} bg={MUTED_PILL_BG} />
           <Pill text={sourceLabel} />
           {account.enabled && !account.available ? <Pill text="不可用" color={RED} bg={RED_PILL_BG} /> : null}
         </HStack>
@@ -386,10 +406,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
       <Spacer />
     </HStack>
   </Section>
-  const warningRow = (msg: string) => <HStack spacing={7} padding={{ vertical: 2 }}>
-    <Image systemName="exclamationmark.triangle.fill" font={13} foregroundStyle={ORANGE} />
-    <Text font={12} foregroundStyle={ORANGE} fixedSize={{ horizontal: false, vertical: true }}>{msg}</Text>
-  </HStack>
+  const warningRow = (msg: string) => <StatusNotice text={msg} />
   if (account.provider === "workbuddy") {
     const c = account.credits
     const checkinText = fmtWorkBuddyCheckin(c?.checkin)
@@ -482,9 +499,9 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
         const remaining = typeof w?.remainingPercent === "number" && Number.isFinite(w.remainingPercent) ? w.remainingPercent : null
         const countdown = fmtCountdown(w?.resetsAt ?? null)
         const showCountdown = countdown !== "--" && countdown !== "--:--"
-        return <VStack key={label} alignment="leading" spacing={7} padding={{ vertical: 4 }}>
+        return <VStack key={label} alignment="leading" spacing={6} padding={{ vertical: 4 }}>
           <HStack spacing={8}>
-            <Pill text={label} color={ACCENT} bg={PILL_BG} />
+            <Pill text={label} color={FG} bg={MUTED_PILL_BG} />
             <Text font={15} fontWeight="bold" monospacedDigit foregroundStyle={exhausted ? SUB : quotaColor(remaining)}>{`剩余额度 ${percent(w?.remainingPercent)}`}</Text>
             <Spacer />
             {showCountdown ? <Pill text={countdown} /> : null}
@@ -871,7 +888,7 @@ function SettingsView() {
     }} />
   ] }}>
     <NavigationLink destination={<WidgetNamePage account={a} source={source} expectedScope={listScope} onSaved={() => { if (getSource() === source && accountScope(source) === listScope) setAccounts(cachedAccounts()) }} />}>
-      <VStack alignment="leading" spacing={6} padding={{ vertical: 3 }}>
+      <VStack alignment="leading" spacing={7} padding={{ vertical: 4 }}>
         <AccountHeaderLine index={i} provider={a.provider} name={a.name} alias={widgetNames[a.id] || ""} acc={a} />
         <AccountDashboardMeta acc={a} />
       </VStack>
@@ -902,7 +919,7 @@ function SettingsView() {
         }} />
         ] }}>
           <NavigationLink destination={<WidgetNamePage account={detailAcc} source="official" onSaved={() => setAccounts(cachedAccounts())} />}>
-            <VStack alignment="leading" spacing={6} padding={{ vertical: 3 }}>
+            <VStack alignment="leading" spacing={7} padding={{ vertical: 4 }}>
               <AccountHeaderLine index={i} provider={a.provider} name={a.provider === "claude" ? a.email || "邮箱未提供" : a.name} fixed alias={widgetNames[a.id] || ""} acc={detailAcc} />
               <AccountDashboardMeta acc={detailAcc} />
             </VStack>
@@ -956,40 +973,40 @@ function SettingsView() {
         </HStack>
         {loginProvider === "deepseek" && dsAdding ? <>
           <SecureField title="DeepSeek凭据" value={dsToken} onChanged={setDSToken} prompt="填入api key" />
-          <Button title="保存" disabled={busy || !!claude} action={async () => {
+          <Button title="保存" systemImage="checkmark.circle.fill" disabled={busy || !!claude} action={async () => {
             if (!auth.alive || busy || auth.running || auth.claude || getSource() !== "official" || loginProvider !== "deepseek" || !dsAdding) return
             try { addDeepSeekAccount("DeepSeek", "api", dsToken); setDSAdding(false); setDSToken(""); setLogins(officialAccounts()); await test() }
             catch { /* invalid input is not saved */ }
           }} />
         </> : null}
-        {loginProvider === "claude" && claudeCooling ? <Text font={12} foregroundStyle={ORANGE}>{claudeCooldownMessage()}</Text> : null}
-        {loginProvider === "claude" && claudeProgress && claudeProgress !== "等待Claude回调（尚未收到）" ? <Text font={12} foregroundStyle={SUB}>{claudeProgress}</Text> : null}
-        {wbPreparing ? <Button title="取消登录" action={() => { stopAuth(); setBusy(false) }} /> : null}
+        {loginProvider === "claude" && claudeCooling ? <StatusNotice text={claudeCooldownMessage()} icon="clock.fill" color={ORANGE} /> : null}
+        {loginProvider === "claude" && claudeProgress && claudeProgress !== "等待Claude回调（尚未收到）" ? <StatusNotice text={claudeProgress} icon="info.circle" color={SUB} /> : null}
+        {wbPreparing ? <Button title="取消登录" role="destructive" action={() => { stopAuth(); setBusy(false) }} /> : null}
         {workbuddy ? <>
-          <Button title="点击登录" action={openWorkBuddy} disabled={busy} />
-          <Button title="取消登录" action={() => { stopAuth(); auth.running = false; setBusy(false) }} />
+          <Button title="点击登录" systemImage="safari" action={openWorkBuddy} disabled={busy} />
+          <Button title="取消登录" role="destructive" action={() => { stopAuth(); auth.running = false; setBusy(false) }} />
         </> : null}
         {agBrowser ? <>
-          <Button title="点击登录" action={() => openLoopback("antigravity")} disabled={busy} />
-          {browserError ? <Text font={12} foregroundStyle="systemRed">{browserError}</Text> : null}
-          <Button title="取消登录" action={() => { stopAuth(); setBusy(false) }} />
+          <Button title="点击登录" systemImage="safari" action={() => openLoopback("antigravity")} disabled={busy} />
+          {browserError ? <StatusNotice text={browserError} icon="exclamationmark.circle.fill" color="systemRed" /> : null}
+          <Button title="取消登录" role="destructive" action={() => { stopAuth(); setBusy(false) }} />
         </> : null}
         {codexBrowser ? <>
-          <Button title="点击登录" action={() => openLoopback("codex")} disabled={busy} />
-          {browserError ? <Text font={12} foregroundStyle="systemRed">{browserError}</Text> : null}
-          <Button title="取消登录" action={() => { stopAuth(); setBusy(false) }} />
+          <Button title="点击登录" systemImage="safari" action={() => openLoopback("codex")} disabled={busy} />
+          {browserError ? <StatusNotice text={browserError} icon="exclamationmark.circle.fill" color="systemRed" /> : null}
+          <Button title="取消登录" role="destructive" action={() => { stopAuth(); setBusy(false) }} />
         </> : null}
         {claude ? <>
-          {claude.fallback ? <Text font={12} foregroundStyle="secondaryLabel">{claude.fallback}</Text> : null}
-          <Button title="点击登录" action={() => openClaude()} disabled={busy} />
-          {browserError ? <Text font={12} foregroundStyle="systemRed">{browserError}</Text> : null}
+          {claude.fallback ? <StatusNotice text={claude.fallback} icon="info.circle" color={SUB} /> : null}
+          <Button title="点击登录" systemImage="safari" action={() => openClaude()} disabled={busy} />
+          {browserError ? <StatusNotice text={browserError} icon="exclamationmark.circle.fill" color="systemRed" /> : null}
           {claude.manual ? <>
             <SecureField title="本次完整授权码" value={claudeCode} onChanged={setClaudeCode} prompt="code#state" />
-            <Button title="完成Claude授权" action={() => completeClaude()} disabled={busy || !claudeCode.trim()} />
+            <Button title="完成Claude授权" systemImage="checkmark.circle.fill" action={() => completeClaude()} disabled={busy || !claudeCode.trim()} />
           </> : null}
-          <Button title="取消登录" action={() => { stopAuth(); setBusy(false) }} />
+          <Button title="取消登录" role="destructive" action={() => { stopAuth(); setBusy(false) }} />
         </> : null}
-        {!claude && !codexBrowser && !workbuddy && !agBrowser && browserError ? <Text font={12} foregroundStyle="systemRed">{browserError}</Text> : null}
+        {!claude && !codexBrowser && !workbuddy && !agBrowser && browserError ? <StatusNotice text={browserError} icon="exclamationmark.circle.fill" color="systemRed" /> : null}
         {loginRows ? <ForEach key="official" data={loginRows} editActions="move" builder={loginRow} />
           : sortedLogins.map(loginRow)}
         {!loginRows && logins.length > 1 ? <NavigationLink destination={<AccountOrderPage key="official" source="official" onSaved={() => { setAccounts(cachedAccounts()); setLogins(sortAccounts(officialAccounts(), "official")) }} />}>
@@ -1034,7 +1051,7 @@ function SettingsView() {
       {statisticsSource === "sub2api" || source === "sub2api" ? <Section header={<Text>Sub2API连接</Text>}>
         <TextField title="Sub2API地址" value={subUrl} onChanged={(value: string) => { setSubError(""); setSubUrl(value) }} prompt="https://你的部署地址" />
         <TextField title="Sub2API管理员密钥" value={subKeyEditing ? subKey : maskedKey(subKey || subCur.adminKey || "")} onFocus={() => { setSubKey(""); setSubKeyEditing(true) }} onBlur={() => setSubKeyEditing(false)} onChanged={(value: string) => { if (subKeyEditing && value !== maskedKey(subCur.adminKey || "")) { setSubError(""); setSubKey(value) } }} prompt="Admin API Key" />
-        {subError ? <Text font={12} foregroundStyle="systemRed">{subError}</Text> : null}
+        {subError ? <StatusNotice text={subError} icon="exclamationmark.circle.fill" color="systemRed" /> : null}
         <Button title="保存并测试" systemImage="checkmark.circle.fill" disabled={busy} action={async () => {
           try { saveSub2APIConfig(subUrl, subKey.trim() || getSub2APIConfig().adminKey || "", subCur.timezone); setSubError(""); setSubKey(""); setSubKeyEditing(false); setHasSubKey(true); setAccounts(cachedAccounts()); await test() }
           catch (e: any) { setSubError(e?.message || "Sub2API配置无效") }
