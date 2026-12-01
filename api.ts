@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "1.75"
+export const VERSION = "1.76"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -220,6 +220,15 @@ export function getConfig() {
     baseUrl: Keychain.get(KEY_BASE),
     managementKey: Keychain.get(KEY_MGMT),
   }
+}
+
+export function validateParrotConfig(baseUrl: string, managementKey: string): string | null {
+  const raw = baseUrl.trim().replace(/\/+$/, ""), key = managementKey.trim()
+  if (!raw || !key) return "请填写 Parrot 地址与管理密钥"
+  if (!/^https?:\/\/[^\s/]+(?::\d+)?(?:\/[^\s?#]*)?$/i.test(raw) || /https?:\/\/[^/]*@/i.test(raw) || /[?#]/.test(raw)) {
+    return "Parrot 地址格式无效，请填写以 http:// 或 https:// 开头且不含账号密码或查询参数的部署根地址"
+  }
+  return null
 }
 
 export function saveConfig(baseUrl: string, managementKey: string) {
@@ -2098,15 +2107,17 @@ function widgetCacheResult(source: DataSource, cache: UsageData): LoadResult {
 export function cachedDashboardOverview(source: DataSource = getSource(), statisticsSource: StatisticsSource = getStatisticsSource()): {
   today: Metric | null; month: Metric | null; statsFetchedAt: number | null; quotaFetchedAt: number | null
 } {
+  const parrotCache = source === "parrot" || statisticsSource === "parrot" ? Storage.get<UsageData>(KEY_CACHE) : null
   const stats = Storage.get<ParrotStats>(statisticsSource === "sub2api" ? KEY_SUB_STATS : KEY_STATS)
-    ?? (statisticsSource === "parrot" ? Storage.get<UsageData>(KEY_CACHE) : null)
-  const quota = Storage.get<UsageData>(source === "official" ? CACHE : source === "sub2api" ? KEY_SUB_CACHE : KEY_CACHE)
+    ?? (statisticsSource === "parrot" ? parrotCache : null)
+  const quota = source === "official" ? Storage.get<UsageData>(CACHE) : source === "sub2api" ? Storage.get<UsageData>(KEY_SUB_CACHE) : parrotCache
   const validAt = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null
+  const hasQuotaAccounts = Array.isArray(quota?.accounts) && quota.accounts.length > 0 && (source !== "official" || officialAccounts().length > 0)
   return {
     today: stats?.today && stats?.month ? stats.today : null,
     month: stats?.today && stats?.month ? stats.month : null,
     statsFetchedAt: stats?.today && stats?.month ? validAt(stats.fetchedAt) : null,
-    quotaFetchedAt: validAt(quota?.fetchedAt),
+    quotaFetchedAt: hasQuotaAccounts ? validAt(quota?.fetchedAt) : null,
   }
 }
 

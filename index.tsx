@@ -3,7 +3,7 @@ import {
   SecureField, SVG, Image, Text, TextField, Widget, WebView, VStack, useState, useEffect,
   ScrollView, LazyVGrid, ReorderableForEach, Rectangle, RoundedRectangle, modifiers, useObservable,
 } from "scripting"
-import { VERSION, Account, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd } from "./api"
+import { VERSION, Account, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd } from "./api"
 import { officialAccounts, logoutOfficial, addDeepSeekAccount, ANTIGRAVITY_MODES, AntigravityMode, getAntigravityMode, saveAntigravityMode, projectAntigravityAccount, antigravityModeHint, requestAntigravityWidgetProjection, AntigravityLogin, beginAntigravityLogin, finishAntigravityLogin, cancelAntigravityLogin, CodexBrowserLogin, beginCodexBrowserLogin, finishCodexBrowserLogin, cancelCodexBrowserLogin, WorkBuddyLogin, beginWorkBuddyLogin, finishWorkBuddyLogin, cancelWorkBuddyLogin, ClaudeLogin, beginClaudeLogin, finishClaudeLogin, cancelClaudeLogin, claudeCooldownUntil, claudeCooldownMessage, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyUsed, fmtWorkBuddyCheckin } from "./api"
 
 // Modern ForEach uses Observable data + builder + editActions="move" (views/for_each).
@@ -638,6 +638,7 @@ function SettingsView() {
   const [baseUrl, setBaseUrl] = useState(cur.baseUrl ?? "")
   const [key, setKey] = useState("")
   const [keyEditing, setKeyEditing] = useState(false)
+  const [parrotError, setParrotError] = useState("")
   const [busy, setBusy] = useState(false)
   const [browserError, setBrowserError] = useState("")
   const [refreshMinutes, setRefreshMinutes] = useState(String(getRefreshMinutes()))
@@ -676,6 +677,7 @@ function SettingsView() {
     } catch { setSortUI({ editing: false, failed: true }) }
     stopAuth()
     setSubError("")
+    setParrotError("")
     const next = value as DataSource
     saveSource(next)
     setSource(next)
@@ -687,7 +689,7 @@ function SettingsView() {
   async function addOfficial() {
     if (loginProvider === "deepseek") {
       if (!auth.alive || auth.running || busy || auth.claude || getSource() !== "official") return
-      setDSToken(""); setDSAdding(true); return
+      setBrowserError(""); setDSToken(""); setDSAdding(true); return
     }
     if (loginProvider === "workbuddy") { await startWorkBuddy(); return }
     if (loginProvider === "claude") { startClaude(); return }
@@ -897,8 +899,10 @@ function SettingsView() {
   </HStack>
 
   async function save() {
-    const finalKey = key.trim() || cur.managementKey || ""
-    if (!baseUrl.trim() || !finalKey) return
+    const finalKey = key.trim() || getConfig().managementKey || ""
+    const err = validateParrotConfig(baseUrl, finalKey)
+    if (err) { setParrotError(err); return }
+    setParrotError("")
     saveConfig(baseUrl, finalKey)
     setKey("")
     setKeyEditing(false)
@@ -972,11 +976,11 @@ function SettingsView() {
           </Picker>
         </HStack>
         {loginProvider === "deepseek" && dsAdding ? <>
-          <SecureField title="DeepSeek凭据" value={dsToken} onChanged={setDSToken} prompt="填入api key" />
+          <SecureField title="DeepSeek凭据" value={dsToken} onChanged={(value: string) => { setBrowserError(""); setDSToken(value) }} prompt="填入api key" />
           <Button title="保存" systemImage="checkmark.circle.fill" disabled={busy || !!claude} action={async () => {
             if (!auth.alive || busy || auth.running || auth.claude || getSource() !== "official" || loginProvider !== "deepseek" || !dsAdding) return
-            try { addDeepSeekAccount("DeepSeek", "api", dsToken); setDSAdding(false); setDSToken(""); setLogins(officialAccounts()); await test() }
-            catch { /* invalid input is not saved */ }
+            try { setBrowserError(""); addDeepSeekAccount("DeepSeek", "api", dsToken); setDSAdding(false); setDSToken(""); setLogins(officialAccounts()); await test() }
+            catch (e: any) { setBrowserError(e?.message || "DeepSeek凭据保存失败") }
           }} />
         </> : null}
         {loginProvider === "claude" && claudeCooling ? <StatusNotice text={claudeCooldownMessage()} icon="clock.fill" color={ORANGE} /> : null}
@@ -1038,14 +1042,15 @@ function SettingsView() {
         </Picker>
         <Picker title="统计来源" value={statisticsSource} disabled={busy} onChanged={async (value: string) => {
           const next = value as StatisticsSource
-          setSubError(""); saveStatisticsSource(next); setStatisticsSource(next); ensureSourceConfig(source, next); await test()
+          setSubError(""); setParrotError(""); saveStatisticsSource(next); setStatisticsSource(next); ensureSourceConfig(source, next); await test()
         }}>
           <Text tag="parrot">Parrot</Text><Text tag="sub2api">Sub2API</Text>
         </Picker>
       </Section>
       {source === "parrot" || statisticsSource === "parrot" ? <Section header={<Text>Parrot 连接</Text>}>
-        <TextField title={"地址"} value={baseUrl} onChanged={setBaseUrl} prompt={"填写你自己的 Parrot 地址"} />
-        <TextField title={"管理密钥"} value={keyEditing ? key : maskedKey(key || cur.managementKey || "")} onFocus={() => { setKey(""); setKeyEditing(true) }} onBlur={() => setKeyEditing(false)} onChanged={(value: string) => { if (keyEditing && value !== maskedKey(cur.managementKey || "")) setKey(value) }} prompt="managementKey" />
+        <TextField title={"地址"} value={baseUrl} onChanged={(value: string) => { setParrotError(""); setBaseUrl(value) }} prompt={"填写你自己的 Parrot 地址"} />
+        <TextField title={"管理密钥"} value={keyEditing ? key : maskedKey(key || cur.managementKey || "")} onFocus={() => { setKey(""); setKeyEditing(true) }} onBlur={() => setKeyEditing(false)} onChanged={(value: string) => { if (keyEditing && value !== maskedKey(cur.managementKey || "")) { setParrotError(""); setKey(value) } }} prompt="managementKey" />
+        {parrotError ? <StatusNotice text={parrotError} icon="exclamationmark.circle.fill" color="systemRed" /> : null}
         <Button title={busy ? "处理中…" : "保存并测试"} systemImage="checkmark.circle.fill" action={save} disabled={busy} />
       </Section> : null}
       {statisticsSource === "sub2api" || source === "sub2api" ? <Section header={<Text>Sub2API连接</Text>}>

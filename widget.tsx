@@ -58,7 +58,8 @@ function levelColor(remaining: number | null): DC {
 
 // ---------- 现代 Apple 原生等宽粗体百分比 ----------
 function Lcd({ value, height, muted = false }: { value: number | null; height: number; muted?: boolean }) {
-  const num = value == null ? "--" : String(Math.max(0, Math.min(100, Math.round(value))))
+  if (value == null) return <Text font={height} fontWeight="bold" monospacedDigit foregroundStyle={SUB} lineLimit={1}>--</Text>
+  const num = String(Math.max(0, Math.min(100, Math.round(value))))
   return <HStack alignment="bottom" spacing={0.5}>
     <Text font={height} fontWeight="bold" monospacedDigit foregroundStyle={muted ? SUB : FG} lineLimit={1}>{num}</Text>
     <Text font={Math.max(8, height * 0.72)} fontWeight="bold" foregroundStyle={muted ? SUB : levelColor(value)} lineLimit={1}>%</Text>
@@ -80,10 +81,10 @@ function SegBar({ remaining, count, height, fixedHeight = false, muted = false }
   return <HStack spacing={height * 0.45}>{segs}</HStack>
 }
 
-// Same-screen Medium reference: outer horizontal padding 14, half-width cell, inner edge padding 10.
+// Same-screen Medium reference: outer horizontal padding 14, 5pt inter-card gap, half-width card, 7pt*2 inner padding.
 // Small and Medium bars have different available widths; preserve both and use Medium as the target.
 function largeSegmentLayout(width: number, widgetWidth: number) {
-  const mediumBarWidth = (widgetWidth - 28) / 2 - 10
+  const mediumBarWidth = (widgetWidth - 28 - 5) / 2 - 14
   const target = Math.max(1, (mediumBarWidth - (MEDIUM_SCALE.segs - 1) * MEDIUM_SCALE.bar * 0.45) / MEDIUM_SCALE.segs)
   const gap = 5 * 0.45
   const count = Math.max(1, Math.round((width + gap) / (target + gap)))
@@ -245,13 +246,14 @@ function PeriodStats({ columns, labelFont, valueFont, gap, verticalGap, contentW
 const VALUE_DIGIT_DESCENT_EM = (7 / 3) / 9
 function mediumThreeStatsLayout(height: number) {
   const half = Math.max(1, height - 38) / 2
-  // 7/9pt, zero inter-heading/period gaps: ceil-line model 60pt; keep 6pt to the divider.
-  let scale = Math.min(1, Math.max(1, half - 6) / 60)
+  const innerH = Math.max(1, half - 6.5), avail = Math.max(1, innerH - 2.5)
+  // 7/9pt, zero inter-heading/period gaps: ceil-line model 60pt; fit inside frosted card inner height with descent clearance.
+  let scale = Math.min(1, avail / 60)
   // Rounded text-line budget is stepwise: verify it rather than assume a linear font-height reduction.
-  while (scale > 0.1 && 4 * Math.ceil(7 * scale * 1.2) + 2 * Math.ceil(9 * scale * 1.2) + 2 > half - 6) scale -= 0.01
-  return { half, labelFont: 7 * scale, valueFont: 9 * scale, verticalGap: 0 }
+  while (scale > 0.1 && 4 * Math.ceil(7 * scale * 1.2) + 2 * Math.ceil(9 * scale * 1.2) + 2 > avail) scale -= 0.01
+  return { half, innerH, labelFont: 7 * scale, valueFont: 9 * scale, verticalGap: 0 }
 }
-function SmallStats({ data, medium = false }: { data: UsageData; medium?: boolean }) {
+function SmallStats({ data, medium = false, smallInnerHeight }: { data: UsageData; medium?: boolean; smallInnerHeight?: number }) {
   const today = data.today, month = data.month
   if (!today || !month) return <Text font={7} foregroundStyle={SUB} lineLimit={2}>今日/本月统计未提供</Text>
   const values = (m: NonNullable<UsageData["today"]>) => {
@@ -262,7 +264,12 @@ function SmallStats({ data, medium = false }: { data: UsageData; medium?: boolea
   }
   const t = values(today), m = values(month)
   const layout = medium ? mediumThreeStatsLayout(Widget.displaySize.height) : null
-  const stats = <PeriodStats labelFont={layout?.labelFont ?? 7} valueFont={layout?.valueFont ?? 9} gap={2} verticalGap={layout?.verticalGap ?? 2}
+  let smallScale = 1
+  if (!medium && smallInnerHeight != null && smallInnerHeight < 63) {
+    smallScale = Math.min(1, Math.max(0.5, smallInnerHeight / 63))
+    while (smallScale > 0.5 && 4 * Math.ceil(7 * smallScale * 1.2) + 2 * Math.ceil(9 * smallScale * 1.2) + 3 + 2 > smallInnerHeight) smallScale -= 0.01
+  }
+  const stats = <PeriodStats labelFont={layout?.labelFont ?? 7 * smallScale} valueFont={layout?.valueFont ?? 9 * smallScale} gap={2} verticalGap={layout?.verticalGap ?? 1}
     contentWidth={medium ? (Widget.displaySize.width - 28 - 5) / 2 - 14 : undefined}
     columns={["缓存", "缓存率", "Token", "花费"].map((label, i) => ({ label, today: t[i], month: m[i] }))} />
   if (!layout) return stats
@@ -295,19 +302,19 @@ function Small({ data }: { data: UsageData }) {
     {(proxy: { size: { width: number; height: number } }) => {
       const region = smallRegionLayout(proxy.size.height)
       const gap = 5
-      const topH = Math.max(1, region.dividerY - 2)
+      const topH = region.fits ? Math.max(1, region.dividerY) : single ? Math.max(1, Math.round(proxy.size.height * 0.54)) : Math.max(1, (proxy.size.height - gap) / 2)
       const botH = Math.max(1, proxy.size.height - topH - gap)
       return <VStack alignment="leading" spacing={gap} frame={{ width: proxy.size.width, height: proxy.size.height }}>
         <VStack frame={{ height: topH, maxWidth: "infinity", alignment: "topLeading" as any }}
           background={<RoundedRectangle cornerRadius={10} fill={single ? STATS_CARD_BG : CARD_BG} />}>
-          <VStack alignment="leading" spacing={0} padding={{ horizontal: 6, vertical: 4 }}
+          <VStack alignment="leading" spacing={0} padding={{ horizontal: 6, vertical: 2 }}
             frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" as any }}>
-            {single ? <SmallStats data={data} /> : account(accounts[0])}
+            {single ? <SmallStats data={data} smallInnerHeight={Math.max(1, topH - 4)} /> : account(accounts[0])}
           </VStack>
         </VStack>
         <VStack frame={{ height: botH, maxWidth: "infinity", alignment: "topLeading" as any }}
           background={<RoundedRectangle cornerRadius={10} fill={CARD_BG} />}>
-          <VStack alignment="leading" spacing={0} padding={{ horizontal: 6, vertical: 4 }}
+          <VStack alignment="leading" spacing={0} padding={{ horizontal: 6, vertical: 2 }}
             frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" as any }}>
             {account(single ? accounts[0] : accounts[1])}
           </VStack>
@@ -357,7 +364,7 @@ function QuadGrid({ accounts, s, fixedLcd = false, statsData }: { accounts: Acco
       background={filled ? <RoundedRectangle cornerRadius={10} fill={statistics ? STATS_CARD_BG : CARD_BG} /> : undefined}
     >
       <VStack
-        padding={{ horizontal: 7, vertical: 4 }}
+        padding={{ horizontal: 7, vertical: 2 }}
         frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: statsData && top ? "bottomLeading" as any : "topLeading" as any }}
       >
         {statistics && statsData ? <SmallStats data={statsData} medium />
@@ -384,10 +391,10 @@ function summaryColumns(data: UsageData): StatColumn[] | null {
 }
 
 function mediumTwoLayout(height: number) {
-  // Root vertical padding 12×2 + refresh reservation 14; divider remains halfway.
-  const contentHeight = Math.max(1, height - 38), half = contentHeight / 2
-  // Compact six lines: 4×ceil(7×1.2)+2×ceil(8×1.2)+2 gaps = 58pt MODEL, not native measurement.
-  return { contentHeight, half, statsScale: Math.min(1, Math.max(1, half - 4) / 58) }
+  // Root vertical padding 12×2 + refresh reservation 14; 5pt card gap + 2pt×2 vertical card padding.
+  const contentHeight = Math.max(1, height - 38), half = contentHeight / 2, innerRowH = Math.max(1, half - 6.5)
+  // Compact six lines: 4×ceil(7×1.2)+2×ceil(8×1.2)+2 gaps = 58pt MODEL, fitted inside frosted card height.
+  return { contentHeight, half, innerRowH, statsScale: Math.min(1, innerRowH / 58) }
 }
 function MediumTwo({ data }: { data: UsageData }) {
   const width = Widget.displaySize.width - 28
@@ -398,7 +405,7 @@ function MediumTwo({ data }: { data: UsageData }) {
   return <VStack spacing={gap} frame={{ width, height: contentHeight }}>
     <VStack frame={{ height: rowH, maxWidth: "infinity", alignment: "topLeading" as any }}
       background={<RoundedRectangle cornerRadius={10} fill={STATS_CARD_BG} />}>
-      <VStack alignment="leading" spacing={0} padding={{ horizontal: 8, vertical: 4 }}
+      <VStack alignment="leading" spacing={0} padding={{ horizontal: 8, vertical: 2 }}
         frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" as any }}>
         {columns ? <PeriodStats columns={columns} labelFont={7 * statsScale} valueFont={8 * statsScale}
           gap={2} verticalGap={0} contentWidth={width - 16} />
@@ -409,7 +416,7 @@ function MediumTwo({ data }: { data: UsageData }) {
       {data.accounts.map(acc => <VStack
         frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" as any }}
         background={<RoundedRectangle cornerRadius={10} fill={CARD_BG} />}>
-        <VStack padding={{ horizontal: 8, vertical: 4 }}
+        <VStack padding={{ horizontal: 8, vertical: 2 }}
           frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" as any }}>
           <Quad acc={acc} s={MEDIUM_SCALE} fixedLcd />
         </VStack>
@@ -427,15 +434,15 @@ function Medium({ data }: { data: UsageData }) {
 
 // ---------- 大号：顶部今日统计 + 从上到下四个账号 ----------
 function LargeQuota({ label, w, fmt, muted = false, barWidth }: Win & { barWidth: number }) {
-  return <VStack alignment="leading" spacing={MEDIUM_SCALE.gap}
-    modifiers={modifiers().fixedSize({ horizontal: false, vertical: true }).frame({ minHeight: 19, maxWidth: "infinity" })}>
+  return <VStack alignment="leading" spacing={1}
+    modifiers={modifiers().fixedSize({ horizontal: false, vertical: true }).frame({ minHeight: 17, maxWidth: "infinity" })}>
     <HStack alignment="bottom" spacing={5} frame={{ maxWidth: "infinity" }}>
       <HStack spacing={0}>
         <Text font={9} monospaced foregroundStyle={SUB} lineLimit={1}>{label}</Text>
         <Text font={9} monospaced monospacedDigit foregroundStyle={SUB} lineLimit={1}>{` · ${fmt(w.resetsAt)}`}</Text>
       </HStack>
       <Spacer />
-      <Lcd value={w.remainingPercent} height={12} muted={muted} />
+      <Lcd value={w.remainingPercent} height={11} muted={muted} />
     </HStack>
     <LargeSegBar remaining={w.remainingPercent} muted={muted} width={barWidth} />
   </VStack>
@@ -449,25 +456,26 @@ function Large({ data }: { data: UsageData }) {
   const columns = summaryColumns(data)
   const hasCredits = data.accounts.slice(0, 4).some(acc => acc.provider === "workbuddy")
   const denseCredits = hasCredits && data.accounts.length >= 4
-  return <VStack alignment="leading" spacing={denseCredits ? 3 : 5}
+  const compactLarge = Widget.displaySize.height < 370 || denseCredits
+  return <VStack alignment="leading" spacing={compactLarge ? 2.5 : 3}
     modifiers={modifiers().fixedSize({ horizontal: false, vertical: !hasCredits })
       .frame({ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" })}>
     <VStack frame={{ maxWidth: "infinity", alignment: "topLeading" as any }}
       background={<RoundedRectangle cornerRadius={11} fill={STATS_CARD_BG} />}>
-      <VStack alignment="leading" spacing={0} padding={{ horizontal: 9, vertical: denseCredits ? 4 : 6 }}
+      <VStack alignment="leading" spacing={0} padding={{ horizontal: 9, vertical: compactLarge ? 2 : 2.5 }}
         frame={{ maxWidth: "infinity", alignment: "topLeading" as any }}>
-        {m && month ? <PeriodStats labelFont={9} valueFont={11} sizingValueFont={12} gap={4} verticalGap={denseCredits ? 1 : 3} contentWidth={cardInnerWidth}
+        {m && month ? <PeriodStats labelFont={compactLarge ? 8 : 9} valueFont={compactLarge ? 10 : 11} sizingValueFont={12} gap={4} verticalGap={compactLarge ? 0 : 1} contentWidth={cardInnerWidth}
           columns={columns!} /> : <Text font={10} foregroundStyle={SUB}>今日/本月统计未提供</Text>}
       </VStack>
     </VStack>
-    <VStack alignment="leading" spacing={denseCredits ? 3 : 5} fixedSize={{ horizontal: false, vertical: true }} frame={{ maxWidth: "infinity" }}>
+    <VStack alignment="leading" spacing={compactLarge ? 2.5 : 3} fixedSize={{ horizontal: false, vertical: true }} frame={{ maxWidth: "infinity" }}>
       {data.accounts.slice(0, 4).map(acc => <VStack
         fixedSize={{ horizontal: false, vertical: true }} frame={{ maxWidth: "infinity" }}
         background={<RoundedRectangle cornerRadius={11} fill={CARD_BG} />}>
-        <VStack alignment="leading" spacing={2} padding={{ horizontal: 9, vertical: denseCredits ? 4 : 5 }}
+        <VStack alignment="leading" spacing={1} padding={{ horizontal: 9, vertical: compactLarge ? 2 : 2.5 }}
           fixedSize={{ horizontal: false, vertical: true }} frame={{ maxWidth: "infinity" }}>
           <VStack spacing={0} fixedSize={{ horizontal: false, vertical: true }}><AccountTitle acc={acc} font={12} /></VStack>
-          <VStack alignment="leading" spacing={3} padding={acc.provider === "deepseek" ? { top: 3 } : undefined} fixedSize={{ horizontal: false, vertical: true }} frame={{ maxWidth: "infinity" }}>
+          <VStack alignment="leading" spacing={compactLarge ? 1 : 1.5} padding={acc.provider === "deepseek" ? { top: 3 } : undefined} fixedSize={{ horizontal: false, vertical: true }} frame={{ maxWidth: "infinity" }}>
             {acc.provider === "workbuddy" ? <CreditsRows acc={acc} compact fullWidth /> : acc.provider === "deepseek" ? <BalanceRows acc={acc} font={8} /> : windowsOf(acc).map(x => <LargeQuota label={x.label} w={x.w} fmt={x.fmt} muted={x.muted} barWidth={cardInnerWidth} />)}
           </VStack>
         </VStack>

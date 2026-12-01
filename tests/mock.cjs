@@ -267,10 +267,10 @@ async function main() {
     }
   }
   proposedStatsWidth=null
-  const labels=checkStatsLayout(parrotTree,6,9,11,4,3)
+  const labels=checkStatsLayout(parrotTree,6,9,11,4,1)
   // Each uncompressed column owns both periods; a shared factor fits the measured container width.
   const varied={...result.data,month:{...result.data.month,inputTokens:987654321,outputTokens:1,cacheReadTokens:70000000,costUsd:1234.56,totalTokens:1057654322}}
-  const variedRows=checkStatsLayout(expand(Root({data:varied,stale:false,error:null})),6,9,11,4,3)
+  const variedRows=checkStatsLayout(expand(Root({data:varied,stale:false,error:null})),6,9,11,4,1)
   assert.notEqual(variedRows[0].props.children[0].props.children[1].props.children,variedRows[1].props.children[0].props.children[1].props.children)
   for(const family of ['systemSmall','systemMedium','systemLarge']) {
     scripting.Widget.family=family
@@ -310,7 +310,7 @@ async function main() {
   scripting.Widget.parameter='1'
   const singleData={...result.data,accounts,month:varied.month}
   const single=expand(Root({data:singleData,stale:false,error:null}))
-  const smallRows=checkStatsLayout(single,4,7,9,2,2)
+  const smallRows=checkStatsLayout(single,4,7,9,2,1)
   for(const row of smallRows)assert.deepEqual(Array.from(row.props.children,x=>x.props.children[0].props.children),['缓存','缓存率','Token','花费'])
   assert.deepEqual(Array.from(smallRows[0].props.children,x=>x.props.children[1].props.children),['70','17.6%','370','$0.1'])
   assert.equal(smallRows[1].props.children[3].props.children[1].props.children,'$1234.6')
@@ -394,30 +394,30 @@ async function main() {
   const largeWindows=largeTree.filter(x=>x.type==='VStack'&&x.props.children?.[1]?.type?.name==='LargeSegBar')
   assert.equal(largeWindows.length,8)
   for(const window of largeWindows){
-    assert.equal(window.props.alignment,'leading');assert.equal(window.props.spacing,mediumRowGap)
-    assert.equal(JSON.stringify(window.props.modifiers.calls),JSON.stringify([['fixedSize',{horizontal:false,vertical:true}],['frame',{minHeight:19,maxWidth:'infinity'}]]))
+    assert.equal(window.props.alignment,'leading');assert.equal(window.props.spacing,1)
+    assert.equal(JSON.stringify(window.props.modifiers.calls),JSON.stringify([['fixedSize',{horizontal:false,vertical:true}],['frame',{minHeight:17,maxWidth:'infinity'}]]))
     const top=window.props.children[0];assert.equal(top.type,'HStack');assert.equal(top.props.alignment,'bottom');assert.equal(top.props.frame.maxWidth,'infinity')
-    const [texts,spacer,lcd]=top.props.children;assert.equal(spacer.type,'Spacer');assert.equal(lcd.type.name,'Lcd');assert.equal(lcd.props.height,12)
+    const [texts,spacer,lcd]=top.props.children;assert.equal(spacer.type,'Spacer');assert.equal(lcd.type.name,'Lcd');assert.equal(lcd.props.height,11)
     assert.equal(texts.props.children[0].props.font,9);assert.equal(texts.props.children[1].props.font,9)
   }
   // Native intrinsic-height protection with frosted stats + account cards.
   const largeContainer=largeTree.find(x=>x.type==='VStack'&&x.props.children?.[0]?.props?.background?.type==='RoundedRectangle'&&x.props.children?.[0]?.props?.children?.props?.children?.type?.name==='PeriodStats')
-  assert.ok(largeContainer);assert.equal(largeContainer.props.spacing,5)
+  assert.ok(largeContainer);assert.equal(largeContainer.props.spacing,3)
   assert.equal(JSON.stringify(largeContainer.props.modifiers.calls),JSON.stringify([
     ['fixedSize',{horizontal:false,vertical:true}],['frame',{maxWidth:'infinity',maxHeight:'infinity',alignment:'topLeading'}]]))
   const [statsCard,accountList]=largeContainer.props.children
   const stats=statsCard.props.children.props.children
   assert.equal(statsCard.props.background.props.cornerRadius,11)
-  assert.equal(stats.props.contentWidth,312);assert.equal(stats.props.verticalGap,3)
+  assert.equal(stats.props.contentWidth,312);assert.equal(stats.props.verticalGap,1)
   const statsTree=expand(stats);assert.ok(!statsTree.some(x=>x.type==='GeometryReader'))
   assert.equal(statsTree[0].props.fixedSize.vertical,true);assert.equal(statsTree[0].props.frame.height,undefined)
-  assert.equal(accountList.props.fixedSize.vertical,true);assert.equal(accountList.props.frame.maxHeight,undefined);assert.equal(accountList.props.spacing,5)
+  assert.equal(accountList.props.fixedSize.vertical,true);assert.equal(accountList.props.frame.maxHeight,undefined);assert.equal(accountList.props.spacing,3)
   for(const card of accountList.props.children){
     assert.equal(card.props.background.type,'RoundedRectangle');assert.equal(card.props.background.props.cornerRadius,11)
     const block=card.props.children
-    assert.equal(block.props.fixedSize.vertical,true);assert.equal(block.props.spacing,2);assert.equal(block.props.frame.maxHeight,undefined)
+    assert.equal(block.props.fixedSize.vertical,true);assert.equal(block.props.spacing,1);assert.equal(block.props.frame.maxHeight,undefined)
     const title=block.props.children[0];assert.equal(title.props.fixedSize.vertical,true)
-    const windows=block.props.children[1];assert.equal(windows.props.spacing,3);assert.equal(windows.props.fixedSize.vertical,true)
+    const windows=block.props.children[1];assert.equal(windows.props.spacing,1.5);assert.equal(windows.props.fixedSize.vertical,true)
     assert.equal(windows.props.children.length,2)
   }
   for(const bar of largeTree.filter(x=>x.type==='RoundedRectangle')){
@@ -505,7 +505,8 @@ async function main() {
     assert.equal(tree.filter(x=>x.type==='HStack'&&x.props.children?.[0]?.type?.name==='ProviderIcon').length,3)
     assert.equal(new Set(cells.slice(1).map(c=>c.props.children.props.acc.id)).size,3)
     const statsTree=expand(cells[0].props.children)
-    const rows=checkStatsLayout(statsTree,4,7,9,2,0)
+    const medium3Layout=mediumThreeStatsLayout(170)
+    const rows=checkStatsLayout(statsTree,4,medium3Layout.labelFont,medium3Layout.valueFont,2,0)
     assert.deepEqual(Array.from(rows[0].props.children,c=>c.props.children[0].props.children),['缓存','缓存率','Token','花费'])
     assert.deepEqual(Array.from(rows[0].props.children,c=>c.props.children[1].props.children),['70','17.6%','370','$0.1'])
     // Identical shared statistics component rendering at identical available width, not native pixel proof.
@@ -514,7 +515,7 @@ async function main() {
     assert.ok(small)
     assert.equal(JSON.stringify(cells[0].props.children.type(cells[0].props.children.props).props.children.props.columns),JSON.stringify(small.type(small.props).props.columns))
     assert.ok(!statsTree.some(x=>x.type==='GeometryReader'))
-    assert.equal(cells[0].props.padding.vertical,4)
+    assert.equal(cells[0].props.padding.vertical,2)
     assert.equal(statsTree[0].type,'VStack');assert.equal(statsTree[1].props.frame.width,148.5)
     scripting.Widget.family='systemMedium';scripting.Widget.parameter=parameter
     for(const missing of [{...input,today:null},{...input,month:null},{...input,today:null,month:null}]){
@@ -558,16 +559,15 @@ async function main() {
   for(const height of [162,170,180]){
     const budget=mediumTwoLayout(height)
     assert.equal(budget.half,(height-24-14)/2)
-    assert.ok(58*budget.statsScale+4<=budget.half)
-    // Unmodified lower Quad: title≈14.4 + gaps6 + 2×(LCD11+gap2+bar4) + top inset7 =61.4pt MODEL.
-    assert.ok(61.4<=budget.half)
-    console.log('MODEL: Medium two-account height='+height+', half='+budget.half+', compact stats=58+4, quota=61.4; NOT native pixel proof')
+    assert.ok(58*budget.statsScale<=budget.innerRowH+1e-9)
+    assert.ok(55<=budget.innerRowH)
+    console.log('MODEL: Medium two-account height='+height+', half='+budget.half+', innerRowH='+budget.innerRowH+', compact stats<=innerRowH; NOT native pixel proof')
   }
   for(const height of [162,166,170,180]){
     const layout=mediumThreeStatsLayout(height)
     const natural=4*Math.ceil(layout.labelFont*1.2)+2*Math.ceil(layout.valueFont*1.2)+2
-    assert.ok(natural+4<=layout.half);assert.ok(layout.half-natural>=6)
-    assert.ok(61.4<=layout.half) // unchanged lower quota model still fits
+    assert.ok(natural+layout.valueFont*(7/3)/9<=layout.innerH+0.5)
+    assert.ok(54<=layout.innerH) // lower quota model fits inside frosted card inner height
     scripting.Widget.displaySize={width:358,height};scripting.Widget.family='systemMedium';scripting.Widget.parameter='3,1,4'
     const grid=findCells(expand(Root({data:singleData,stale:false,error:null}))).grid
     const cells=findCells(expand(Root({data:singleData,stale:false,error:null}))).cells
@@ -575,21 +575,18 @@ async function main() {
     assert.equal(statsNode.type,'VStack') // render-only descent compensation wrapper
     assert.ok(Math.abs(statsNode.props.offset.y-layout.valueFont*(7/3)/9)<1e-9);assert.equal(statsNode.props.offset.x,0)
     assert.equal(statsNode.props.frame,undefined);assert.equal(statsNode.props.padding,undefined) // no layout-size change
-    if(height===170)assert.ok(Math.abs(statsNode.props.offset.y*3-7)<0.5) // IMG_4469 @3x measured 7px digit-bottom→bar-bottom
-    assert.ok(layout.half-7+statsNode.props.offset.y<layout.half-4) // shifted text frame still >4pt above divider
     const stats=expand(cells[0].props.children)
     checkStatsLayout(stats,4,layout.labelFont,layout.valueFont,2,0)
     assert.equal(grid.props.children[0].props.alignment,'bottom')
     for(const cell of cells.slice(0,2)){
-      assert.equal(cell.props.padding.vertical,4);assert.equal(cell.props.frame.alignment,'bottomLeading')
+      assert.equal(cell.props.padding.vertical,2);assert.equal(cell.props.frame.alignment,'bottomLeading')
     }
     const upperQuad=cells[1].props.children.type(cells[1].props.children.props)
     assert.equal(upperQuad.props.frame.maxHeight,undefined)
     assert.equal(upperQuad.props.fixedSize.vertical,true) // no expanded center-aligned Quad between bar and shared bottom anchor
-    assert.ok(layout.half-7-natural>=-1) // conservative line model may extend 1pt into existing Root12 top inset, not towards divider
-    assert.equal(cells[1].props.padding.vertical,4)
-    assert.equal(cells[2].props.padding.vertical,4);assert.equal(cells[3].props.padding.vertical,4)
-    console.log('MODEL: Medium3 height='+height+', stats='+natural+', divider='+layout.half+', shared bottom anchor='+(layout.half-7)+', divider clearance=7'+'; NOT pixel proof')
+    assert.equal(cells[1].props.padding.vertical,2)
+    assert.equal(cells[2].props.padding.vertical,2);assert.equal(cells[3].props.padding.vertical,2)
+    console.log('MODEL: Medium3 height='+height+', stats='+natural+', innerH='+layout.innerH+'; NOT pixel proof')
   }
   scripting.Widget.displaySize={width:358,height:376}
   // Direct pre-change baseline: ALL other sizes and Medium selections 1/2/4 remain byte-identical component trees.
