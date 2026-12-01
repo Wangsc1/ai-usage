@@ -41,9 +41,6 @@ const RED_PILL_BG = C("rgba(217, 48, 37, 0.14)", "rgba(255, 69, 58, 0.22)")
 const GREEN = C("#2E9E4F", "#7ED957")
 const ORANGE = C("#D9770B", "#FF9F0A")
 const RED = C("#D93025", "#FF453A")
-// SVG 里只能写具体颜色，按模式各生成一份
-const LCD_ON = C("#1C1C1E", "#FFFFFF")
-const LCD_OFF = C("#B9BCC3", "#363A44")
 
 function WidgetPill({ text, font, color, bg }: { text: string; font: number; color: DC; bg: DC }) {
   return <HStack fixedSize={{ horizontal: true, vertical: true }} background={<RoundedRectangle cornerRadius={4} fill={bg} />}>
@@ -59,47 +56,12 @@ function levelColor(remaining: number | null): DC {
   return GREEN
 }
 
-// ---------- 七段数码管数字 ----------
-const SEG: Record<string, [number, number, number, number]> = {
-  a: [1.7, 0, 6.6, 2.4], b: [7.6, 1.7, 2.4, 6.9], c: [7.6, 9.4, 2.4, 6.9],
-  d: [1.7, 15.6, 6.6, 2.4], e: [0, 9.4, 2.4, 6.9], f: [0, 1.7, 2.4, 6.9], g: [1.7, 7.8, 6.6, 2.4],
-}
-const DIGIT: Record<string, string> = {
-  "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc",
-  "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg", "-": "g", " ": "",
-}
-
-function lcdSvg(value: number | null, on: string, off: string): string {
-  const s = value == null ? " --" : String(Math.max(0, Math.min(100, Math.round(value)))).padStart(3, " ")
-  const W = 10, GAP = 3.2, H = 18
-  let rects = ""
-  for (let i = 0; i < 3; i++) {
-    const ox = i * (W + GAP)
-    const segs = DIGIT[s[i]] ?? ""
-    for (const k of Object.keys(SEG)) {
-      const [x, y, w, h] = SEG[k]
-      const lit = segs.includes(k)
-      if (!lit) continue // 只画点亮笔画，去掉暗色底影
-      rects += `<rect x="${(ox + x).toFixed(1)}" y="${y}" width="${w}" height="${h}" rx="0.9" fill="${lit ? on : off}"/>`
-    }
-  }
-  const vw = 3 * W + 2 * GAP
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${vw * 8}" height="${H * 8}" viewBox="0 0 ${vw} ${H}">${rects}</svg>`
-}
-
-// 数码管百分比：height 为数字高度
+// ---------- 现代 Apple 原生等宽粗体百分比 ----------
 function Lcd({ value, height, muted = false }: { value: number | null; height: number; muted?: boolean }) {
-  const width = height * (36.4 / 18)
-  return <HStack alignment="bottom" spacing={2}>
-    <SVG
-      code={{
-        light: lcdSvg(value, muted ? SUB.light : LCD_ON.light, LCD_OFF.light),
-        dark: lcdSvg(value, muted ? SUB.dark : LCD_ON.dark, LCD_OFF.dark),
-      }}
-      resizable
-      frame={{ width, height }}
-    />
-    <Text font={Math.max(9, height * 0.42)} fontWeight="bold" foregroundStyle={muted ? SUB : levelColor(value)}>%</Text>
+  const num = value == null ? "--" : String(Math.max(0, Math.min(100, Math.round(value))))
+  return <HStack alignment="bottom" spacing={0.5}>
+    <Text font={height} fontWeight="bold" monospacedDigit foregroundStyle={muted ? SUB : FG} lineLimit={1}>{num}</Text>
+    <Text font={Math.max(8, height * 0.72)} fontWeight="bold" foregroundStyle={muted ? SUB : levelColor(value)} lineLimit={1}>%</Text>
   </HStack>
 }
 

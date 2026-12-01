@@ -358,15 +358,15 @@ async function main() {
       assert.equal(row.props.spacing,mediumRowGap);assert.equal(row.props.children[0].props.alignment,'bottom')
       const lcd=row.props.children[0].props.children.at(-1);assert.equal(lcd.type.name,'Lcd')
       const lcdTree=expand(lcd);assert.equal(lcdTree[0].props.alignment,'bottom')
-      assert.equal(lcdTree.find(x=>x.type==='SVG').props.frame.height,lcd.props.height)
+      const numText=lcdTree.find(x=>x.type==='Text'&&x.props.monospacedDigit)
+      assert.ok(numText);assert.equal(numText.props.font,lcd.props.height);assert.equal(numText.props.fontWeight,'bold')
     }
   }
-  // Lit bottom segment reaches viewBox y=18: the LCD has no bottom padding or baseline modifier.
-  for(const height of [10,11]){
-    const svg=expand(Lcd({value:88,height})).find(x=>x.type==='SVG')
-    const rects=Array.from(svg.props.code.light.matchAll(/<rect x="[^"]+" y="([^"]+)" width="[^"]+" height="([^"]+)"/g))
-    assert.equal(Math.max(...rects.map(r=>Number(r[1])+Number(r[2]))),18)
-    assert.equal(svg.props.frame.height,height)
+  // Native Apple monospaced bold percentage typography matches height & color rules.
+  for(const height of [10,11,12]){
+    const texts=expand(Lcd({value:88,height})).filter(x=>x.type==='Text')
+    assert.equal(texts[0].props.children,'88');assert.equal(texts[0].props.font,height);assert.equal(texts[0].props.monospacedDigit,true)
+    assert.equal(texts[1].props.children,'%');assert.equal(texts[1].props.foregroundStyle.light,'#2E9E4F')
   }
   scripting.Widget.family='systemLarge';scripting.Widget.parameter=''
   const largeTree=expand(Root({data:singleData,stale:false,error:null}))
@@ -1924,7 +1924,7 @@ async function main() {
           const titles=titlesOf(tree);assert.equal(titles.length,1)
           assert.equal(titles[0].props.children[0].props.provider,expected.provider)
           const shown=api.getWidgetName(expected.id)||expected.name.replace(/@.*$/,'');assert.ok(strings.includes(shown),shown+' '+JSON.stringify(strings))
-          assert.equal(tree.filter(x=>x.type==='SVG'&&x.props.frame?.height===10).length,2) // 5h + 7d LCDs
+          assert.equal(tree.filter(x=>x.type==='Text'&&x.props.children==='%').length,2) // 5h + 7d percentages
           assert.ok(strings.includes('5h'));assert.ok(strings.includes('7d'))
           // Title name/provider text never forced to a narrow fixed width (the old "C..." cause was grid cell width).
           assert.ok(tree.filter(x=>x.type==='Text').every(x=>x.props.frame?.width==null||x.props.frame.width<=8*2.1+1e-9))
@@ -2160,8 +2160,9 @@ async function main() {
             }else{
               const title=tree.find(x=>x.type==='Text'&&x.props.fontWeight==='semibold'&&x.props.children===(provider==='claude'?'Claude':'Codex'));assert.equal(title.props.foregroundStyle.light,exhausted?'#5E6068':'#1C1C1E')
               if(exhausted){
-                const svgs=tree.filter(x=>x.type==='SVG');assert.equal(svgs.length,3)
+                const svgs=tree.filter(x=>x.type==='SVG');assert.equal(svgs.length,1)
                 for(const svg of svgs){assert.ok(!svg.props.code.light.match(/fill="(?!#5E6068)[^"]+"/));assert.ok(!svg.props.code.dark.match(/fill="(?!#8E8E93)[^"]+"/))}
+                const nums=tree.filter(x=>x.type==='Text'&&x.props.fontWeight==='bold'&&x.props.monospacedDigit);assert.equal(nums.length,2);assert.ok(nums.every(x=>x.props.foregroundStyle.light==='#5E6068'))
                 const pct=tree.filter(x=>x.type==='Text'&&x.props.children==='%');assert.equal(pct.length,2);assert.ok(pct.every(x=>x.props.foregroundStyle.light==='#5E6068'))
                 const bars=tree.filter(x=>x.type==='RoundedRectangle');assert.ok(bars.length>0)
                 for(const bar of bars)assert.ok(['#5E6068','rgba(0, 0, 0, 0.13)'].includes(bar.props.fill.light))
