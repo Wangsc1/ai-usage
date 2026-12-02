@@ -5,7 +5,10 @@ const root = path.resolve(__dirname, '..'), now = 1800000000000
 function runtime(dir) {
   const modules = {}, store = new Map(), kc = new Map()
   const scripting = new Proxy({
-    Widget: { family: 'systemSmall', parameter: '', displaySize: { width: 360, height: 380 } },
+    Widget: { family: 'systemSmall', parameter: '', displaySize: { width: 360, height: 380 }, reloadAll: async () => {} },
+    Navigation: { useDismiss: () => () => {} },
+    useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+    useEffect: () => {},
     AppIntentProtocol: { AppIntent: 0 }, AppIntentManager: { register: () => () => ({}) },
     modifiers: () => { const calls = []; const m = new Proxy({ calls }, { get: (o, k) => k === 'calls' ? calls : v => { calls.push([k, v]); return m } }); return m },
   }, { get: (o, k) => k in o ? o[k] : k })
@@ -18,7 +21,7 @@ function runtime(dir) {
   function load(name) {
     if (modules[name]) return modules[name].exports
     let source = fs.readFileSync(path.join(dir, name), 'utf8')
-    if (name === 'index.tsx') source = source.replace(/\nrun\(\)\s*$/, '\nexport { AccountCacheSections, DashboardHeroCard, AccountDashboardMeta, AccountHeaderLine, MiniQuotaBar }')
+    if (name === 'index.tsx') source = source.replace(/\nrun\(\)\s*$/, '\nexport { AccountCacheSections, DashboardHeroCard, AccountDashboardMeta, AccountHeaderLine, MiniQuotaBar, WidgetNamePage }')
     if (name === 'widget.tsx') source = source.replace(/\nrun\(\)\s*$/, '\nexport { Root }')
     const out = ts.transpileModule(source, { fileName: name, compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, jsxImportSource: 'scripting' }, reportDiagnostics: true })
     assert.equal(out.diagnostics.filter(d => d.category === ts.DiagnosticCategory.Error).length, 0, name)
@@ -38,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '1.77')
+assert.equal(api.VERSION, '1.78')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -132,9 +135,66 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.set('ai_usage_cache_v1', { accounts: [account], today: metric, month: metric, todayByFamily: {}, monthByFamily: {}, fetchedAt: now })
   assert.equal(api.cachedDashboardOverview('parrot', 'parrot').quotaFetchedAt, now)
   assert.equal(api.cachedDashboardOverview('parrot', 'parrot').statsFetchedAt, now)
+
+  // 1.78 audit regressions:
+  // (1) fmtTime(0) / invalid timestamp returns "--:--", never epoch 08:00
+  assert.equal(api.fmtTime(0), '--:--')
+  assert.equal(api.fmtTime(-1), '--:--')
+  assert.equal(api.fmtTime(NaN), '--:--')
+
+  // (2) IEEE-754 float subtraction cleanup (100 - 94.2 === 5.8, while preserving 87.66)
+  assert.equal(api.mapClaudeUsage({ five_hour: { utilization: 94.2 }, seven_day: { utilization: 12.34 } }).fiveHour.remainingPercent, 5.8)
+  assert.equal(api.mapClaudeUsage({ five_hour: { utilization: 94.2 }, seven_day: { utilization: 12.34 } }).sevenDay.remainingPercent, 87.66)
+  assert.equal(api.mapOfficialUsage({ rate_limit: { primary_window: { limit_window_seconds: 18000, used_percent: 94.2 } } }).fiveHour.remainingPercent, 5.8)
+  const floatDetail = detailText({ ...account, provider: 'claude', fiveHour: { usedPercent: 94.2, remainingPercent: 100 - 94.2, resetsAt: null } })
+  assert.ok(floatDetail.includes('剩余额度 5.8%') && !floatDetail.includes('5.799999'))
+
+  // (3) Cached Sub2API Antigravity account without 5h/7d windows shows model quota summary instead of "暂未读取缓存"
+  const agNoWin = { ...account, provider: 'antigravity', fiveHour: { usedPercent: null, remainingPercent: null, resetsAt: null }, sevenDay: { usedPercent: null, remainingPercent: null, resetsAt: null }, antigravity: { tier: 'Pro', creditAmount: 100, minimumCreditAmount: 1, groups: [{ name: 'Model A', buckets: [] }] } }
+  const agMeta = current.snapshot(app.AccountDashboardMeta({ acc: agNoWin }))
+  assert.ok(agMeta.includes('套餐 Pro') && agMeta.includes('Credits 100') && agMeta.includes('1 组模型配额') && !agMeta.includes('暂未读取缓存'))
+
+  // (4) DashboardHeroCard passes hasAccounts -> zero Keychain reads even when official cache has accounts
+  let kcReads = 0
+  const origGet = current.kc.get.bind(current.kc)
+  current.kc.get = k => { kcReads++; return origGet(k) }
+  current.store.set('ai_usage_official_cache_v1', { accounts: [account], today: null, month: null, todayByFamily: {}, monthByFamily: {}, fetchedAt: now })
+  app.DashboardHeroCard({ source: 'official', statisticsSource: 'parrot', accountCount: 1, hiddenCount: 0 })
+  assert.equal(kcReads, 0, 'DashboardHeroCard must never read Keychain')
+  current.kc.get = origGet
+
+  // (5) clearSub2APIConfig cleans sub2api order and widget names symmetrically with clearConfig
+  api.saveAccountOrder(['sub2api:1'], 'sub2api')
+  api.saveWidgetName('sub2api:1', 'SubAlias', 'sub2api')
+  api.clearSub2APIConfig()
+  assert.equal(api.getWidgetName('sub2api:1', 'sub2api'), '')
+  assert.equal(current.store.has('ai_usage_sub2api_order_v1'), false)
+
+  // (6) logoutOfficial keeps local widget projection while other official accounts exist, removes when all gone
+  current.kc.set('ai_usage_antigravity_oauth_v1', JSON.stringify([{ id: 'antigravity:u1', email: 'a@test', access: 'A', refresh: 'R', expiresAt: now + 60000 }]))
+  current.kc.set('ai_usage_claude_oauth_v1', JSON.stringify([{ id: 'claude:u2:o2', accountId: 'u2', organizationId: 'o2', email: 'c@test', access: 'A2', refresh: 'R2', expiresAt: now + 60000, scope: 'user:profile' }]))
+  api.requestLocalWidgetProjection('official')
+  assert.equal(current.store.has('ai_usage_antigravity_local_widget_until_v1'), true)
+  api.logoutOfficial('antigravity:u1')
+  assert.equal(current.store.has('ai_usage_antigravity_local_widget_until_v1'), true, 'Claude account still present')
+  api.logoutOfficial('claude:u2:o2')
+  assert.equal(current.store.has('ai_usage_antigravity_local_widget_until_v1'), false, 'All official accounts removed')
+
+  // (7) Logged-out official account cannot recreate orphaned alias from stale WidgetNamePage.save()
+  api.saveSource('official')
+  current.kc.set('ai_usage_claude_oauth_v1', JSON.stringify([{ id: 'claude:stale:org', accountId: 'stale', organizationId: 'org', email: 's@test', access: 'A', refresh: 'R', expiresAt: now + 60000, scope: 'user:profile' }]))
+  api.saveWidgetName('claude:stale:org', 'OldAlias', 'official')
+  const stalePage = app.WidgetNamePage({ account: { ...account, id: 'claude:stale:org' }, source: 'official', onSaved: () => { throw Error('logged-out detail must not save') } })
+  const saveBtn = stalePage.props.children[0].props.children[1]
+  api.logoutOfficial('claude:stale:org')
+  assert.equal(api.getWidgetName('claude:stale:org', 'official'), '')
+  saveBtn.props.action()
+  assert.equal(api.getWidgetName('claude:stale:org', 'official'), '')
+
   current.store.clear()
+  current.kc.clear()
 }
-console.log('PASS cleanup: shared 1.77 version, standalone SVG, zero unused symbols, reset/date, Parrot validation & zero-account overview')
+console.log('PASS cleanup: shared 1.78 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero & symmetric cleanup')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')

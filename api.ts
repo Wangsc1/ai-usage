@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "1.77"
+export const VERSION = "1.78"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -9,6 +9,7 @@ let officialIdentityRevision = 0
 // Login/removal revisions invalidate delayed detail reads even if an ID is reused.
 const detailIdentityRevisions = new Map<string, number>()
 function changeDetailIdentity(id: string) { officialIdentityRevision++; detailIdentityRevisions.set(id, (detailIdentityRevisions.get(id) ?? 0) + 1) }
+export function accountIdentityRevision(id: string): number { return detailIdentityRevisions.get(id) ?? 0 }
 export function saveSource(source: DataSource) {
   if (source !== getSource()) { officialRenewalScope++; pendingCodexRenewals.clear(); ClaudeOAuth.clearRenewalCandidates() }
   Storage.set("ai_usage_source_v1", source)
@@ -31,7 +32,7 @@ export function saveSub2APIConfig(baseUrl: string, adminKey: string, timezone: s
   if (old.baseUrl !== url || old.adminKey !== key || old.timezone !== tz) { Storage.remove(KEY_SUB_STATS); Storage.remove(KEY_SUB_CACHE); Storage.remove(KEY_SUB_CARDS); resetRemoteAccountScope("sub2api") }
   Keychain.set(KEY_SUB_URL, url); Keychain.set(KEY_SUB_KEY, key); Keychain.set(KEY_SUB_TZ, tz)
 }
-export function clearSub2APIConfig() { resetRemoteAccountScope("sub2api"); Keychain.remove(KEY_SUB_URL); Keychain.remove(KEY_SUB_KEY); Keychain.remove(KEY_SUB_TZ); Storage.remove(KEY_SUB_STATS); Storage.remove(KEY_SUB_CACHE); Storage.remove(KEY_SUB_CARDS) }
+export function clearSub2APIConfig() { resetRemoteAccountScope("sub2api"); Keychain.remove(KEY_SUB_URL); Keychain.remove(KEY_SUB_KEY); Keychain.remove(KEY_SUB_TZ); Storage.remove(KEY_SUB_STATS); Storage.remove(KEY_SUB_CACHE); Storage.remove(KEY_SUB_CARDS); Storage.remove(orderKey("sub2api")); Storage.remove(widgetNameKey("sub2api")) }
 
 // Local widget-only names: stable account ID within the explicitly separate data source.
 const widgetNameKey = (source: DataSource) => `ai_usage_widget_names_${source}_v1`
@@ -500,10 +501,11 @@ async function loadSub2APIStats(): Promise<{ data: ParrotStats | null; error: st
       error: typeof e?.message === "string" && e.message.startsWith("Sub2API") ? e.message : "Sub2API统计网络或解析失败" }
   }
 }
+const cleanPct = (n: number): number => Number(n.toPrecision(12))
 function sub2Window(window: any): QuotaWindow {
   const v = window?.utilization
   return { usedPercent: typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null,
-    remainingPercent: typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.max(0, 100 - v) : null,
+    remainingPercent: typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.max(0, cleanPct(100 - v)) : null,
     resetsAt: typeof window?.resets_at === "string" && Number.isFinite(Date.parse(window.resets_at)) ? window.resets_at : null }
 }
 function sub2Count(value: any): number | null { return Number.isSafeInteger(value) && value >= 0 ? value : null }
@@ -758,6 +760,7 @@ export function fmtReset(iso: string | null): string {
 }
 
 export function fmtTime(ts: number): string {
+  if (typeof ts !== "number" || !Number.isFinite(ts) || ts <= 0) return "--:--"
   const d = new Date(ts)
   const p = (x: number) => String(x).padStart(2, "0")
   return `${p(d.getHours())}:${p(d.getMinutes())}`
@@ -839,7 +842,7 @@ export function officialCached(accounts?: ReturnType<typeof officialAccounts>, s
   return cache ? { ...cache, accounts: cache.accounts.map(a => projectAntigravityAccount(a, "official")) } : null
 }
 export function logoutOfficial(id: string) {
-  if (id.startsWith("antigravity:")) { Antigravity.logout(id); forgetRenewalCooldown("Antigravity", id); saveAntigravityMode(id, "summary", "official"); if (!Antigravity.accounts().length) Storage.remove(AG_LOCAL_WIDGET_UNTIL) }
+  if (id.startsWith("antigravity:")) { Antigravity.logout(id); forgetRenewalCooldown("Antigravity", id); saveAntigravityMode(id, "summary", "official") }
   else if (id.startsWith("workbuddy:")) WorkBuddyCN.logout(id)
   else if (id.startsWith("deepseek:")) { if (!Keychain.set(DS_KEY, JSON.stringify(dsCredentials().filter(x => x.id !== id)))) throw new Error("DeepSeek钥匙串保存失败"); changeDetailIdentity(id) }
   else if (id.startsWith("claude:")) { logoutClaude(id); forgetRenewalCooldown("Claude", id) }
@@ -849,6 +852,7 @@ export function logoutOfficial(id: string) {
   if (cache) Storage.set(CACHE, { ...cache, accounts: cache.accounts.filter(a => a.id !== id) })
   const order = Storage.get<string[]>(orderKey("official"))
   if (order) saveAccountOrder(order.filter(x => x !== id), "official")
+  if (!officialAccounts().length) Storage.remove(AG_LOCAL_WIDGET_UNTIL)
 }
 // Never surface response bodies / transport errors, which may contain secrets.
 async function request(url: string, options: any = {}) {
@@ -1105,7 +1109,7 @@ function windowOf(w: any): QuotaWindow {
   if (!w) return emptyWindow()
   const used = typeof w.used_percent === "number" && Number.isFinite(w.used_percent) ? Math.max(0, Math.min(100, w.used_percent)) : null
   const reset = typeof w.reset_at === "number" ? w.reset_at * 1000 : typeof w.reset_after_seconds === "number" ? Date.now() + w.reset_after_seconds * 1000 : NaN
-  return { usedPercent: used, remainingPercent: used == null ? null : 100 - used, resetsAt: Number.isFinite(reset) ? new Date(reset).toISOString() : null }
+  return { usedPercent: used, remainingPercent: used == null ? null : cleanPct(100 - used), resetsAt: Number.isFinite(reset) ? new Date(reset).toISOString() : null }
 }
 export function resetCount(b: any): number | null {
   const n = b?.available_count
@@ -1150,7 +1154,7 @@ export async function loadOfficialUsage(): Promise<LoadResult> {
     if (!items.length && !claudeAccounts().length && !dsCredentials().length && !WorkBuddyCN.credentials().length && !Antigravity.credentials().length) return { data: null, stale: false, error: "请在脚本中添加官方账号" }
     // Keep complete mixed-provider snapshots: a failed account is not silently dropped as current.
     const isolate = dsCredentials().length > 0 || WorkBuddyCN.credentials().length > 0 || Antigravity.credentials().length > 0
-    const [codex, claude] = await Promise.all([Promise.all(items.map((item, i) => isolate ? fetchAccount(item, i).catch(() => quotaFallback(item.id, officialDisplay(item, i), "openai")) : fetchAccount(item, i))), loadClaudeAccounts(isolate)])
+    const [codex, claude] = await Promise.all([Promise.all(items.map((item, i) => isolate ? fetchAccount(item, i).catch(e => quotaFallback(item.id, officialDisplay(item, i), "openai", e)) : fetchAccount(item, i))), loadClaudeAccounts(isolate)])
     const deepseek = (await Promise.all(dsCredentials().map(dsOfficial))).filter((a): a is Account => !!a)
     const workbuddy = (await Promise.all(WorkBuddyCN.credentials().map(item => WorkBuddyCN.read(item)))).filter((a): a is Account => !!a)
     const antigravityReads = await Promise.all(Antigravity.credentials().map(item => Antigravity.read(item)))
@@ -1506,7 +1510,7 @@ export function mapClaudeUsage(b: any): { fiveHour: QuotaWindow; sevenDay: Quota
   const window = (w: any): QuotaWindow => {
     const used = typeof w?.utilization === "number" && Number.isFinite(w.utilization) ? Math.max(0, Math.min(100, w.utilization)) : null
     const at = typeof w?.resets_at === "string" ? Date.parse(w.resets_at) : NaN
-    return { usedPercent: used, remainingPercent: used == null ? null : 100 - used,
+    return { usedPercent: used, remainingPercent: used == null ? null : cleanPct(100 - used),
       resetsAt: Number.isFinite(at) ? new Date(at).toISOString() : null }
   }
   // Never substitute model-specific Opus/Sonnet or extra usage for the aggregate weekly window.
@@ -1516,10 +1520,10 @@ export async function loadClaudeAccounts(isolate = false): Promise<Account[]> {
   // In-process de-duplication: concurrent App/widget loads share one request sequence per account.
   return Promise.all(credentials().map(item => {
     const pending = claudeLoads.get(item.id)
-    if (pending) return isolate ? pending.catch(() => quotaFallback(item.id, item.email || "Claude账号", "claude")) : pending
+    if (pending) return isolate ? pending.catch(e => quotaFallback(item.id, item.email || "Claude账号", "claude", e)) : pending
     const job = loadClaudeAccount(item).finally(() => { if (claudeLoads.get(item.id) === job) claudeLoads.delete(item.id) })
     claudeLoads.set(item.id, job)
-    return isolate ? job.catch(() => quotaFallback(item.id, item.email || "Claude账号", "claude")) : job
+    return isolate ? job.catch(e => quotaFallback(item.id, item.email || "Claude账号", "claude", e)) : job
   }))
 }
 export async function readOne(id: string, observed: (value: unknown) => void, active: () => boolean): Promise<Account> {
@@ -1762,9 +1766,11 @@ async function dsSub2(cfg: ReturnType<typeof getSub2APIConfig>, row: any, old?: 
   } catch { return { ...dsFallback(id, name, old, "Sub2API", "Sub2API DeepSeek余额读取失败，可重试；未提供赠送/充值拆分"), enabled: row.status !== "disabled" } }
 }
 
-function quotaFallback(id: string, name: string, provider: string): Account {
+function quotaFallback(id: string, name: string, provider: string, err?: unknown): Account {
   const old = officialSnapshot()?.accounts.find(a => a.id === id)
-  return { ...(old ?? { id, name, provider, enabled: true, available: false, fiveHour: { usedPercent: null, remainingPercent: null, resetsAt: null }, sevenDay: { usedPercent: null, remainingPercent: null, resetsAt: null }, resetCredits: null }), readError: "额度读取失败，保留原账号缓存；可重试" }
+  const rawMsg = typeof (err as any)?.message === "string" ? (err as any).message : ""
+  const msg = /^(?:Codex|Claude|Antigravity|官方|钥匙串)/.test(rawMsg) ? rawMsg : "额度读取失败，保留原账号缓存；可重试"
+  return { ...(old ?? { id, name, provider, enabled: true, available: false, fiveHour: { usedPercent: null, remainingPercent: null, resetsAt: null }, sevenDay: { usedPercent: null, remainingPercent: null, resetsAt: null }, resetCredits: null }), readError: msg }
 }
 
 
@@ -2103,8 +2109,8 @@ function widgetCacheResult(source: DataSource, cache: UsageData): LoadResult {
   return { data: { ...cache, accounts: visibleAccounts(cache.accounts, source), today: stats?.today ?? null, month: stats?.month ?? null, todayByFamily: stats?.todayByFamily ?? {}, monthByFamily: stats?.monthByFamily ?? {},
     statistics: { fetchedAt: stats?.fetchedAt ?? null, stale: true, error: stats?.today && stats?.month ? null : `${statisticsSource === "parrot" ? "Parrot" : "Sub2API"}统计缓存未提供` } }, stale: true, error: null }
 }
-// Read-only local overview for the App dashboard hero card; never reads Keychain or calls network.
-export function cachedDashboardOverview(source: DataSource = getSource(), statisticsSource: StatisticsSource = getStatisticsSource()): {
+// Read-only local overview for the App dashboard hero card; never reads Keychain or calls network when hasAccounts is supplied.
+export function cachedDashboardOverview(source: DataSource = getSource(), statisticsSource: StatisticsSource = getStatisticsSource(), hasAccounts?: boolean): {
   today: Metric | null; month: Metric | null; statsFetchedAt: number | null; quotaFetchedAt: number | null
 } {
   const parrotCache = source === "parrot" || statisticsSource === "parrot" ? Storage.get<UsageData>(KEY_CACHE) : null
@@ -2112,7 +2118,8 @@ export function cachedDashboardOverview(source: DataSource = getSource(), statis
     ?? (statisticsSource === "parrot" ? parrotCache : null)
   const quota = source === "official" ? Storage.get<UsageData>(CACHE) : source === "sub2api" ? Storage.get<UsageData>(KEY_SUB_CACHE) : parrotCache
   const validAt = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null
-  const hasQuotaAccounts = Array.isArray(quota?.accounts) && quota.accounts.length > 0 && (source !== "official" || officialAccounts().length > 0)
+  const accountPresent = hasAccounts !== undefined ? hasAccounts : (source !== "official" || officialAccounts().length > 0)
+  const hasQuotaAccounts = Array.isArray(quota?.accounts) && quota.accounts.length > 0 && accountPresent
   return {
     today: stats?.today && stats?.month ? stats.today : null,
     month: stats?.today && stats?.month ? stats.month : null,
@@ -2126,7 +2133,7 @@ function antigravityWindows(groups: AntigravityQuota["groups"]): Pick<Account, "
     const buckets = groups.flatMap(g => g.buckets).filter(b => b.window === name && typeof b.remainingPercent === "number" && Number.isFinite(b.remainingPercent) && b.remainingPercent >= 0 && b.remainingPercent <= 100)
     // Strict comparison retains the original response order on equal remaining quota.
     const worst = buckets.reduce<(typeof buckets)[number] | null>((a, b) => !a || b.remainingPercent! < a.remainingPercent! ? b : a, null)
-    return worst ? { remainingPercent: worst.remainingPercent, usedPercent: 100 - worst.remainingPercent!, resetsAt: worst.resetsAt } : emptyWindow()
+    return worst ? { remainingPercent: worst.remainingPercent, usedPercent: cleanPct(100 - worst.remainingPercent!), resetsAt: worst.resetsAt } : emptyWindow()
   }
   return { fiveHour: window("5h"), sevenDay: window("weekly") }
 }

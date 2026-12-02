@@ -3,7 +3,7 @@ import {
   SecureField, SVG, Image, Text, TextField, Widget, WebView, VStack, useState, useEffect,
   ScrollView, LazyVGrid, ReorderableForEach, Rectangle, RoundedRectangle, modifiers, useObservable,
 } from "scripting"
-import { VERSION, Account, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd } from "./api"
+import { VERSION, Account, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd } from "./api"
 import { officialAccounts, logoutOfficial, addDeepSeekAccount, ANTIGRAVITY_MODES, AntigravityMode, getAntigravityMode, saveAntigravityMode, projectAntigravityAccount, antigravityModeHint, requestAntigravityWidgetProjection, AntigravityLogin, beginAntigravityLogin, finishAntigravityLogin, cancelAntigravityLogin, CodexBrowserLogin, beginCodexBrowserLogin, finishCodexBrowserLogin, cancelCodexBrowserLogin, WorkBuddyLogin, beginWorkBuddyLogin, finishWorkBuddyLogin, cancelWorkBuddyLogin, ClaudeLogin, beginClaudeLogin, finishClaudeLogin, cancelClaudeLogin, claudeCooldownUntil, claudeCooldownMessage, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyUsed, fmtWorkBuddyCheckin } from "./api"
 
 // Modern ForEach uses Observable data + builder + editActions="move" (views/for_each).
@@ -177,6 +177,18 @@ function AccountDashboardMeta({ acc }: { acc?: Account }) {
       {acc.readError ? <Text font={11} foregroundStyle={ORANGE} lineLimit={1}>{acc.readError}</Text> : null}
     </VStack>
   }
+  if (acc?.provider === "antigravity" && acc.antigravity) {
+    const ag = acc.antigravity
+    const summary = [
+      ag.tier ? `套餐 ${ag.tier}` : "",
+      ag.creditAmount != null ? `Credits ${ag.creditAmount}` : "",
+      ag.groups.length ? `${ag.groups.length} 组模型配额` : "所选分组未提供窗口",
+    ].filter(Boolean).join(" · ")
+    return <VStack alignment="leading" spacing={3}>
+      <Text font={12} fontWeight="medium" foregroundStyle={SUB} lineLimit={1}>{summary || "已读取配额 · 点此查看详情"}</Text>
+      {acc.readError ? <Text font={11} foregroundStyle={ORANGE} lineLimit={1}>{acc.readError}</Text> : null}
+    </VStack>
+  }
   if (acc?.readError) return <Text font={11} foregroundStyle={ORANGE} lineLimit={1}>{acc.readError}</Text>
   return <Text font={11} foregroundStyle={SUB} lineLimit={1}>暂未读取缓存 · 点此查看详情或设置名称</Text>
 }
@@ -192,7 +204,7 @@ function AccountHeaderLine({ index, provider, name, fixed = false, alias = "", a
   </HStack>
 }
 function DashboardHeroCard({ source, statisticsSource, accountCount, hiddenCount }: { source: DataSource; statisticsSource: StatisticsSource; accountCount: number; hiddenCount: number }) {
-  const overview = (typeof cachedDashboardOverview === "function" ? cachedDashboardOverview(source, statisticsSource) : null)
+  const overview = (typeof cachedDashboardOverview === "function" ? cachedDashboardOverview(source, statisticsSource, accountCount > 0 || hiddenCount > 0) : null)
     ?? { today: null, month: null, statsFetchedAt: null, quotaFetchedAt: null }
   const sourceLabel = source === "official" ? "官方直连" : source === "sub2api" ? "Sub2API" : "Parrot"
   const statsLabel = statisticsSource === "sub2api" ? "Sub2API" : "Parrot"
@@ -316,6 +328,7 @@ function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: 
   const close = Navigation.useDismiss()
   const [name, setName] = useState(getWidgetName(account.id, source))
   const [scope] = useState(expectedScope ?? accountScope(source))
+  const [identity] = useState(() => typeof accountIdentityRevision === "function" ? accountIdentityRevision(account.id) : 0)
   const [quotaMode, setQuotaMode] = useState<AntigravityMode>(account.provider === "antigravity" ? getAntigravityMode(account.id, source) : "summary")
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState("")
@@ -339,7 +352,11 @@ function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: 
     finally { refreshLife.running = false; if (refreshLife.alive) setRefreshing(false) }
   }
   async function save() {
-    if (getSource() !== source || accountScope(source) !== scope || (source !== "official" && !cachedAccounts().some(a => a.id === account.id))) return
+    if (getSource() !== source || accountScope(source) !== scope) return
+    if (source === "official") {
+      if ((typeof accountIdentityRevision === "function" && accountIdentityRevision(account.id) !== identity)
+        || (!cachedAccounts().some(a => a.id === account.id) && !officialAccounts().some(a => a.id === account.id))) return
+    } else if (!cachedAccounts().some(a => a.id === account.id)) return
     saveWidgetName(account.id, name, source)
     setName(name.trim())
     requestLocalWidgetProjection(source)
@@ -488,7 +505,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
       </Section>)}
     </>
   }
-  const percent = (v: number | null | undefined) => typeof v === "number" && Number.isFinite(v) ? `${account.provider === "antigravity" ? Math.round(v) : v}%` : "未提供"
+  const percent = (v: number | null | undefined) => typeof v === "number" && Number.isFinite(v) ? `${account.provider === "antigravity" ? Math.round(v) : Number(v.toPrecision(12))}%` : "未提供"
   const err = refreshError || account.readError
   const hasCards = typeof account.resetCredits === "number" && Number.isFinite(account.resetCredits) && account.resetCredits >= 0
   return <>
