@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "1.78"
+export const VERSION = "1.79"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -2133,7 +2133,7 @@ function antigravityWindows(groups: AntigravityQuota["groups"]): Pick<Account, "
     const buckets = groups.flatMap(g => g.buckets).filter(b => b.window === name && typeof b.remainingPercent === "number" && Number.isFinite(b.remainingPercent) && b.remainingPercent >= 0 && b.remainingPercent <= 100)
     // Strict comparison retains the original response order on equal remaining quota.
     const worst = buckets.reduce<(typeof buckets)[number] | null>((a, b) => !a || b.remainingPercent! < a.remainingPercent! ? b : a, null)
-    return worst ? { remainingPercent: worst.remainingPercent, usedPercent: cleanPct(100 - worst.remainingPercent!), resetsAt: worst.resetsAt } : emptyWindow()
+    return worst ? { remainingPercent: worst.remainingPercent, usedPercent: 100 - worst.remainingPercent!, resetsAt: worst.resetsAt } : emptyWindow()
   }
   return { fiveHour: window("5h"), sevenDay: window("weekly") }
 }

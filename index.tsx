@@ -328,7 +328,7 @@ function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: 
   const close = Navigation.useDismiss()
   const [name, setName] = useState(getWidgetName(account.id, source))
   const [scope] = useState(expectedScope ?? accountScope(source))
-  const [identity] = useState(() => typeof accountIdentityRevision === "function" ? accountIdentityRevision(account.id) : 0)
+  const [identity] = useState(typeof accountIdentityRevision === "function" ? accountIdentityRevision(account.id) : 0)
   const [quotaMode, setQuotaMode] = useState<AntigravityMode>(account.provider === "antigravity" ? getAntigravityMode(account.id, source) : "summary")
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState("")
