@@ -1,4 +1,4 @@
-import { Button, Gauge, HStack, VStack, ZStack, Text, Spacer, Image, SVG, RoundedRectangle, GeometryReader, Widget, VirtualNode, modifiers } from "scripting"
+import { Button, Gauge, HStack, VStack, ZStack, Text, Spacer, Image, SVG, RoundedRectangle, Rectangle, GeometryReader, Widget, VirtualNode, modifiers } from "scripting"
 import { visibleAccounts, cachedLocalWidgetProjection, cachedWidgetUsage, loadUsage, LoadResult, Account, QuotaWindow, UsageData, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd, widgetAccounts, getRefreshMinutes, getWidgetName, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyCheckin, workBuddyBrandImage, antigravityBrandImage, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG } from "./api"
 
 import { RefreshUsageIntent } from "./app_intents"
@@ -34,20 +34,13 @@ const BG = {
 const FG = C("#1C1C1E", "#FFFFFF")
 const SUB = C("#5E6068", "#8E8E93")
 const SEG_OFF = C("rgba(0, 0, 0, 0.13)", "rgba(255, 255, 255, 0.14)")
-const CARD_BG = C("rgba(255, 255, 255, 0.56)", "rgba(255, 255, 255, 0.075)")
-const STATS_CARD_BG = C("rgba(255, 255, 255, 0.42)", "rgba(255, 255, 255, 0.055)")
-const PILL_BG = C("rgba(0, 0, 0, 0.06)", "rgba(255, 255, 255, 0.12)")
-const RED_PILL_BG = C("rgba(217, 48, 37, 0.14)", "rgba(255, 69, 58, 0.22)")
+const DIVIDER = C("rgba(0, 0, 0, 0.12)", "rgba(255, 255, 255, 0.10)")
 const GREEN = C("#2E9E4F", "#7ED957")
 const ORANGE = C("#D9770B", "#FF9F0A")
 const RED = C("#D93025", "#FF453A")
-
-function WidgetPill({ text, font, color, bg }: { text: string; font: number; color: DC; bg: DC }) {
-  return <HStack fixedSize={{ horizontal: true, vertical: true }} background={<RoundedRectangle cornerRadius={4} fill={bg} />}>
-    <Text font={font} fontWeight="semibold" monospacedDigit foregroundStyle={color} lineLimit={1}
-      fixedSize={{ horizontal: true, vertical: true }} padding={{ horizontal: 4, vertical: 1 }}>{text}</Text>
-  </HStack>
-}
+// SVG 里只能写具体颜色，按模式各生成一份
+const LCD_ON = C("#1C1C1E", "#FFFFFF")
+const LCD_OFF = C("#B9BCC3", "#363A44")
 
 function levelColor(remaining: number | null): DC {
   if (remaining == null) return SUB
@@ -56,13 +49,47 @@ function levelColor(remaining: number | null): DC {
   return GREEN
 }
 
-// ---------- 现代 Apple 原生等宽粗体百分比 ----------
+// ---------- 七段数码管数字 ----------
+const SEG: Record<string, [number, number, number, number]> = {
+  a: [1.7, 0, 6.6, 2.4], b: [7.6, 1.7, 2.4, 6.9], c: [7.6, 9.4, 2.4, 6.9],
+  d: [1.7, 15.6, 6.6, 2.4], e: [0, 9.4, 2.4, 6.9], f: [0, 1.7, 2.4, 6.9], g: [1.7, 7.8, 6.6, 2.4],
+}
+const DIGIT: Record<string, string> = {
+  "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc",
+  "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg", "-": "g", " ": "",
+}
+
+function lcdSvg(value: number | null, on: string, off: string): string {
+  const s = value == null ? " --" : String(Math.max(0, Math.min(100, Math.round(value)))).padStart(3, " ")
+  const W = 10, GAP = 3.2, H = 18
+  let rects = ""
+  for (let i = 0; i < 3; i++) {
+    const ox = i * (W + GAP)
+    const segs = DIGIT[s[i]] ?? ""
+    for (const k of Object.keys(SEG)) {
+      const [x, y, w, h] = SEG[k]
+      const lit = segs.includes(k)
+      if (!lit) continue // 只画点亮笔画，去掉暗色底影
+      rects += `<rect x="${(ox + x).toFixed(1)}" y="${y}" width="${w}" height="${h}" rx="0.9" fill="${lit ? on : off}"/>`
+    }
+  }
+  const vw = 3 * W + 2 * GAP
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${vw * 8}" height="${H * 8}" viewBox="0 0 ${vw} ${H}">${rects}</svg>`
+}
+
+// 数码管百分比：height 为数字高度
 function Lcd({ value, height, muted = false }: { value: number | null; height: number; muted?: boolean }) {
-  if (value == null) return <Text font={height} fontWeight="bold" monospacedDigit foregroundStyle={SUB} lineLimit={1}>--</Text>
-  const num = String(Math.max(0, Math.min(100, Math.round(value))))
-  return <HStack alignment="bottom" spacing={0.5}>
-    <Text font={height} fontWeight="bold" monospacedDigit foregroundStyle={muted ? SUB : FG} lineLimit={1}>{num}</Text>
-    <Text font={Math.max(8, height * 0.72)} fontWeight="bold" foregroundStyle={muted ? SUB : levelColor(value)} lineLimit={1}>%</Text>
+  const width = height * (36.4 / 18)
+  return <HStack alignment="bottom" spacing={2}>
+    <SVG
+      code={{
+        light: lcdSvg(value, muted ? SUB.light : LCD_ON.light, LCD_OFF.light),
+        dark: lcdSvg(value, muted ? SUB.dark : LCD_ON.dark, LCD_OFF.dark),
+      }}
+      resizable
+      frame={{ width, height }}
+    />
+    <Text font={Math.max(9, height * 0.42)} fontWeight="bold" foregroundStyle={muted ? SUB : levelColor(value)}>%</Text>
   </HStack>
 }
 
@@ -81,16 +108,18 @@ function SegBar({ remaining, count, height, fixedHeight = false, muted = false }
   return <HStack spacing={height * 0.45}>{segs}</HStack>
 }
 
-// Same-screen Medium reference: outer horizontal padding 14, 5pt inter-card gap, half-width card, 7pt*2 inner padding.
+// Same-screen Medium reference: outer horizontal padding 14, half-width cell, inner edge padding 10.
 // Small and Medium bars have different available widths; preserve both and use Medium as the target.
 function largeSegmentLayout(width: number, widgetWidth: number) {
-  const mediumBarWidth = (widgetWidth - 28 - 5) / 2 - 14
+  const mediumBarWidth = (widgetWidth - 28) / 2 - 10
   const target = Math.max(1, (mediumBarWidth - (MEDIUM_SCALE.segs - 1) * MEDIUM_SCALE.bar * 0.45) / MEDIUM_SCALE.segs)
   const gap = 5 * 0.45
   const count = Math.max(1, Math.round((width + gap) / (target + gap)))
   return { count, target, segmentWidth: (width - (count - 1) * gap) / count }
 }
-function LargeSegBar({ remaining, muted = false, width = Widget.displaySize.width - 28 }: { remaining: number | null; muted?: boolean; width?: number }) {
+function LargeSegBar({ remaining, muted = false }: { remaining: number | null; muted?: boolean }) {
+  // Root owns the only horizontal inset (14pt each side); Large's bar occupies that full content width.
+  const width = Widget.displaySize.width - 28
   return <VStack spacing={0} fixedSize={{ horizontal: false, vertical: true }}>
     <SegBar remaining={remaining} count={largeSegmentLayout(width, Widget.displaySize.width).count} height={5} fixedHeight muted={muted} />
   </VStack>
@@ -129,7 +158,7 @@ function BalanceRows({ acc, font = 9, compact = false }: { acc: Account; font?: 
   const detail = b?.money.map(m => b.auth === "网页Token" ? `7日 ${fmtDeepSeekMoney(m.currency, m.weekCost)}` : `充值 ${fmtDeepSeekMoney(m.currency, m.toppedUp)} 赠送 ${fmtDeepSeekMoney(m.currency, m.granted)}`).join(" · ") || "明细未提供"
   const status = `${b?.available === false ? "不可用" : b?.available == null ? "状态未提供" : ""}${b?.error ? " 读取失败/可重试" : ""}`.trim()
   return <VStack alignment="leading" spacing={compact ? 3 : 6}>
-    <Text font={font + 3} fontWeight="bold" monospacedDigit foregroundStyle={FG} lineLimit={2} minScaleFactor={0.65}>{main}</Text>
+    <Text font={font + 3} fontWeight="semibold" monospacedDigit foregroundStyle={FG} lineLimit={2} minScaleFactor={0.65}>{main}</Text>
     <Text font={font} foregroundStyle={SUB} lineLimit={1} minScaleFactor={0.65}>{detail}</Text>
     {status ? <Text font={font - 1} foregroundStyle={b?.error ? RED : SUB} lineLimit={1} minScaleFactor={0.65}>{status}</Text> : null}
   </VStack>
@@ -158,20 +187,20 @@ function CreditsRows({ acc, font = 8, compact = false, fullWidth = false, alignE
   </VStack>
 }
 
-function AccountTitle({ acc, font, plain = false }: { acc: Account; font: number; plain?: boolean }) {
+function AccountTitle({ acc, font }: { acc: Account; font: number }) {
   const showReset = typeof acc.resetCredits === "number" && Number.isFinite(acc.resetCredits) && acc.resetCredits > 0
   // Same full-width container as the quota rows: trailing reset text aligns to the entire LCD/% right edge.
   // Keep the original default-center title alignment for BOTH sources; reset must not lower the username.
+  // RE uses the same font and center axis as the username, while retaining the full-width trailing edge.
   return <HStack spacing={5}
     frame={showReset ? { maxWidth: "infinity" } : undefined}>
     <ProviderIcon provider={acc.provider} size={font + 1} muted={isQuotaExhausted(acc)} />
     <Text font={font} fontWeight="semibold" foregroundStyle={isQuotaExhausted(acc) ? SUB : FG} lineLimit={1}>{providerName(acc.provider)}</Text>
     <Text font={font - 3} foregroundStyle={SUB} lineLimit={1}>{shortName(acc)}</Text>
-    {acc.enabled && !acc.available ? (plain ? <Text font={font - 3} foregroundStyle={RED}>不可用</Text> : <WidgetPill text="不可用" font={font - 3} color={RED} bg={RED_PILL_BG} />) : null}
+    {acc.enabled && !acc.available ? <Text font={font - 3} foregroundStyle={RED}>不可用</Text> : null}
     {showReset ? <Spacer /> : null}
-    {showReset ? (plain
-      ? <Text font={font - 3} monospacedDigit foregroundStyle={SUB} lineLimit={1} fixedSize={{ horizontal: true, vertical: true }}>RE:{acc.resetCredits}</Text>
-      : <WidgetPill text={`RE:${acc.resetCredits}`} font={font - 3} color={SUB} bg={PILL_BG} />) : null}
+    {showReset ? <Text font={font - 3} monospacedDigit foregroundStyle={SUB} lineLimit={1}
+      fixedSize={{ horizontal: true, vertical: true }}>RE:{acc.resetCredits}</Text> : null}
   </HStack>
 }
 
@@ -246,14 +275,13 @@ function PeriodStats({ columns, labelFont, valueFont, gap, verticalGap, contentW
 const VALUE_DIGIT_DESCENT_EM = (7 / 3) / 9
 function mediumThreeStatsLayout(height: number) {
   const half = Math.max(1, height - 38) / 2
-  const innerH = Math.max(1, half - 6.5), avail = Math.max(1, innerH - 2.5)
-  // 7/9pt, zero inter-heading/period gaps: ceil-line model 60pt; fit inside frosted card inner height with descent clearance.
-  let scale = Math.min(1, avail / 60)
+  // 7/9pt, zero inter-heading/period gaps: ceil-line model 60pt; keep 6pt to the divider.
+  let scale = Math.min(1, Math.max(1, half - 6) / 60)
   // Rounded text-line budget is stepwise: verify it rather than assume a linear font-height reduction.
-  while (scale > 0.1 && 4 * Math.ceil(7 * scale * 1.2) + 2 * Math.ceil(9 * scale * 1.2) + 2 > avail) scale -= 0.01
-  return { half, innerH, labelFont: 7 * scale, valueFont: 9 * scale, verticalGap: 0 }
+  while (scale > 0.1 && 4 * Math.ceil(7 * scale * 1.2) + 2 * Math.ceil(9 * scale * 1.2) + 2 > half - 6) scale -= 0.01
+  return { half, labelFont: 7 * scale, valueFont: 9 * scale, verticalGap: 0 }
 }
-function SmallStats({ data, medium = false, smallInnerHeight }: { data: UsageData; medium?: boolean; smallInnerHeight?: number }) {
+function SmallStats({ data, medium = false }: { data: UsageData; medium?: boolean }) {
   const today = data.today, month = data.month
   if (!today || !month) return <Text font={7} foregroundStyle={SUB} lineLimit={2}>今日/本月统计未提供</Text>
   const values = (m: NonNullable<UsageData["today"]>) => {
@@ -264,13 +292,8 @@ function SmallStats({ data, medium = false, smallInnerHeight }: { data: UsageDat
   }
   const t = values(today), m = values(month)
   const layout = medium ? mediumThreeStatsLayout(Widget.displaySize.height) : null
-  let smallScale = 1
-  if (!medium && smallInnerHeight != null && smallInnerHeight < 63) {
-    smallScale = Math.min(1, Math.max(0.5, smallInnerHeight / 63))
-    while (smallScale > 0.5 && 4 * Math.ceil(7 * smallScale * 1.2) + 2 * Math.ceil(9 * smallScale * 1.2) + 3 + 2 > smallInnerHeight) smallScale -= 0.01
-  }
-  const stats = <PeriodStats labelFont={layout?.labelFont ?? 7 * smallScale} valueFont={layout?.valueFont ?? 9 * smallScale} gap={2} verticalGap={layout?.verticalGap ?? 1}
-    contentWidth={medium ? (Widget.displaySize.width - 28 - 5) / 2 - 14 : undefined}
+  const stats = <PeriodStats labelFont={layout?.labelFont ?? 7} valueFont={layout?.valueFont ?? 9} gap={2} verticalGap={layout?.verticalGap ?? 2}
+    contentWidth={medium ? (Widget.displaySize.width - 28) / 2 - 10 : undefined}
     columns={["缓存", "缓存率", "Token", "花费"].map((label, i) => ({ label, today: t[i], month: m[i] }))} />
   if (!layout) return stats
   // Medium-3 top row is bottom-aligned with the right weekly SegBar. 1.7.19 device capture IMG_4469
@@ -301,23 +324,15 @@ function Small({ data }: { data: UsageData }) {
   return <GeometryReader>
     {(proxy: { size: { width: number; height: number } }) => {
       const region = smallRegionLayout(proxy.size.height)
-      const gap = 5
-      const topH = region.fits ? Math.max(1, region.dividerY) : single ? Math.max(1, Math.round(proxy.size.height * 0.54)) : Math.max(1, (proxy.size.height - gap) / 2)
-      const botH = Math.max(1, proxy.size.height - topH - gap)
-      return <VStack alignment="leading" spacing={gap} frame={{ width: proxy.size.width, height: proxy.size.height }}>
-        <VStack frame={{ height: topH, maxWidth: "infinity", alignment: "topLeading" as any }}
-          background={<RoundedRectangle cornerRadius={10} fill={single ? STATS_CARD_BG : CARD_BG} />}>
-          <VStack alignment="leading" spacing={0} padding={{ horizontal: 6, vertical: 2 }}
-            frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" as any }}>
-            {single ? <SmallStats data={data} smallInnerHeight={Math.max(1, topH - 4)} /> : account(accounts[0])}
-          </VStack>
+      return <VStack alignment="leading" spacing={0} frame={{ width: proxy.size.width, height: proxy.size.height }}>
+        <VStack alignment="leading" spacing={0}
+          frame={{ height: region.dividerY, maxWidth: "infinity", alignment: "topLeading" as any }}>
+          {single ? <SmallStats data={data} /> : account(accounts[0])}
         </VStack>
-        <VStack frame={{ height: botH, maxWidth: "infinity", alignment: "topLeading" as any }}
-          background={<RoundedRectangle cornerRadius={10} fill={CARD_BG} />}>
-          <VStack alignment="leading" spacing={0} padding={{ horizontal: 6, vertical: 2 }}
-            frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" as any }}>
-            {account(single ? accounts[0] : accounts[1])}
-          </VStack>
+        <Rectangle fill={DIVIDER} frame={{ maxWidth: "infinity", height: 1 }} />
+        <VStack alignment="leading" spacing={0} padding={{ top: 4 }}
+          frame={{ height: region.lowerHeight, maxWidth: "infinity", alignment: "topLeading" as any }}>
+          {account(single ? accounts[0] : accounts[1])}
         </VStack>
       </VStack>
     }}
@@ -346,7 +361,7 @@ function QuadWindow({ label, w, fmt, s, muted = false, fixedLcd = false, rowToBa
 
 function Quad({ acc, s, fixedLcd = false, intrinsic = false, alignCreditsBottom = false }: { acc?: Account; s: Scale; fixedLcd?: boolean; intrinsic?: boolean; alignCreditsBottom?: boolean }) {
   if (!acc) return <VStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }}><Spacer /></VStack>
-  return <VStack alignment="leading" spacing={s.gap + (acc.provider === "deepseek" ? 4 : 0)}
+  return <VStack alignment="leading" spacing={s.gap + (acc.provider === "deepseek" ? 4 : 1)}
     fixedSize={intrinsic ? { horizontal: false, vertical: true } : undefined}
     frame={intrinsic ? { maxWidth: "infinity", alignment: "leading" as any } : { maxWidth: "infinity", maxHeight: "infinity", alignment: "leading" as any }}>
     <AccountTitle acc={acc} font={s.title} />
@@ -354,28 +369,26 @@ function Quad({ acc, s, fixedLcd = false, intrinsic = false, alignCreditsBottom 
   </VStack>
 }
 
-// 柔和磨砂内卡四宫格（替代硬十字细线）
+// 十字分隔线画在底层，竖线贯穿整个高度、横线贯穿整个宽度
 function QuadGrid({ accounts, s, fixedLcd = false, statsData }: { accounts: Account[]; s: Scale; fixedLcd?: boolean; statsData?: UsageData }) {
   const a = accounts.slice(0, 4)
-  const cell = (acc?: Account, top = false, statistics = false) => {
-    const filled = (statistics && !!statsData) || !!acc
-    return <VStack
+  const pad = s.gap * 2 + 3
+  const cell = (acc?: Account, top = false, left = false, statistics = false) =>
+    <VStack
+      padding={{ top: top ? 0 : pad, bottom: top ? pad : 0, leading: left ? 0 : 10, trailing: left ? 10 : 0 }}
       frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: statsData && top ? "bottomLeading" as any : "topLeading" as any }}
-      background={filled ? <RoundedRectangle cornerRadius={10} fill={statistics ? STATS_CARD_BG : CARD_BG} /> : undefined}
     >
-      <VStack
-        padding={{ horizontal: 7, vertical: 2 }}
-        frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: statsData && top ? "bottomLeading" as any : "topLeading" as any }}
-      >
-        {statistics && statsData ? <SmallStats data={statsData} medium />
-          : statsData && top ? <Quad acc={acc} s={s} fixedLcd={fixedLcd} intrinsic alignCreditsBottom /> : <Quad acc={acc} s={s} fixedLcd={fixedLcd} alignCreditsBottom />}
-      </VStack>
+      {statistics && statsData ? <SmallStats data={statsData} medium />
+        : statsData && top ? <Quad acc={acc} s={s} fixedLcd={fixedLcd} intrinsic alignCreditsBottom /> : <Quad acc={acc} s={s} fixedLcd={fixedLcd} alignCreditsBottom />}
     </VStack>
-  }
-  return <VStack spacing={5} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
-    <HStack alignment={statsData ? "bottom" : undefined} spacing={5}>{statsData ? cell(undefined, true, true) : cell(a[0], true)}{cell(a[statsData ? 0 : 1], true)}</HStack>
-    <HStack spacing={5}>{cell(a[statsData ? 1 : 2], false)}{cell(a[statsData ? 2 : 3], false)}</HStack>
-  </VStack>
+  return <ZStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
+    <Rectangle fill={DIVIDER} frame={{ width: 1, maxHeight: "infinity" }} />
+    <Rectangle fill={DIVIDER} frame={{ maxWidth: "infinity", height: 1 }} />
+    <VStack spacing={0}>
+      <HStack alignment={statsData ? "bottom" : undefined} spacing={0}>{statsData ? cell(undefined, true, true, true) : cell(a[0], true, true)}{cell(a[statsData ? 0 : 1], true, false)}</HStack>
+      <HStack spacing={0}>{cell(a[statsData ? 1 : 2], false, true)}{cell(a[statsData ? 2 : 3], false, false)}</HStack>
+    </VStack>
+  </ZStack>
 }
 
 // Shared source-wide Parrot six-column summary, not selected-account totals.
@@ -391,38 +404,37 @@ function summaryColumns(data: UsageData): StatColumn[] | null {
 }
 
 function mediumTwoLayout(height: number) {
-  // Root vertical padding 12×2 + refresh reservation 14; 5pt card gap + 2pt×2 vertical card padding.
-  const contentHeight = Math.max(1, height - 38), half = contentHeight / 2, innerRowH = Math.max(1, half - 6.5)
-  // Compact six lines: 4×ceil(7×1.2)+2×ceil(8×1.2)+2 gaps = 58pt MODEL, fitted inside frosted card height.
-  return { contentHeight, half, innerRowH, statsScale: Math.min(1, innerRowH / 58) }
+  // Root vertical padding 12×2 + refresh reservation 14; divider remains halfway.
+  const contentHeight = Math.max(1, height - 38), half = contentHeight / 2
+  // Compact six lines: 4×ceil(7×1.2)+2×ceil(8×1.2)+2 gaps = 58pt MODEL, not native measurement.
+  return { contentHeight, half, statsScale: Math.min(1, Math.max(1, half - 4) / 58) }
 }
 function MediumTwo({ data }: { data: UsageData }) {
   const width = Widget.displaySize.width - 28
   const { contentHeight, half, statsScale } = mediumTwoLayout(Widget.displaySize.height)
   const columns = summaryColumns(data)
-  const gap = 5
-  const rowH = Math.max(1, half - gap / 2)
-  return <VStack spacing={gap} frame={{ width, height: contentHeight }}>
-    <VStack frame={{ height: rowH, maxWidth: "infinity", alignment: "topLeading" as any }}
-      background={<RoundedRectangle cornerRadius={10} fill={STATS_CARD_BG} />}>
-      <VStack alignment="leading" spacing={0} padding={{ horizontal: 8, vertical: 2 }}
-        frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" as any }}>
+  return <ZStack frame={{ width, height: contentHeight }}>
+    <VStack spacing={0}>
+      <Spacer frame={{ height: half }} />
+      <Rectangle fill={DIVIDER} modifiers={modifiers().frame({ width: 1, height: half })} />
+    </VStack>
+    <Rectangle fill={DIVIDER} modifiers={modifiers().frame({ height: 1 }).frame({ maxWidth: "infinity" })} />
+    <VStack spacing={0}>
+      <VStack alignment="leading" spacing={0}
+        modifiers={modifiers().padding({ bottom: 4 }).frame({ height: half }).frame({ maxWidth: "infinity", alignment: "topLeading" })}>
         {columns ? <PeriodStats columns={columns} labelFont={7 * statsScale} valueFont={8 * statsScale}
-          gap={2} verticalGap={0} contentWidth={width - 16} />
+          gap={2} verticalGap={0} contentWidth={width} />
           : <Text font={7} foregroundStyle={SUB}>今日/本月统计未提供</Text>}
       </VStack>
-    </VStack>
-    <HStack spacing={gap} frame={{ height: rowH, maxWidth: "infinity" }}>
-      {data.accounts.map(acc => <VStack
-        frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" as any }}
-        background={<RoundedRectangle cornerRadius={10} fill={CARD_BG} />}>
-        <VStack padding={{ horizontal: 8, vertical: 2 }}
+      <HStack spacing={0} modifiers={modifiers().frame({ height: half }).frame({ maxWidth: "infinity" })}>
+        {data.accounts.map((acc, i) => <VStack
+          padding={{ top: 7, bottom: 0, leading: i === 0 ? 0 : 10, trailing: i === 0 ? 10 : 0 }}
           frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" as any }}>
           <Quad acc={acc} s={MEDIUM_SCALE} fixedLcd />
-        </VStack>
-      </VStack>)}
-    </HStack>
-  </VStack>
+        </VStack>)}
+      </HStack>
+    </VStack>
+  </ZStack>
 }
 
 // ---------- 中号：四宫格，最多 4 个账号 ----------
@@ -433,18 +445,18 @@ function Medium({ data }: { data: UsageData }) {
 }
 
 // ---------- 大号：顶部今日统计 + 从上到下四个账号 ----------
-function LargeQuota({ label, w, fmt, muted = false, barWidth }: Win & { barWidth: number }) {
-  return <VStack alignment="leading" spacing={1}
-    modifiers={modifiers().fixedSize({ horizontal: false, vertical: true }).frame({ minHeight: 17, maxWidth: "infinity" })}>
+function LargeQuota({ label, w, fmt, muted = false }: Win) {
+  return <VStack alignment="leading" spacing={MEDIUM_SCALE.gap}
+    modifiers={modifiers().fixedSize({ horizontal: false, vertical: true }).frame({ minHeight: 19, maxWidth: "infinity" })}>
     <HStack alignment="bottom" spacing={5} frame={{ maxWidth: "infinity" }}>
       <HStack spacing={0}>
         <Text font={9} monospaced foregroundStyle={SUB} lineLimit={1}>{label}</Text>
         <Text font={9} monospaced monospacedDigit foregroundStyle={SUB} lineLimit={1}>{` · ${fmt(w.resetsAt)}`}</Text>
       </HStack>
       <Spacer />
-      <Lcd value={w.remainingPercent} height={11} muted={muted} />
+      <Lcd value={w.remainingPercent} height={12} muted={muted} />
     </HStack>
-    <LargeSegBar remaining={w.remainingPercent} muted={muted} width={barWidth} />
+    <LargeSegBar remaining={w.remainingPercent} muted={muted} />
   </VStack>
 }
 
@@ -452,32 +464,25 @@ function Large({ data }: { data: UsageData }) {
   const m = data.today
   const month = data.month
   const contentWidth = Widget.displaySize.width - 28 // Root's 14pt horizontal inset on each side.
-  const cardInnerWidth = contentWidth - 18
   const columns = summaryColumns(data)
   const hasCredits = data.accounts.slice(0, 4).some(acc => acc.provider === "workbuddy")
   const denseCredits = hasCredits && data.accounts.length >= 4
-  const compactLarge = Widget.displaySize.height < 370 || denseCredits
-  return <VStack alignment="leading" spacing={compactLarge ? 2.5 : 3}
+  return <VStack alignment="leading" spacing={denseCredits ? 1 : 3}
     modifiers={modifiers().fixedSize({ horizontal: false, vertical: !hasCredits })
       .frame({ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" })}>
-    <VStack frame={{ maxWidth: "infinity", alignment: "topLeading" as any }}
-      background={<RoundedRectangle cornerRadius={11} fill={STATS_CARD_BG} />}>
-      <VStack alignment="leading" spacing={0} padding={{ horizontal: 9, vertical: compactLarge ? 2 : 2.5 }}
-        frame={{ maxWidth: "infinity", alignment: "topLeading" as any }}>
-        {m && month ? <PeriodStats labelFont={compactLarge ? 8 : 9} valueFont={compactLarge ? 10 : 11} sizingValueFont={12} gap={4} verticalGap={compactLarge ? 0 : 1} contentWidth={cardInnerWidth}
-          columns={columns!} /> : <Text font={10} foregroundStyle={SUB}>今日/本月统计未提供</Text>}
-      </VStack>
-    </VStack>
-    <VStack alignment="leading" spacing={compactLarge ? 2.5 : 3} fixedSize={{ horizontal: false, vertical: true }} frame={{ maxWidth: "infinity" }}>
-      {data.accounts.slice(0, 4).map(acc => <VStack
-        fixedSize={{ horizontal: false, vertical: true }} frame={{ maxWidth: "infinity" }}
-        background={<RoundedRectangle cornerRadius={11} fill={CARD_BG} />}>
-        <VStack alignment="leading" spacing={1} padding={{ horizontal: 9, vertical: compactLarge ? 2 : 2.5 }}
-          fixedSize={{ horizontal: false, vertical: true }} frame={{ maxWidth: "infinity" }}>
-          <VStack spacing={0} fixedSize={{ horizontal: false, vertical: true }}><AccountTitle acc={acc} font={12} /></VStack>
-          <VStack alignment="leading" spacing={compactLarge ? 1 : 1.5} padding={acc.provider === "deepseek" ? { top: 3 } : undefined} fixedSize={{ horizontal: false, vertical: true }} frame={{ maxWidth: "infinity" }}>
-            {acc.provider === "workbuddy" ? <CreditsRows acc={acc} compact fullWidth /> : acc.provider === "deepseek" ? <BalanceRows acc={acc} font={8} /> : windowsOf(acc).map(x => <LargeQuota label={x.label} w={x.w} fmt={x.fmt} muted={x.muted} barWidth={cardInnerWidth} />)}
-          </VStack>
+    {m && month ? <PeriodStats labelFont={9} valueFont={11} sizingValueFont={12} gap={4} verticalGap={denseCredits ? 1 : 3} contentWidth={contentWidth}
+      columns={columns!} /> : <Text font={10} foregroundStyle={SUB}>今日/本月统计未提供</Text>}
+    <Rectangle fill={DIVIDER} modifiers={modifiers().frame({ height: 1 }).frame({ maxWidth: "infinity" })} />
+    <VStack alignment="leading" spacing={denseCredits ? 1 : 2} fixedSize={{ horizontal: false, vertical: true }} frame={{ maxWidth: "infinity" }}>
+      {data.accounts.slice(0, 4).map((acc, i) => <VStack alignment="leading" spacing={1}
+        fixedSize={{ horizontal: false, vertical: true }} frame={{ maxWidth: "infinity" }}>
+        {/* Outer account-list gap 2 + this inset 1 => weekly bar to next divider 3 (formerly 2).
+            Account spacing 1 still controls divider→title and title→5h; only the two windows use gap 3. */}
+        {i > 0 ? <Rectangle fill={DIVIDER}
+          modifiers={modifiers().frame({ height: 1 }).frame({ maxWidth: "infinity" }).padding({ top: 1 })} /> : null}
+        <VStack spacing={0} fixedSize={{ horizontal: false, vertical: true }}><AccountTitle acc={acc} font={12} /></VStack>
+        <VStack alignment="leading" spacing={3} padding={acc.provider === "deepseek" ? { top: 3 } : undefined} fixedSize={{ horizontal: false, vertical: true }} frame={{ maxWidth: "infinity" }}>
+          {acc.provider === "workbuddy" ? <CreditsRows acc={acc} compact fullWidth /> : acc.provider === "deepseek" ? <BalanceRows acc={acc} font={8} /> : windowsOf(acc).map(x => <LargeQuota label={x.label} w={x.w} fmt={x.fmt} muted={x.muted} />)}
         </VStack>
       </VStack>)}
     </VStack>
@@ -505,7 +510,7 @@ const isAccessory = (f: string) => f.startsWith("accessory")
 function AccessoryRectangular({ acc }: { acc: Account }) {
   const s: Scale = { title: 11, label: 8, lcd: 10, bar: 3, segs: 10, gap: 1 }
   return <VStack alignment="leading" spacing={2} frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "leading" as any }}>
-    <AccountTitle acc={acc} font={s.title} plain />
+    <AccountTitle acc={acc} font={s.title} />
     {acc.provider === "workbuddy" ? <CreditsRows acc={acc} font={7} compact /> : acc.provider === "deepseek" ? <BalanceRows acc={acc} font={8} compact /> : windowsOf(acc).map(x => <QuadWindow label={x.label} w={x.w} fmt={x.fmt} muted={x.muted} s={s} fixedLcd rowToBarGap={MEDIUM_SCALE.gap} />)}
   </VStack>
 }
