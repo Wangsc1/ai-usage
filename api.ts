@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "1.83"
+export const VERSION = "1.84"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -120,7 +120,7 @@ export type UsageData = {
 }
 
 type ParrotStats = Pick<UsageData, "today" | "month" | "todayByFamily" | "monthByFamily" | "fetchedAt">
-export type LoadResult = { data: UsageData | null; stale: boolean; error: string | null }
+export type LoadResult = { data: UsageData | null; stale: boolean; error: string | null; statisticsError?: string | null }
 
 const KEY_REFRESH = "ai_usage_refresh_minutes_v1"
 export const REFRESH_OPTIONS = [60, 120, 180]
@@ -691,7 +691,7 @@ export function loadUsage(): Promise<LoadResult> {
   const promise = (async (): Promise<LoadResult> => {
     const [quota, result] = await Promise.all([source === "official" ? loadOfficialUsage() : source === "sub2api" ? loadSub2APIQuota() : loadParrotQuota(), stats === "sub2api" ? loadSub2APIStats() : loadParrotStats()])
     if (getSource() !== source || accountScope(source) !== scope) return { data: null, stale: false, error: "账号来源或配置已改变" }
-    if (!quota.data) return quota
+    if (!quota.data) return result.error ? { ...quota, statisticsError: result.error } : quota
     return { ...quota, data: { ...quota.data, accounts: visibleAccounts(quota.data.accounts, source), today: result.data?.today ?? null, month: result.data?.month ?? null,
       todayByFamily: result.data?.todayByFamily ?? {}, monthByFamily: result.data?.monthByFamily ?? {},
       statistics: { fetchedAt: result.data?.fetchedAt ?? null, stale: !!result.error && !!result.data, error: result.error } } }

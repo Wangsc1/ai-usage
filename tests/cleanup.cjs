@@ -21,7 +21,7 @@ function runtime(dir) {
   function load(name) {
     if (modules[name]) return modules[name].exports
     let source = fs.readFileSync(path.join(dir, name), 'utf8')
-    if (name === 'index.tsx') source = source.replace(/\nrun\(\)\s*$/, '\nexport { AccountCacheSections, DashboardHeroCard, AccountDashboardMeta, AccountHeaderLine, MiniQuotaBar, WidgetNamePage, SettingIconRow, SettingControlLabel, SettingInputRow }')
+    if (name === 'index.tsx') source = source.replace(/\nrun\(\)\s*$/, '\nexport { AccountCacheSections, DashboardHeroCard, AccountDashboardMeta, AccountHeaderLine, MiniQuotaBar, WidgetNamePage, SettingIconRow, SettingControlLabel, SettingInputRow, safeRemoteTestError }')
     if (name === 'widget.tsx') source = source.replace(/\nrun\(\)\s*$/, '\nexport { Root }')
     const out = ts.transpileModule(source, { fileName: name, compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, jsxImportSource: 'scripting' }, reportDiagnostics: true })
     assert.equal(out.diagnostics.filter(d => d.category === ts.DiagnosticCategory.Error).length, 0, name)
@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '1.83')
+assert.equal(api.VERSION, '1.84')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -204,10 +204,23 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
     assert.equal(api.getRefreshMinutes(), 60)
   }
 
+  // (10) 1.84 disabled opacity & safe remote test error redaction
+  const enabledRow = JSON.parse(current.snapshot(app.SettingIconRow({ icon: 'checkmark.circle.fill', title: '保存并测试', fgColor: { light: '#2E9E4F', dark: '#7ED957' }, bgColor: { light: 'rgba(52, 199, 89, 0.13)', dark: 'rgba(48, 209, 88, 0.22)' } })))
+  const disabledRow = JSON.parse(current.snapshot(app.SettingIconRow({ icon: 'checkmark.circle.fill', title: '正在测试连接…', fgColor: { light: '#2E9E4F', dark: '#7ED957' }, bgColor: { light: 'rgba(52, 199, 89, 0.13)', dark: 'rgba(48, 209, 88, 0.22)' }, disabled: true })))
+  assert.equal(enabledRow.props.opacity, 1)
+  assert.equal(disabledRow.props.opacity, 0.45)
+  assert.equal(app.safeRemoteTestError('parrot', '管理密钥无效'), '管理密钥无效')
+  assert.equal(app.safeRemoteTestError('parrot', 'HTTP 503 LOGIN_FAILED'), 'Parrot测试失败（HTTP 503 LOGIN_FAILED）')
+  assert.ok(!app.safeRemoteTestError('parrot', 'TypeError: SECRET-KEY-LEAK at https://internal').includes('SECRET'))
+  assert.equal(app.safeRemoteTestError('sub2api', 'Sub2API HTTP 401，GET /api/v1/admin/accounts'), 'Sub2API HTTP 401，GET /api/v1/admin/accounts')
+  assert.ok(!app.safeRemoteTestError('sub2api', 'FetchError: SECRET-ADMIN-KEY').includes('SECRET'))
+  assert.ok(index.includes('autocorrectionDisabled textInputAutocapitalization="never"'))
+  assert.ok(index.includes('clearSub2APIConfig(); setSubError(""); setSubKey(""); setSubKeyEditing(false); setSubUrl(""); setHasSubKey(false); setAccounts(cachedAccounts()); if (!await test()) await Widget.reloadAll()'))
+
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 1.83 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, 1.81 settings UI & 1.82 hourly intervals')
+console.log('PASS cleanup: shared 1.84 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, 1.81 settings UI, 1.82 hourly intervals & 1.84 test feedback/reload')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')

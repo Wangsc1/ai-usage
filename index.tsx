@@ -104,10 +104,10 @@ function StatusNotice({ text, icon = "exclamationmark.triangle.fill", color = OR
     <Text font={12} foregroundStyle={color} fixedSize={{ horizontal: false, vertical: true }}>{text}</Text>
   </HStack>
 }
-function SettingIconRow({ icon, title, subtitle, fgColor, bgColor, titleColor, showChevron = false }: {
-  icon: string; title: string; subtitle?: string; fgColor: DC; bgColor: DC; titleColor?: DC; showChevron?: boolean
+function SettingIconRow({ icon, title, subtitle, fgColor, bgColor, titleColor, showChevron = false, disabled = false }: {
+  icon: string; title: string; subtitle?: string; fgColor: DC; bgColor: DC; titleColor?: DC; showChevron?: boolean; disabled?: boolean
 }) {
-  return <HStack alignment="center" spacing={12} padding={{ vertical: 3 }}>
+  return <HStack alignment="center" spacing={12} padding={{ vertical: 3 }} opacity={disabled ? 0.45 : 1}>
     <ZStack alignment="center" frame={{ width: 32, height: 32 }} background={<RoundedRectangle cornerRadius={8.5} fill={bgColor} />} fixedSize>
       <Image systemName={icon} font={14} fontWeight="semibold" foregroundStyle={fgColor} />
     </ZStack>
@@ -118,6 +118,18 @@ function SettingIconRow({ icon, title, subtitle, fgColor, bgColor, titleColor, s
     <Spacer minLength={6} />
     {showChevron ? <Image systemName="chevron.right" font={11} fontWeight="semibold" foregroundStyle={SUB} /> : null}
   </HStack>
+}
+function safeRemoteTestError(target: "parrot" | "sub2api", raw: string): string {
+  const text = raw.trim()
+  if (!text) return ""
+  if (target === "parrot") {
+    if (text === "管理密钥无效" || text === "登录过于频繁" || text === "Parrot今日/本月统计未提供") return text
+    if (/^HTTP \d{3}(?: [A-Z0-9_]{1,40})?$/.test(text)) return `Parrot测试失败（${text}）`
+    if (/^Parrot(?:统计|额度| DeepSeek)/.test(text) && text.length <= 120 && !/[\x00-\x1f]/.test(text)) return text
+    return "Parrot连接或读取失败，请检查地址与管理密钥"
+  }
+  if (/^Sub2API/.test(text) && text.length <= 140 && !/[\x00-\x1f]/.test(text)) return text
+  return "Sub2API连接或读取失败，请检查地址与管理员密钥"
 }
 function SettingControlLabel({ icon, title, subtitle, fgColor, bgColor }: {
   icon: string; title: string; subtitle?: string; fgColor: DC; bgColor: DC
@@ -903,7 +915,7 @@ function SettingsView() {
     }
   }
 
-  async function test(): Promise<boolean> {
+  async function test(testTarget?: "parrot" | "sub2api"): Promise<boolean> {
     let reloaded = false
     const requestSource = getSource(), requestScope = accountScope(requestSource), requestStats = getStatisticsSource()
     setBusy(true)
@@ -911,13 +923,25 @@ function SettingsView() {
       const r = await loadUsage()
       // A late refresh from the previous source must not replace this source's account list.
       if (!auth.alive || getSource() !== requestSource || accountScope(requestSource) !== requestScope || getStatisticsSource() !== requestStats) return false
+      if (testTarget) {
+        const quotaErr = requestSource === testTarget ? r.error : null
+        const statsErr = requestStats === testTarget ? (r.data?.statistics?.error ?? r.statisticsError ?? null) : null
+        const msg = safeRemoteTestError(testTarget, quotaErr || statsErr || "")
+        if (testTarget === "parrot") setParrotError(msg)
+        else setSubError(msg)
+      }
       if (r.data) {
         setAccounts(cachedAccounts())
         if (requestSource === "official") setLogins(officialAccounts())
         await Widget.reloadAll()
         reloaded = true
       }
-    } catch { /* failures keep the existing cached list */ }
+    } catch {
+      if (testTarget && auth.alive && getSource() === requestSource && accountScope(requestSource) === requestScope && getStatisticsSource() === requestStats) {
+        if (testTarget === "parrot") setParrotError("Parrot连接或读取失败，请检查地址与管理密钥")
+        else setSubError("Sub2API连接或读取失败，请检查地址与管理员密钥")
+      }
+    }
     setBusy(false)
     return reloaded
   }
@@ -972,7 +996,7 @@ function SettingsView() {
     saveConfig(baseUrl, finalKey)
     setKey("")
     setKeyEditing(false)
-    await test()
+    await test("parrot")
   }
 
   const loginRow = (a: ReturnType<typeof officialAccounts>[number], i: number) => {
@@ -1127,49 +1151,50 @@ function SettingsView() {
       </Section>
       {source === "parrot" || statisticsSource === "parrot" ? <Section header={<HStack frame={{ maxWidth: "infinity" }}><Text>Parrot 连接</Text><Spacer /><Pill text={cur.baseUrl && cur.managementKey ? "已配置" : "未配置"} color={cur.baseUrl && cur.managementKey ? GREEN : SUB} bg={cur.baseUrl && cur.managementKey ? GREEN_PILL_BG : MUTED_PILL_BG} /></HStack>}>
         <SettingInputRow icon="link" label="地址" fgColor={ACCENT} bgColor={SOFT_BG.blue}>
-          <TextField title={"地址"} value={baseUrl} onChanged={(value: string) => { setParrotError(""); setBaseUrl(value) }} prompt={"填写你自己的 Parrot 地址"} />
+          <TextField title={"地址"} value={baseUrl} onChanged={(value: string) => { setParrotError(""); setBaseUrl(value) }} prompt={"填写你自己的 Parrot 地址"} autocorrectionDisabled textInputAutocapitalization="never" />
         </SettingInputRow>
         <SettingInputRow icon="key.fill" label="管理密钥" fgColor={ORANGE} bgColor={SOFT_BG.orange}>
-          <TextField title={"管理密钥"} value={keyEditing ? key : maskedKey(key || cur.managementKey || "")} onFocus={() => { setKey(""); setKeyEditing(true) }} onBlur={() => setKeyEditing(false)} onChanged={(value: string) => { if (keyEditing && value !== maskedKey(cur.managementKey || "")) { setParrotError(""); setKey(value) } }} prompt="managementKey" />
+          <TextField title={"管理密钥"} value={keyEditing ? key : maskedKey(key || cur.managementKey || "")} onFocus={() => { setKey(""); setKeyEditing(true) }} onBlur={() => setKeyEditing(false)} onChanged={(value: string) => { if (keyEditing && value !== maskedKey(cur.managementKey || "")) { setParrotError(""); setKey(value) } }} prompt="managementKey" autocorrectionDisabled textInputAutocapitalization="never" />
         </SettingInputRow>
         {parrotError ? <StatusNotice text={parrotError} icon="exclamationmark.circle.fill" color="systemRed" /> : null}
         <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} action={save} disabled={busy}>
-          <SettingIconRow icon="checkmark.circle.fill" title={busy ? "正在测试连接…" : "保存并测试"} subtitle="保存 Parrot 配置并立即同步用量" fgColor={GREEN} bgColor={SOFT_BG.green} />
+          <SettingIconRow icon="checkmark.circle.fill" title={busy ? "正在测试连接…" : "保存并测试"} subtitle="保存 Parrot 配置并立即同步用量" fgColor={GREEN} bgColor={SOFT_BG.green} disabled={busy} />
         </Button>
       </Section> : null}
       {statisticsSource === "sub2api" || source === "sub2api" ? <Section header={<HStack frame={{ maxWidth: "infinity" }}><Text>Sub2API 连接</Text><Spacer /><Pill text={subCur.baseUrl && hasSubKey ? "已配置" : "未配置"} color={subCur.baseUrl && hasSubKey ? GREEN : SUB} bg={subCur.baseUrl && hasSubKey ? GREEN_PILL_BG : MUTED_PILL_BG} /></HStack>}>
         <SettingInputRow icon="globe" label="部署地址" fgColor={TEAL} bgColor={SOFT_BG.teal}>
-          <TextField title="Sub2API地址" value={subUrl} onChanged={(value: string) => { setSubError(""); setSubUrl(value) }} prompt="https://你的部署地址" />
+          <TextField title="Sub2API地址" value={subUrl} onChanged={(value: string) => { setSubError(""); setSubUrl(value) }} prompt="https://你的部署地址" autocorrectionDisabled textInputAutocapitalization="never" />
         </SettingInputRow>
         <SettingInputRow icon="key.horizontal.fill" label="管理密钥" fgColor={ORANGE} bgColor={SOFT_BG.orange}>
-          <TextField title="Sub2API管理员密钥" value={subKeyEditing ? subKey : maskedKey(subKey || subCur.adminKey || "")} onFocus={() => { setSubKey(""); setSubKeyEditing(true) }} onBlur={() => setSubKeyEditing(false)} onChanged={(value: string) => { if (subKeyEditing && value !== maskedKey(subCur.adminKey || "")) { setSubError(""); setSubKey(value) } }} prompt="Admin API Key" />
+          <TextField title="Sub2API管理员密钥" value={subKeyEditing ? subKey : maskedKey(subKey || subCur.adminKey || "")} onFocus={() => { setSubKey(""); setSubKeyEditing(true) }} onBlur={() => setSubKeyEditing(false)} onChanged={(value: string) => { if (subKeyEditing && value !== maskedKey(subCur.adminKey || "")) { setSubError(""); setSubKey(value) } }} prompt="Admin API Key" autocorrectionDisabled textInputAutocapitalization="never" />
         </SettingInputRow>
         {subError ? <StatusNotice text={subError} icon="exclamationmark.circle.fill" color="systemRed" /> : null}
         <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy} action={async () => {
-          try { saveSub2APIConfig(subUrl, subKey.trim() || getSub2APIConfig().adminKey || "", subCur.timezone); setSubError(""); setSubKey(""); setSubKeyEditing(false); setHasSubKey(true); setAccounts(cachedAccounts()); await test() }
+          try { saveSub2APIConfig(subUrl, subKey.trim() || getSub2APIConfig().adminKey || "", subCur.timezone); setSubError(""); setSubKey(""); setSubKeyEditing(false); setHasSubKey(true); setAccounts(cachedAccounts()); await test("sub2api") }
           catch (e: any) { setSubError(e?.message || "Sub2API配置无效") }
         }}>
-          <SettingIconRow icon="checkmark.circle.fill" title={busy ? "正在测试连接…" : "保存并测试"} subtitle="保存 Sub2API 配置并立即同步用量" fgColor={GREEN} bgColor={SOFT_BG.green} />
+          <SettingIconRow icon="checkmark.circle.fill" title={busy ? "正在测试连接…" : "保存并测试"} subtitle="保存 Sub2API 配置并立即同步用量" fgColor={GREEN} bgColor={SOFT_BG.green} disabled={busy} />
         </Button>
-        {hasSubKey ? <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy} action={async () => { clearSub2APIConfig(); setSubError(""); setSubKey(""); setSubKeyEditing(false); setSubUrl(""); setHasSubKey(false); setAccounts(cachedAccounts()); await test() }}>
-          <SettingIconRow icon="trash.fill" title="清除Sub2API配置" subtitle="移除本机地址、密钥与本地缓存" titleColor={RED} fgColor={RED} bgColor={SOFT_BG.red} />
+        {hasSubKey ? <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy} action={async () => { clearSub2APIConfig(); setSubError(""); setSubKey(""); setSubKeyEditing(false); setSubUrl(""); setHasSubKey(false); setAccounts(cachedAccounts()); if (!await test()) await Widget.reloadAll() }}>
+          <SettingIconRow icon="trash.fill" title="清除Sub2API配置" subtitle="移除本机地址、密钥与本地缓存" titleColor={RED} fgColor={RED} bgColor={SOFT_BG.red} disabled={busy} />
         </Button> : null}
       </Section> : null}
 
       <Section header={<Text>桌面小组件</Text>}>
-        <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} action={() => Widget.preview({ family: "systemSmall" })}>
-          <SettingIconRow icon="rectangle.on.rectangle.angled" title="预览桌面小组件" subtitle="实时查看小号、中号、大号与锁屏效果" fgColor={ACCENT} bgColor={SOFT_BG.blue} showChevron />
+        <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || !!wbPreparing || !!agBrowser} action={() => Widget.preview({ family: "systemSmall" })}>
+          <SettingIconRow icon="rectangle.on.rectangle.angled" title="预览桌面小组件" subtitle="实时查看小号、中号、大号与锁屏效果" fgColor={ACCENT} bgColor={SOFT_BG.blue} showChevron disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || !!wbPreparing || !!agBrowser} />
         </Button>
-        <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || !!agBrowser} action={async () => {
+        <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || !!wbPreparing || !!agBrowser} action={async () => {
           if (busy || auth.running || (auth.claude && !auth.claude.manual) || auth.codex || auth.workbuddy || auth.antigravity) return
           if (!await test()) await Widget.reloadAll()
         }}>
-          <SettingIconRow icon="arrow.clockwise.circle.fill" title={busy ? "正在刷新桌面小组件…" : "立即刷新桌面小组件"} subtitle="将当前额度、统计与排序同步到桌面" fgColor={GREEN} bgColor={SOFT_BG.green} />
+          <SettingIconRow icon="arrow.clockwise.circle.fill" title={busy ? "正在刷新桌面小组件…" : "立即刷新桌面小组件"} subtitle="将当前额度、统计与排序同步到桌面" fgColor={GREEN} bgColor={SOFT_BG.green} disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || !!wbPreparing || !!agBrowser} />
         </Button>
         <Picker
           label={<SettingControlLabel icon="clock.fill" title="刷新间隔" subtitle="小组件后台自动刷新周期" fgColor={ORANGE} bgColor={SOFT_BG.orange} />}
           pickerStyle="menu"
           value={refreshMinutes}
+          disabled={busy}
           onChanged={async (value: string) => {
             setRefreshMinutes(value)
             saveRefreshMinutes(Number(value))
