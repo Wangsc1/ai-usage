@@ -598,7 +598,7 @@ async function run() {
     try { r = cachedWidgetUsage() }
     catch { r = { data: null, stale: false, error: null } }
   }
-  let minutes = 15
+  let minutes = 60
   try { minutes = getRefreshMinutes() } catch { /* storage unavailable: keep the existing default */ }
   const view = fallback && !r.data
     ? <Text font={11} lineLimit={3} multilineTextAlignment="center">暂时无法读取用量，请打开脚本刷新</Text>

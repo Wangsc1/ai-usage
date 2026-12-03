@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "1.81"
+export const VERSION = "1.82"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -123,10 +123,10 @@ type ParrotStats = Pick<UsageData, "today" | "month" | "todayByFamily" | "monthB
 export type LoadResult = { data: UsageData | null; stale: boolean; error: string | null }
 
 const KEY_REFRESH = "ai_usage_refresh_minutes_v1"
-export const REFRESH_OPTIONS = [5, 15, 30, 60]
+export const REFRESH_OPTIONS = [60, 120, 180]
 export function getRefreshMinutes(): number {
   const m = Storage.get<number>(KEY_REFRESH)
-  return m != null && REFRESH_OPTIONS.includes(m) ? m : 15
+  return m != null && REFRESH_OPTIONS.includes(m) ? m : 60
 }
 export function saveRefreshMinutes(minutes: number) {
   if (REFRESH_OPTIONS.includes(minutes)) Storage.set(KEY_REFRESH, minutes)

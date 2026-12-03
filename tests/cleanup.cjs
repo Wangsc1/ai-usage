@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '1.81')
+assert.equal(api.VERSION, '1.82')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -197,10 +197,17 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   const controlLabel = current.snapshot(app.SettingControlLabel({ icon: 'person.2.fill', title: '账号来源', subtitle: '选择账号与额度获取方式', fgColor: { light: '#0A84FF', dark: '#409CFF' }, bgColor: { light: 'rgba(0, 122, 255, 0.12)', dark: 'rgba(10, 132, 255, 0.22)' } }))
   assert.ok(controlLabel.includes('账号来源') && controlLabel.includes('person.2.fill'))
 
+  // (9) 1.82 refresh interval options: 1h / 2h / 3h, legacy 5/15/30 falls back to 60
+  assert.deepEqual(Array.from(api.REFRESH_OPTIONS), [60, 120, 180])
+  for (const legacy of [5, 15, 30]) {
+    current.store.set('ai_usage_refresh_minutes_v1', legacy)
+    assert.equal(api.getRefreshMinutes(), 60)
+  }
+
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 1.81 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup & 1.81 settings UI')
+console.log('PASS cleanup: shared 1.82 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, 1.81 settings UI & 1.82 hourly intervals')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')

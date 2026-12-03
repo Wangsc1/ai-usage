@@ -74,9 +74,9 @@ async function main() {
   assert.ok(!sourceAPI.includes('/api/accounts/deviceauth/')&&!sourceAPI.includes('/deviceauth/callback'));assert.ok(!sourceUI.includes('浏览器登录已准备，无需输入验证码'))
   // Namespace isolation, numeric parameters and existing Parrot config preservation.
   kc.set('parrot_management_key','mock-management'); kc.set('parrot_base_url','mock-base')
-  storage.set('ai_usage_selected_accounts_v1',['parrot-account']); api.saveRefreshMinutes(30)
+  storage.set('ai_usage_selected_accounts_v1',['parrot-account']); api.saveRefreshMinutes(120)
   storage.set('ai_usage_official_selected_v1',['official-account']); api.saveSource('parrot')
-  assert.equal(api.getRefreshMinutes(),30)
+  assert.equal(api.getRefreshMinutes(),120)
   assert.deepEqual(Array.from(api.widgetAccounts([{id:'a'},{id:'b'},{id:'c'}], '3，1 3 0 x').map(a=>a.id)),['c','a'])
   // Stable-ID ordering is independent by source; every legacy selected-ID value is ignored.
   const list=[{id:'a',enabled:true},{id:'b',enabled:false},{id:'c',enabled:true},{id:'d',enabled:true},{id:'e',enabled:true}]
@@ -1001,9 +1001,9 @@ async function main() {
   {
     const savedRefresh=storage.get('ai_usage_refresh_minutes_v1'),savedReload=scripting.Widget.reloadAll
     let reloads=0;scripting.Widget.reloadAll=async()=>{reloads++}
-    storage.delete('ai_usage_refresh_minutes_v1');assert.equal(api.getRefreshMinutes(),15)
-    await load('widget.tsx').runWidget();assert.equal(presented.options.reloadPolicy.date.getTime(),now+15*60000)
-    for(const minutes of [5,15,30,60]){
+    storage.delete('ai_usage_refresh_minutes_v1');assert.equal(api.getRefreshMinutes(),60)
+    await load('widget.tsx').runWidget();assert.equal(presented.options.reloadPolicy.date.getTime(),now+60*60000)
+    for(const minutes of [60,120,180]){
       states.length=0;const settings=render(),picker=settings.find(x=>x.type==='Picker'&&pickerTitle(x)==='刷新间隔')
       await picker.props.onChanged(String(minutes));assert.equal(storage.get('ai_usage_refresh_minutes_v1'),minutes);assert.equal(api.getRefreshMinutes(),minutes)
       const started=now;await load('widget.tsx').runWidget()
@@ -1012,17 +1012,18 @@ async function main() {
       // Opening a new settings view retains the saved setting.
       states.length=0;assert.equal(render().find(x=>x.type==='Picker'&&pickerTitle(x)==='刷新间隔').props.value,String(minutes))
     }
-    assert.equal(reloads,4)
-    api.saveRefreshMinutes(7);assert.equal(api.getRefreshMinutes(),60)
-    storage.set('ai_usage_refresh_minutes_v1',999);assert.equal(api.getRefreshMinutes(),15)
-    api.saveRefreshMinutes(30);const beforeManual=now
-    await registeredIntents.get('RefreshUsageIntent').perform(undefined);assert.equal(api.getRefreshMinutes(),30);assert.equal(reloads,5)
-    now+=2000;await load('widget.tsx').runWidget();assert.equal(presented.options.reloadPolicy.date.getTime(),now+30*60000)
-    assert.ok(presented.options.reloadPolicy.date.getTime()>beforeManual+30*60000) // next generated timeline anchored to new render
+    assert.equal(reloads,3)
+    api.saveRefreshMinutes(15);assert.equal(api.getRefreshMinutes(),180)
+    storage.set('ai_usage_refresh_minutes_v1',15);assert.equal(api.getRefreshMinutes(),60)
+    storage.set('ai_usage_refresh_minutes_v1',999);assert.equal(api.getRefreshMinutes(),60)
+    api.saveRefreshMinutes(120);const beforeManual=now
+    await registeredIntents.get('RefreshUsageIntent').perform(undefined);assert.equal(api.getRefreshMinutes(),120);assert.equal(reloads,4)
+    now+=2000;await load('widget.tsx').runWidget();assert.equal(presented.options.reloadPolicy.date.getTime(),now+120*60000)
+    assert.ok(presented.options.reloadPolicy.date.getTime()>beforeManual+120*60000) // next generated timeline anchored to new render
     if(savedRefresh==null)storage.delete('ai_usage_refresh_minutes_v1');else storage.set('ai_usage_refresh_minutes_v1',savedRefresh)
     scripting.Widget.reloadAll=savedReload;states.length=0
   }
-  console.log('PASS: real Settings interval Picker persists/reloads; default15/5/15/30/60/invalid; Widget.present reloadPolicy after Date at render+minutes*60000; reopened settings retains; manual intent leaves setting unchanged and next timeline uses new render time; NOT native scheduling proof')
+  console.log('PASS: real Settings interval Picker persists/reloads; default60/60/120/180/legacy-fallback; Widget.present reloadPolicy after Date at render+minutes*60000; reopened settings retains; manual intent leaves setting unchanged and next timeline uses new render time; NOT native scheduling proof')
 
   // App uses the same composed path and reports source/freshness independently.
   states.length=0;authUI=render();before=calls.length
@@ -1888,9 +1889,9 @@ async function main() {
     usageMode='ok';before=calls.length;const cooling=await api.loadOfficialUsage()
     assert.equal(countCalls(before).usage,0);assert.equal(cooling.stale,true);assert.ok(cooling.error.includes('本次未发送请求'))
     // Widget interval is a timeline request; it never overrides Claude's independent request cooldown.
-    const oldInterval=api.getRefreshMinutes();api.saveRefreshMinutes(5)
+    const oldInterval=api.getRefreshMinutes();api.saveRefreshMinutes(60)
     before=calls.length;await load('widget.tsx').runWidget();assert.equal(countCalls(before).usage,0)
-    assert.equal(presented.options.reloadPolicy.date.getTime(),now+5*60000);assert.equal(api.officialCached().fetchedAt,cachedAt)
+    assert.equal(presented.options.reloadPolicy.date.getTime(),now+60*60000);assert.equal(api.officialCached().fetchedAt,cachedAt)
     assert.ok(Object.values(stored).some(v=>presented.tree.props.error.includes(api.formatBeijingDeadline(v))))
     api.saveRefreshMinutes(oldInterval)
 

@@ -1176,7 +1176,7 @@ function SettingsView() {
             await Widget.reloadAll()
           }}
         >
-          {REFRESH_OPTIONS.map(m => <Text tag={String(m)}>{m}分钟</Text>)}
+          {REFRESH_OPTIONS.map(m => <Text key={String(m)} tag={String(m)}>{m >= 60 && m % 60 === 0 ? `${m / 60}小时` : `${m}分钟`}</Text>)}
         </Picker>
       </Section>
 

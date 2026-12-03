@@ -73,7 +73,7 @@ async function main(){
     assert.equal(p.tree.props.data.statistics.fetchedAt,stats.fetchedAt,'independent statistics keep their old time too')
     assert.equal(p.tree.props.data.today.requests,9)
     assert.equal(p.tree.props.data.statistics.stale,true)
-    assert.equal(p.options.reloadPolicy.date.getTime(),r.now()+15*60000)
+    assert.equal(p.options.reloadPolicy.date.getTime(),r.now()+60*60000)
     assert.ok(JSON.stringify(r.expand(p.tree)).includes(r.api.fmtTime(old.fetchedAt)))
     assert.equal(r.timers.size,0);assert.equal(r.clears(),1)
     pending.reject(Error('late synthetic failure'));await flush();await r.tick(30000)
