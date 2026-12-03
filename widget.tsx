@@ -430,7 +430,7 @@ function MediumTwo({ data }: { data: UsageData }) {
         {data.accounts.map((acc, i) => <VStack
           padding={{ top: 7, bottom: 0, leading: i === 0 ? 0 : 10, trailing: i === 0 ? 10 : 0 }}
           frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" as any }}>
-          <Quad acc={acc} s={MEDIUM_SCALE} fixedLcd />
+          <Quad acc={acc} s={MEDIUM_SCALE} fixedLcd alignCreditsBottom />
         </VStack>)}
       </HStack>
     </VStack>
