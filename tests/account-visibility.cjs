@@ -189,7 +189,7 @@ async function main(){
    await button(tree,'恢复全部隐藏账号（1）').props.action();tree=render()
    assert.equal(find(tree,'ForEach').props.data,binding);assert.ok(binding.value.some(a=>a.id===initial[1]));assert.equal(saves,savesAfterRemoval)
    const old=binding,oldRows=old.value.slice(),other=source==='parrot'?'sub2api':'parrot'
-   store.set(cacheKey(other),usage(oldRows));const picker=tree.find(n=>n?.type==='Picker'&&n.props.title==='账号来源')
+   store.set(cacheKey(other),usage(oldRows));const picker=tree.find(n=>n?.type==='Picker'&&(n.props.title==='账号来源'||n.props.label?.props?.title==='账号来源'))
    await picker.props.onChanged(other);tree=render()
    assert.notEqual(find(tree,'ForEach').props.data,old,'sources have separate Observable identities even with identical account IDs')
    const snapshot=JSON.stringify([...store]);old.setValue(oldRows.slice().reverse());assert.equal(JSON.stringify([...store]),snapshot,'detached source cannot save a late move')

@@ -29,7 +29,7 @@ async function main(){
   else if(action==='success'){if(provider!=='workbuddy')flow.callback();await flush();await task;assert.equal(accounts.length,1);assert.equal(dest().isPresented,false,'save automatically pops')}
   else if(action==='back-exchange'){if(provider!=='workbuddy')flow.callback();await flush();assert.ok(finishExchange);binding.onChanged(false);await flush();if(provider!=='workbuddy'){assert.equal(refreshButton().props.disabled,true);const before=refreshes;await refreshButton().props.action();assert.equal(refreshes,before,'exchange blocks actual homepage action')}if(['codex','claude','antigravity'].includes(provider))assert.equal(button('点击登录').props.disabled,true,'back must not unlock an exchange in progress');finishExchange();await task;await flush();assert.equal(accounts.length,['codex','claude','antigravity'].includes(provider)?1:0)}
   else if(action==='late-exchange'){if(provider!=='workbuddy')flow.callback();await flush();assert.ok(finishExchange);button('取消登录').props.action();finishExchange();await task;await flush();assert.equal(accounts.length,0)}
-  else {if(action==='back')binding.onChanged(false);if(action==='cancel')button('取消登录').props.action();if(action==='source')await render().find(n=>n?.type==='Picker'&&n.props.title==='账号来源').props.onChanged('sub2api');if(action==='unmount')effects.map(f=>f()).filter(f=>typeof f==='function').forEach(f=>f());if(provider==='workbuddy'){await flush();finishExchange?.()}await task;const count=accounts.length;if(provider!=='workbuddy')flow.callback();await flush();assert.equal(accounts.length,count,'cancelled callback cannot revive authorization');if(action==='back') { assert.equal(render().find(n=>n?.type==='Form').props.toolbar.primaryAction.props.disabled,false,'homepage refresh unlocked after '+provider+' back'); assert.equal(button('添加账号').props.disabled,false) }}
+  else {if(action==='back')binding.onChanged(false);if(action==='cancel')button('取消登录').props.action();if(action==='source')await render().find(n=>(n?.type==='Picker'&&(n.props.title==='账号来源'||n.props.label?.props?.title==='账号来源'))).props.onChanged('sub2api');if(action==='unmount')effects.map(f=>f()).filter(f=>typeof f==='function').forEach(f=>f());if(provider==='workbuddy'){await flush();finishExchange?.()}await task;const count=accounts.length;if(provider!=='workbuddy')flow.callback();await flush();assert.equal(accounts.length,count,'cancelled callback cannot revive authorization');if(action==='back') { assert.equal(render().find(n=>n?.type==='Form').props.toolbar.primaryAction.props.disabled,false,'homepage refresh unlocked after '+provider+' back'); assert.equal(button('添加账号').props.disabled,false) }}
   if(provider==='workbuddy'&&['back','cancel','loaded','back-exchange','late-exchange'].includes(action)){
     assert.equal(flow.cancelled,true,'normal cancellation still terminates poll flow '+action);assert.equal(accounts.length,0)
     assert.ok(!render().some(n=>typeof n==='string'&&n.includes('WorkBuddy登录已取消，请重新登录')))
@@ -58,7 +58,7 @@ async function main(){
   reset();render().find(n=>n?.type==='Picker'&&n.props.title==='').props.onChanged('workbuddy');holdPreparation=true
   const first=button('添加账号').props.action();await flush();assert.equal(refreshButton().props.disabled,true)
   if(action==='cancel')button('取消登录').props.action()
-  if(action==='source')await render().find(n=>n?.type==='Picker'&&n.props.title==='账号来源').props.onChanged('sub2api')
+  if(action==='source')await render().find(n=>(n?.type==='Picker'&&(n.props.title==='账号来源'||n.props.label?.props?.title==='账号来源'))).props.onChanged('sub2api')
   if(action==='unmount')effects.map(f=>f()).filter(f=>typeof f==='function').forEach(f=>f())
   finishPreparation();await first;assert.equal(flows[0].cancelled,true);assert.equal(accounts.length,0)
   if(action!=='unmount'){assert.equal(refreshButton().props.disabled,false);const count=refreshes;await refreshButton().props.action();assert.equal(refreshes,count+1)}
@@ -91,7 +91,7 @@ async function main(){
  }
  for(const provider of ['codex','claude','antigravity','workbuddy'])for(const change of ['source','unmount']){
   const flow=await prepare(provider);holdExchange=true;const task=button('点击登录').props.action();await flush();if(provider!=='workbuddy')flow.callback();await flush();const finish=finishExchange
-  if(change==='source')await render().find(n=>n?.type==='Picker'&&n.props.title==='账号来源').props.onChanged('sub2api')
+  if(change==='source')await render().find(n=>(n?.type==='Picker'&&(n.props.title==='账号来源'||n.props.label?.props?.title==='账号来源'))).props.onChanged('sub2api')
   else effects.map(f=>f()).filter(f=>typeof f==='function').forEach(f=>f())
   finish();await task;await flush();assert.equal(accounts.length,0);assert.ok(instances.every(b=>b.disposed===1));if(change==='source'){assert.equal(refreshButton().props.disabled,false);const count=refreshes;await refreshButton().props.action();assert.equal(refreshes,count+1)}
  }

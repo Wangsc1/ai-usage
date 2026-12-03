@@ -21,7 +21,7 @@ function runtime(dir) {
   function load(name) {
     if (modules[name]) return modules[name].exports
     let source = fs.readFileSync(path.join(dir, name), 'utf8')
-    if (name === 'index.tsx') source = source.replace(/\nrun\(\)\s*$/, '\nexport { AccountCacheSections, DashboardHeroCard, AccountDashboardMeta, AccountHeaderLine, MiniQuotaBar, WidgetNamePage }')
+    if (name === 'index.tsx') source = source.replace(/\nrun\(\)\s*$/, '\nexport { AccountCacheSections, DashboardHeroCard, AccountDashboardMeta, AccountHeaderLine, MiniQuotaBar, WidgetNamePage, SettingIconRow, SettingControlLabel, SettingInputRow }')
     if (name === 'widget.tsx') source = source.replace(/\nrun\(\)\s*$/, '\nexport { Root }')
     const out = ts.transpileModule(source, { fileName: name, compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, jsxImportSource: 'scripting' }, reportDiagnostics: true })
     assert.equal(out.diagnostics.filter(d => d.category === ts.DiagnosticCategory.Error).length, 0, name)
@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '1.80')
+assert.equal(api.VERSION, '1.81')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -191,10 +191,16 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   saveBtn.props.action()
   assert.equal(api.getWidgetName('claude:stale:org', 'official'), '')
 
+  // (8) 1.81 Settings UI row components match scriptgit-style icon cards
+  const iconRow = current.snapshot(app.SettingIconRow({ icon: 'rectangle.on.rectangle.angled', title: '预览桌面小组件', subtitle: '实时查看小号、中号、大号与锁屏效果', fgColor: { light: '#0A84FF', dark: '#409CFF' }, bgColor: { light: 'rgba(0, 122, 255, 0.12)', dark: 'rgba(10, 132, 255, 0.22)' }, showChevron: true }))
+  assert.ok(iconRow.includes('预览桌面小组件') && iconRow.includes('实时查看小号、中号、大号与锁屏效果') && iconRow.includes('chevron.right'))
+  const controlLabel = current.snapshot(app.SettingControlLabel({ icon: 'person.2.fill', title: '账号来源', subtitle: '选择账号与额度获取方式', fgColor: { light: '#0A84FF', dark: '#409CFF' }, bgColor: { light: 'rgba(0, 122, 255, 0.12)', dark: 'rgba(10, 132, 255, 0.22)' } }))
+  assert.ok(controlLabel.includes('账号来源') && controlLabel.includes('person.2.fill'))
+
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 1.80 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero & symmetric cleanup')
+console.log('PASS cleanup: shared 1.81 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup & 1.81 settings UI')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')

@@ -644,7 +644,9 @@ async function main() {
   let settingsRender=false
   scripting.useObservable=initial=>modern.observable(initial)
   const render=()=>{hook=0;return expand(modern.render(()=>{settingsRender=true;try{return SettingsView()}finally{settingsRender=false}}))}
-  const manualRefresh=ui=>{const p=ui.find(x=>x.type==='Picker'&&x.props.title==='统计来源');assert.ok(p,'statistics Picker present');return p.props.onChanged(p.props.value)}
+  const pickerTitle=x=>x?.props?.title??x?.props?.label?.props?.title
+  const buttonTitle=x=>x?.props?.title??x?.props?.children?.props?.title
+  const manualRefresh=ui=>{const p=ui.find(x=>x.type==='Picker'&&pickerTitle(x)==='统计来源');assert.ok(p,'statistics Picker present');return p.props.onChanged(p.props.value)}
   let ui=render()
   assert.ok(!ui.some(x=>x.type==='Toggle'))
   assert.ok(ui.some(x=>x.type==='Section'&&expand(x.props.header).includes('目前账号')))
@@ -1002,13 +1004,13 @@ async function main() {
     storage.delete('ai_usage_refresh_minutes_v1');assert.equal(api.getRefreshMinutes(),15)
     await load('widget.tsx').runWidget();assert.equal(presented.options.reloadPolicy.date.getTime(),now+15*60000)
     for(const minutes of [5,15,30,60]){
-      states.length=0;const settings=render(),picker=settings.find(x=>x.type==='Picker'&&x.props.title==='刷新间隔')
+      states.length=0;const settings=render(),picker=settings.find(x=>x.type==='Picker'&&pickerTitle(x)==='刷新间隔')
       await picker.props.onChanged(String(minutes));assert.equal(storage.get('ai_usage_refresh_minutes_v1'),minutes);assert.equal(api.getRefreshMinutes(),minutes)
       const started=now;await load('widget.tsx').runWidget()
       assert.equal(presented.options.reloadPolicy.policy,'after');assert.equal(presented.options.reloadPolicy.date.getTime(),started+minutes*60000)
       assert.ok(presented.options.reloadPolicy.date instanceof context.Date)
       // Opening a new settings view retains the saved setting.
-      states.length=0;assert.equal(render().find(x=>x.type==='Picker'&&x.props.title==='刷新间隔').props.value,String(minutes))
+      states.length=0;assert.equal(render().find(x=>x.type==='Picker'&&pickerTitle(x)==='刷新间隔').props.value,String(minutes))
     }
     assert.equal(reloads,4)
     api.saveRefreshMinutes(7);assert.equal(api.getRefreshMinutes(),60)
@@ -1068,7 +1070,7 @@ async function main() {
   handler=async(u,o)=>{if(u.endsWith('/usage')&&!held){held=true;await new Promise(resolve=>finishOldQuota=resolve)}return combinedHandler(u,o)}
   const delayedRefresh=manualRefresh(authUI)
   for(let i=0;i<8&&!finishOldQuota;i++)await Promise.resolve();assert.ok(finishOldQuota)
-  await authUI.find(x=>x.type==='Picker'&&x.props.title==='账号来源').props.onChanged('parrot')
+  await authUI.find(x=>x.type==='Picker'&&pickerTitle(x)==='账号来源').props.onChanged('parrot')
   const beforeOldReturns=JSON.stringify(render().filter(x=>typeof x==='string'))
   finishOldQuota();await delayedRefresh
   assert.equal(JSON.stringify(render().filter(x=>typeof x==='string')),beforeOldReturns)
@@ -1285,7 +1287,7 @@ async function main() {
     const credentialSnapshot=kc.get('ai_usage_claude_oauth_v1'),pending=authUI.find(x=>x.type==='Button'&&x.props.title==='完成Claude授权').props.action()
     for(let i=0;i<12&&!releaseClaudeRequest;i++)await Promise.resolve();assert.ok(releaseClaudeRequest)
     if(mode==='cancel')authUI.find(x=>x.type==='Button'&&x.props.title==='取消登录').props.action()
-    else if(mode==='source')await authUI.find(x=>x.type==='Picker'&&x.props.title==='账号来源').props.onChanged('parrot')
+    else if(mode==='source')await authUI.find(x=>x.type==='Picker'&&pickerTitle(x)==='账号来源').props.onChanged('parrot')
     else if(mode==='provider')authUI.find(x=>x.type==='Picker'&&x.props.title==='').props.onChanged('codex')
     else authUI.find(x=>x.type==='Form').props.toolbar.cancellationAction.props.action()
     releaseClaudeRequest();holdToken=false;await pending
@@ -1371,7 +1373,7 @@ async function main() {
   authUI=render();const diagnosticAttempt=uiAttempt(),diagnosticState=diagnosticAttempt.state
   assert.ok(!authUI.some(x=>x.type==='LabeledContent'&&x.props.title==='当前版本'))
   assert.equal(authUI.find(n=>n?.type==='Picker'&&n.props.title==='').props.tint,'secondaryLabel','service selector is gray');
-  assert.equal(authUI.find(x=>x.type==='Section'&&x.props.header?.props.children==='刷新预览').props.footer,undefined,'refresh footer removed');assert.ok(!authUI.some(x=>x.type==='Section'&&x.props.header?.props.children==='当前状态'))
+  assert.equal(authUI.find(x=>x.type==='Section'&&x.props.header?.props.children==='桌面小组件').props.footer,undefined,'refresh footer removed');assert.ok(!authUI.some(x=>x.type==='Section'&&x.props.header?.props.children==='当前状态'))
   for(const header of ['数据来源','登录账号']){const section=authUI.find(x=>x.type==='Section'&&(x.props.header?.props.children===header||x.props.header?.props.children?.[0]?.props?.children===header));assert.ok(section,header);assert.equal(section.props.footer,undefined)}
   const validationCases=[['','Claude授权码输入为空'],['   ','Claude授权码输入为空'],['secret-without-hash','Claude授权码缺少#分隔符'],['secret#','Claude授权码格式错误'],['#state','Claude授权码格式错误'],['secret#state#extra','Claude授权码格式错误'],['secret#different-state','Claude授权码state不匹配']]
   for(const [input,expected] of validationCases){
@@ -1587,7 +1589,7 @@ async function main() {
     for(let i=0;i<20&&!releaseClaudeRequest;i++)await Promise.resolve();assert.ok(releaseClaudeRequest)
     authUI=render()
     if(stop==='cancel')authUI.find(x=>x.type==='Button'&&x.props.title==='取消登录').props.action()
-    else authUI.find(x=>x.type==='Picker'&&x.props.title==='账号来源').props.onChanged('parrot')
+    else authUI.find(x=>x.type==='Picker'&&pickerTitle(x)==='账号来源').props.onChanged('parrot')
     assert.ok(!render().includes('正在交换Claude令牌（不重复提交）'))
     stageServer.handlers['/callback'](actualCallback)
     releaseClaudeRequest();holdToken=false;releaseClaudeRequest=null
@@ -1811,16 +1813,17 @@ async function main() {
       assert.ok(!ui.some(x=>typeof x==='string'&&x.includes('从 GitHub 拉取')))
       assert.ok(!ui.some(x=>x.type==='LabeledContent'&&x.props.title==='当前版本'))
       const dataSection=ui.find(x=>x.type==='Section'&&x.props.header?.type==='HStack'&&x.props.header.props.children?.[0]?.props.children==='数据来源');assert.ok(dataSection)
-      const header=dataSection.props.header;assert.equal(header.props.frame.maxWidth,'infinity');assert.deepEqual(Array.from(header.props.children,n=>n.type),['Text','Spacer','Text']);assert.equal(header.props.children[2].props.children,api.VERSION);assert.equal(dataSection.props.footer,undefined);assert.deepEqual(Array.from(dataSection.props.children,n=>n.props.title),['账号来源','统计来源']);assert.ok(!ui.some(n=>n?.type==='Section'&&n.props.header?.props.children==='统计来源'));assert.ok(!ui.some(n=>n?.type==='Button'&&['测试连接','测试Sub2API连接'].includes(n.props.title)))
-      assert.equal(ui.find(x=>x.type==='Picker'&&x.props.title==='账号来源').props.value,selected)
+      const header=dataSection.props.header;assert.equal(header.props.frame.maxWidth,'infinity');assert.deepEqual(Array.from(header.props.children,n=>n.type),['Text','Spacer','Text']);assert.equal(header.props.children[2].props.children,api.VERSION);assert.equal(dataSection.props.footer,undefined);assert.deepEqual(Array.from(dataSection.props.children,n=>pickerTitle(n)),['账号来源','统计来源']);assert.ok(!ui.some(n=>n?.type==='Section'&&n.props.header?.props.children==='统计来源'));assert.ok(!ui.some(n=>n?.type==='Button'&&['测试连接','测试Sub2API连接'].includes(buttonTitle(n))))
+      assert.equal(ui.find(x=>x.type==='Picker'&&pickerTitle(x)==='账号来源').props.value,selected)
       assert.ok(!ui.some(x=>x.type==='Section'&&x.props.header?.props.children==='当前状态'))
-      for(const title of ['刷新预览',...(selected==='official'?[]:['目前账号'])])assert.ok(ui.some(x=>x.type==='Section'&&expand(x.props.header).includes(title)))
+      for(const title of ['桌面小组件',...(selected==='official'?[]:['目前账号'])])assert.ok(ui.some(x=>x.type==='Section'&&expand(x.props.header).includes(title)))
       if(selected==='official')assert.ok(ui.some(x=>x.type==='Section'&&(x.props.header?.props.children==='登录账号'||x.props.header?.props.children?.[0]?.props?.children==='登录账号')))
-      assert.ok(ui.some(x=>x.type==='Button'&&x.props.title==='预览组件'))
-      {const sec=ui.find(x=>x.type==='Section'&&x.props.header?.props.children==='刷新预览');assert.ok(sec,'merged section');assert.ok(!ui.some(x=>x.type==='Section'&&['组件刷新','预览组件'].includes(x.props.header?.props.children)),'old section titles gone')}
-      assert.ok(ui.some(x=>x.type==='Picker'&&x.props.title==='账号来源'))
-      assert.ok(ui.some(x=>x.type==='Picker'&&x.props.title==='刷新间隔'))
-      assert.ok(!ui.some(x=>x.type==='Button'&&x.props.title==='刷新额度'),'manual refresh button removed for every source')
+      assert.ok(ui.some(x=>x.type==='Button'&&buttonTitle(x)==='预览桌面小组件'))
+      assert.ok(ui.some(x=>x.type==='Button'&&buttonTitle(x)==='立即刷新桌面小组件'))
+      {const sec=ui.find(x=>x.type==='Section'&&x.props.header?.props.children==='桌面小组件');assert.ok(sec,'merged section');assert.ok(!ui.some(x=>x.type==='Section'&&['组件刷新','预览组件','刷新预览'].includes(x.props.header?.props.children)),'old section titles gone')}
+      assert.ok(ui.some(x=>x.type==='Picker'&&pickerTitle(x)==='账号来源'))
+      assert.ok(ui.some(x=>x.type==='Picker'&&pickerTitle(x)==='刷新间隔'))
+      assert.ok(!ui.some(x=>x.type==='Button'&&buttonTitle(x)==='刷新额度'),'manual refresh button removed for every source')
       assert.equal(JSON.stringify([...storage.entries()]),beforeStore)
     }
     assert.equal(calls.length,beforeCalls);assert.equal(JSON.stringify([...kc.entries()]),beforeCreds)
@@ -2079,18 +2082,18 @@ async function main() {
     before=calls.length;await load('widget.tsx').runWidget();assert.ok(presented);assert.equal(calls.slice(before).filter(c=>c.url.includes('/admin/usage/stats')).length,2)
     scripting.Widget.reloadAll=reload;scripting.Widget.present=present
     // App exposes independent selectors, saved-key redaction, Sub2API save/reload, and does not modify quota when choosing stats.
-    states.length=0;let ui=render();const selectors=ui.filter(x=>x.type==='Picker');assert.ok(selectors.some(x=>x.props.title==='统计来源'))
-    const quotaSelector=selectors.find(x=>x.props.title==='账号来源');assert.deepEqual(Array.from(quotaSelector.props.children,n=>n.props.tag),['official','parrot','sub2api'],'OAuth,API,Token first; selected source unchanged');assert.ok(expand(quotaSelector).some(n=>n?.type==='Text'&&n.props.tag==='official'&&n.props.children==='OAuth,API,Token'));assert.ok(!expand(quotaSelector).includes('官方（Codex/Claude OAuth、DeepSeek）'));assert.ok(expand(quotaSelector).some(x=>x==='Sub2API'));assert.ok(!selectors.some(x=>x.props.title==='来源'));assert.ok(expand(quotaSelector).includes('Parrot'));assert.ok(!expand(quotaSelector).includes('Parrot密钥'))
+    states.length=0;let ui=render();const selectors=ui.filter(x=>x.type==='Picker');assert.ok(selectors.some(x=>pickerTitle(x)==='统计来源'))
+    const quotaSelector=selectors.find(x=>pickerTitle(x)==='账号来源');assert.deepEqual(Array.from(quotaSelector.props.children,n=>n.props.tag),['official','parrot','sub2api'],'OAuth,API,Token first; selected source unchanged');assert.ok(expand(quotaSelector).some(n=>n?.type==='Text'&&n.props.tag==='official'&&n.props.children==='OAuth,API,Token'));assert.ok(!expand(quotaSelector).includes('官方（Codex/Claude OAuth、DeepSeek）'));assert.ok(expand(quotaSelector).some(x=>x==='Sub2API'));assert.ok(!selectors.some(x=>pickerTitle(x)==='来源'));assert.ok(expand(quotaSelector).includes('Parrot'));assert.ok(!expand(quotaSelector).includes('Parrot密钥'))
     assert.ok(ui.some(x=>x.type==='TextField'&&x.props.title==='Sub2API管理员密钥'&&x.props.value==='mock******'))
     assert.ok(!ui.some(x=>typeof x==='string'&&x.includes('mock-admin')))
     ui.find(x=>x.type==='TextField'&&x.props.title==='Sub2API地址').props.onChanged('https://sub.example.test/')
     ui.find(x=>x.type==='TextField'&&x.props.title==='Sub2API管理员密钥').props.onFocus();ui=render();ui.find(x=>x.type==='TextField'&&x.props.title==='Sub2API管理员密钥').props.onChanged('mock-admin')
-    ui=render();await ui.find(x=>x.type==='Button'&&x.props.title==='保存并测试').props.action()
+    ui=render();await ui.find(x=>x.type==='Button'&&buttonTitle(x)==='保存并测试').props.action()
     assert.equal(api.getSub2APIConfig().baseUrl,'https://sub.example.test');assert.equal(api.getSub2APIConfig().adminKey,'mock-admin')
     assert.ok(render().some(x=>x.type==='TextField'&&x.props.title==='Sub2API管理员密钥'&&x.props.value==='mock******'))
-    await selectors.find(x=>x.props.title==='统计来源').props.onChanged('parrot');assert.equal(api.getSource(),'sub2api');assert.equal(api.getStatisticsSource(),'parrot')
+    await selectors.find(x=>pickerTitle(x)==='统计来源').props.onChanged('parrot');assert.equal(api.getSource(),'sub2api');assert.equal(api.getStatisticsSource(),'parrot')
     ui=render();assert.ok(ui.some(x=>x.type==='TextField'&&x.props.title==='地址')) // Parrot config visible for selected stats
-    await ui.find(x=>x.type==='Picker'&&x.props.title==='账号来源').props.onChanged('official');assert.equal(api.getSource(),'official');assert.equal(render().find(x=>x.type==='Picker'&&x.props.title==='账号来源').props.value,'official');assert.equal(api.getStatisticsSource(),'parrot');assert.equal(api.getSub2APIConfig().adminKey,'mock-admin')
+    await ui.find(x=>x.type==='Picker'&&pickerTitle(x)==='账号来源').props.onChanged('official');assert.equal(api.getSource(),'official');assert.equal(render().find(x=>x.type==='Picker'&&pickerTitle(x)==='账号来源').props.value,'official');assert.equal(api.getStatisticsSource(),'parrot');assert.equal(api.getSub2APIConfig().adminKey,'mock-admin')
     // Config changes erase only Sub2API caches, and pending old reads cannot repopulate them.
     api.saveSource('sub2api');api.saveStatisticsSource('sub2api');holdStats=true;releaseStats=[];const oldFlight=api.loadUsage()
     for(let i=0;i<40&&releaseStats.length<2;i++)await Promise.resolve();assert.equal(releaseStats.length,2)
@@ -2315,7 +2318,7 @@ async function main() {
     scripting.Widget.preview=async options=>{previews.push(JSON.parse(JSON.stringify(options)))}
     for(const source of ['parrot','official','sub2api']){
       api.saveSource(source);states.length=0;const ui=render()
-      const buttons=ui.filter(x=>x.type==='Button'&&x.props.title==='预览组件');assert.equal(buttons.length,1)
+      const buttons=ui.filter(x=>x.type==='Button'&&buttonTitle(x)==='预览桌面小组件');assert.equal(buttons.length,1)
       assert.ok(!ui.some(x=>x.type==='Button'&&['小','中','大'].includes(x.props.title)))
       const beforeCalls=calls.length,beforeStore=JSON.stringify([...storage.entries()]),beforeCreds=JSON.stringify([...kc.entries()]),beforePreviews=previews.length
       await buttons[0].props.action();assert.equal(previews.length,beforePreviews+1)
@@ -2380,7 +2383,7 @@ async function main() {
       api.saveSource(selected);states.length=0;const ui=render()
       assert.ok(!ui.some(x=>x.type==='Button'&&x.props.title==='清除Parrot配置'))
       assert.ok(!ui.some(x=>typeof x==='string'&&x.includes('清除Parrot配置')))
-      assert.ok(ui.some(x=>x.type==='Picker'&&x.props.title==='账号来源'))
+      assert.ok(ui.some(x=>x.type==='Picker'&&pickerTitle(x)==='账号来源'))
       assert.ok(!ui.some(x=>x.type==='Picker'&&x.props.title==='背景样式'))
       assert.equal(JSON.stringify(api.getConfig()),cfg)
     }
@@ -2518,7 +2521,7 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
       await render().find(n=>n?.type==='Button'&&n.props.title==='添加账号').props.action();assert.equal(calls.length,c)
       assert.equal(render().find(n=>n?.type==='SecureField'&&n.props.title==='DeepSeek凭据').props.value,'');render().find(n=>n?.type==='SecureField'&&n.props.title==='DeepSeek凭据').props.onChanged('SYNTHETIC-SWITCH-DRAFT')
     }
-    await render().find(n=>n?.type==='Picker'&&n.props.title==='账号来源').props.onChanged('parrot');await render().find(n=>n?.type==='Picker'&&n.props.title==='账号来源').props.onChanged('official')
+    await render().find(n=>n?.type==='Picker'&&pickerTitle(n)==='账号来源').props.onChanged('parrot');await render().find(n=>n?.type==='Picker'&&pickerTitle(n)==='账号来源').props.onChanged('official')
     render().find(n=>n?.type==='Picker'&&n.props.title==='').props.onChanged('deepseek');assert.ok(!render().some(n=>n?.type==='SecureField'&&n.props.title==='DeepSeek凭据'))
     await render().find(n=>n?.type==='Button'&&n.props.title==='添加账号').props.action();assert.equal(render().find(n=>n?.type==='SecureField'&&n.props.title==='DeepSeek凭据').props.value,'')
     render().find(n=>n?.type==='SecureField'&&n.props.title==='DeepSeek凭据').props.onChanged('SYNTHETIC-DISMISS-DRAFT');render().find(n=>n?.type==='Form').props.toolbar.cancellationAction.props.action()
@@ -2790,7 +2793,7 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
     holdView=true;exchangeMode='hold';const open=render().find(x=>x.type==='Button'&&x.props.title==='点击登录').props.action();await Promise.resolve();const server=servers.at(-1),u=new URL(views.at(-1).url);server.handlers['/auth/callback']({method:'GET',queryParams:[{key:'state',value:u.searchParams.get('state')},{key:'code',value:'UI-CODE'}]});for(let i=0;i<30&&!releaseExchange;i++)await Promise.resolve();assert.ok(releaseExchange);assert.equal(views.at(-1).dismissed,0);assert.equal(views.at(-1).disposed,0);closeView();await open;assert.ok(render().find(x=>x.type==='Button'&&x.props.title==='点击登录').props.disabled);releaseExchange();for(let i=0;i<100&&render().some(x=>x.type==='Button'&&x.props.title==='取消登录');i++)await Promise.resolve();assert.ok(!render().some(x=>x.type==='Button'&&x.props.title==='取消登录'));assert.equal(server.stops,1);assert.equal(views.at(-1).disposed,1);assert.equal(views.at(-1).dismissed,1);holdView=false;exchangeMode='ok'
     // In-flight late tokens cannot save after cancel/provider/source/dismiss controls.
     for(const mode of ['cancel','provider','source','dismiss']){states.length=0;api.saveSource('official');await render().find(x=>x.type==='Button'&&x.props.title==='添加账号').props.action();const srv=servers.at(-1);const opened=render().find(x=>x.type==='Button'&&x.props.title==='点击登录');holdView=true;exchangeMode='hold';releaseExchange=null;const p=opened.props.action();await Promise.resolve();const url=new URL(views.at(-1).url);srv.handlers['/auth/callback']({method:'GET',queryParams:[{key:'state',value:url.searchParams.get('state')},{key:'code',value:'LATE-CODE'}]});for(let i=0;i<30&&!releaseExchange;i++)await Promise.resolve();assert.ok(releaseExchange)
-      if(mode==='cancel')render().find(x=>x.type==='Button'&&x.props.title==='取消登录').props.action();else if(mode==='provider')render().find(x=>x.type==='Picker'&&x.props.title==='').props.onChanged('deepseek');else if(mode==='source')await render().find(x=>x.type==='Picker'&&x.props.title==='账号来源').props.onChanged('parrot');else render().find(x=>x.type==='Form').props.toolbar.cancellationAction.props.action()
+      if(mode==='cancel')render().find(x=>x.type==='Button'&&x.props.title==='取消登录').props.action();else if(mode==='provider')render().find(x=>x.type==='Picker'&&x.props.title==='').props.onChanged('deepseek');else if(mode==='source')await render().find(x=>x.type==='Picker'&&pickerTitle(x)==='账号来源').props.onChanged('parrot');else render().find(x=>x.type==='Form').props.toolbar.cancellationAction.props.action()
       const before=kc.get('ai_usage_official_oauth_v1');releaseExchange();await p;for(let i=0;i<35;i++)await Promise.resolve();assert.equal(kc.get('ai_usage_official_oauth_v1'),before);assert.equal(srv.stops,1);assert.equal(views.at(-1).disposed,1);assert.equal(views.at(-1).dismissed,1);holdView=false;exchangeMode='ok'
     }
     // Success while the modal is still open releases it automatically (no need to close first).
@@ -2826,10 +2829,10 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
       const put=v=>source==='parrot'?api.saveConfig('https://mask-parrot.test',v):api.saveSub2APIConfig('https://mask-sub.test',v,'Asia/Shanghai')
       const actual=()=>source==='parrot'?api.getConfig().managementKey:api.getSub2APIConfig().adminKey
       const field=()=>render().find(n=>n?.type==='TextField'&&n.props.title===title)
-      const saveAction=async()=>{await render().find(n=>n?.type==='Button'&&n.props.title===saveTitle).props.action()}
+      const saveAction=async()=>{await render().find(n=>n?.type==='Button'&&buttonTitle(n)===saveTitle).props.action()}
       for(const value of ['SYNTHETIC-KEY-123456','abcd','x','12345']){
         put(value);states.length=0;const before=calls.length;assert.equal(field().props.value,mask(value));assert.equal(field().props.prompt,prompt);assert.equal(calls.length,before)
-        assert.ok(!render().some(n=>n?.type==='Button'&&['测试连接','测试Sub2API连接'].includes(n.props.title)))
+        assert.ok(!render().some(n=>n?.type==='Button'&&['测试连接','测试Sub2API连接'].includes(buttonTitle(n))))
         // A mask change notification without focus must never become an edit.
         field().props.onChanged(mask(value));await saveAction();assert.equal(actual(),value);assert.equal(field().props.value,mask(value))
         states.length=0;assert.equal(field().props.value,mask(value),'reopen shows prefix/mask only')
@@ -2839,14 +2842,14 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
         const replacement='NEW-SYNTHETIC-'+source;field().props.onFocus();field().props.onChanged(replacement);field().props.onBlur();assert.equal(field().props.value,mask(replacement),'blur hides unsaved draft')
         await saveAction();assert.equal(actual(),replacement);assert.equal(field().props.value,mask(replacement));states.length=0;assert.equal(field().props.value,mask(replacement))
       }
-      if(source==='sub2api')await render().find(n=>n?.type==='Button'&&n.props.title==='清除Sub2API配置').props.action()
+      if(source==='sub2api')await render().find(n=>n?.type==='Button'&&buttonTitle(n)==='清除Sub2API配置').props.action()
       else api.clearConfig() // Parrot has no clear button; retain its existing local API.
       states.length=0;assert.equal(field().props.value,'');assert.equal(field().props.prompt,prompt)
       for(const [k,v]of storage)assert.ok(!JSON.stringify(v).includes('SYNTHETIC'),'no key or mask in Storage')
     }
     api.saveConfig('https://mask-parrot.test','PARROT-ISOLATED-123');api.saveSub2APIConfig('https://mask-sub.test','SUB2-ISOLATED-456','Asia/Shanghai');api.saveSource('parrot');api.saveStatisticsSource('sub2api');states.length=0
     let mixedUI=render();assert.equal(mixedUI.find(n=>n?.type==='TextField'&&n.props.title==='管理密钥').props.value,mask('PARROT-ISOLATED-123'));assert.equal(mixedUI.find(n=>n?.type==='TextField'&&n.props.title==='Sub2API管理员密钥').props.value,mask('SUB2-ISOLATED-456'))
-    await mixedUI.find(n=>n?.type==='Picker'&&n.props.title==='账号来源').props.onChanged('sub2api');mixedUI=render();await mixedUI.find(n=>n?.type==='Picker'&&n.props.title==='统计来源').props.onChanged('parrot')
+    await mixedUI.find(n=>n?.type==='Picker'&&pickerTitle(n)==='账号来源').props.onChanged('sub2api');mixedUI=render();await mixedUI.find(n=>n?.type==='Picker'&&pickerTitle(n)==='统计来源').props.onChanged('parrot')
     assert.equal(api.getConfig().managementKey,'PARROT-ISOLATED-123');assert.equal(api.getSub2APIConfig().adminKey,'SUB2-ISOLATED-456');assert.equal(api.getSource(),'sub2api');assert.equal(api.getStatisticsSource(),'parrot');assert.equal(render().find(n=>n?.type==='TextField'&&n.props.title==='管理密钥').props.value,mask('PARROT-ISOLATED-123'))
     api.saveSource('official');states.length=0
     let tree=render();const row=tree.find(n=>n?.type==='HStack'&&n.props.children?.[2]?.type==='Picker'&&n.props.children[2].props.title==='')
@@ -2912,7 +2915,7 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
         assert.ok(!mounted.some(n=>n?.type==='Section'&&n.props.header?.props.children==='当前状态'));assert.ok(!text.includes('✅ 连接成功'))
         if(source!=='official'&&(cacheMode==='full'||cacheMode==='quota-only'))assert.ok(text.includes('CachedName-'+source))
         if(source==='official')assert.ok(mounted.some(n=>n?.type==='HStack'&&n.key==='cached-codex'),'official login rows from local credentials')
-        assert.ok(mounted.some(n=>n?.type==='Button'&&['保存并测试','添加账号','保存'].includes(n.props.title))||mounted.some(n=>n?.type==='Picker'&&n.props.title==='统计来源'&&!n.props.disabled),'manual actions available (no refresh button)')
+        assert.ok(mounted.some(n=>n?.type==='Button'&&['保存并测试','添加账号','保存'].includes(buttonTitle(n)))||mounted.some(n=>n?.type==='Picker'&&pickerTitle(n)==='统计来源'&&!n.props.disabled),'manual actions available (no refresh button)')
         for(const cleanup of cleanups)cleanup()
       }
     }

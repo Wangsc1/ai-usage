@@ -1,6 +1,6 @@
 import {
   Button, EditButton, ForEach, Form, HStack, Spacer, Navigation, NavigationLink, NavigationStack, Picker, Script, Section,
-  SecureField, SVG, Image, Text, TextField, Widget, WebView, VStack, useState, useEffect,
+  SecureField, SVG, Image, Text, TextField, Widget, WebView, VStack, ZStack, useState, useEffect,
   ScrollView, LazyVGrid, ReorderableForEach, Rectangle, RoundedRectangle, modifiers, useObservable,
 } from "scripting"
 import { VERSION, Account, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd } from "./api"
@@ -59,6 +59,8 @@ const ACCENT = C("#0A84FF", "#409CFF")
 const GREEN = C("#2E9E4F", "#7ED957")
 const ORANGE = C("#D9770B", "#FF9F0A")
 const RED = C("#D93025", "#FF453A")
+const PURPLE = C("#AF52DE", "#BF5AF2")
+const TEAL = C("#30B0C7", "#40C8E0")
 const SEG_OFF = C("rgba(0, 0, 0, 0.13)", "rgba(255, 255, 255, 0.14)")
 const DIVIDER = C("rgba(0, 0, 0, 0.08)", "rgba(255, 255, 255, 0.10)")
 const TILE_BG = C("rgba(0, 0, 0, 0.035)", "rgba(255, 255, 255, 0.06)")
@@ -67,6 +69,14 @@ const MUTED_PILL_BG = C("rgba(0, 0, 0, 0.06)", "rgba(255, 255, 255, 0.11)")
 const GREEN_PILL_BG = C("rgba(46, 158, 79, 0.13)", "rgba(126, 217, 87, 0.18)")
 const ORANGE_PILL_BG = C("rgba(217, 119, 11, 0.12)", "rgba(255, 159, 10, 0.18)")
 const RED_PILL_BG = C("rgba(217, 48, 37, 0.12)", "rgba(255, 69, 58, 0.18)")
+const SOFT_BG = {
+  blue: C("rgba(0, 122, 255, 0.12)", "rgba(10, 132, 255, 0.22)"),
+  green: C("rgba(52, 199, 89, 0.13)", "rgba(48, 209, 88, 0.22)"),
+  orange: C("rgba(255, 149, 0, 0.13)", "rgba(255, 159, 10, 0.22)"),
+  purple: C("rgba(175, 82, 222, 0.12)", "rgba(191, 90, 242, 0.22)"),
+  teal: C("rgba(48, 176, 199, 0.13)", "rgba(64, 200, 224, 0.22)"),
+  red: C("rgba(255, 59, 48, 0.12)", "rgba(255, 69, 58, 0.22)"),
+} as const
 
 function quotaColor(remaining: number | null): DC {
   if (remaining == null) return SUB
@@ -92,6 +102,45 @@ function StatusNotice({ text, icon = "exclamationmark.triangle.fill", color = OR
   return <HStack spacing={7} padding={{ vertical: 2 }}>
     <Image systemName={icon} font={12} foregroundStyle={color} />
     <Text font={12} foregroundStyle={color} fixedSize={{ horizontal: false, vertical: true }}>{text}</Text>
+  </HStack>
+}
+function SettingIconRow({ icon, title, subtitle, fgColor, bgColor, titleColor, showChevron = false }: {
+  icon: string; title: string; subtitle?: string; fgColor: DC; bgColor: DC; titleColor?: DC; showChevron?: boolean
+}) {
+  return <HStack alignment="center" spacing={12} padding={{ vertical: 3 }}>
+    <ZStack alignment="center" frame={{ width: 32, height: 32 }} background={<RoundedRectangle cornerRadius={8.5} fill={bgColor} />} fixedSize>
+      <Image systemName={icon} font={14} fontWeight="semibold" foregroundStyle={fgColor} />
+    </ZStack>
+    <VStack alignment="leading" spacing={2}>
+      <Text font={15} fontWeight="medium" foregroundStyle={titleColor ?? FG} lineLimit={1}>{title}</Text>
+      {subtitle ? <Text font={12} foregroundStyle={SUB} lineLimit={1}>{subtitle}</Text> : null}
+    </VStack>
+    <Spacer minLength={6} />
+    {showChevron ? <Image systemName="chevron.right" font={11} fontWeight="semibold" foregroundStyle={SUB} /> : null}
+  </HStack>
+}
+function SettingControlLabel({ icon, title, subtitle, fgColor, bgColor }: {
+  icon: string; title: string; subtitle?: string; fgColor: DC; bgColor: DC
+}) {
+  return <HStack alignment="center" spacing={11} padding={{ vertical: 2 }}>
+    <ZStack alignment="center" frame={{ width: 28, height: 28 }} background={<RoundedRectangle cornerRadius={7.5} fill={bgColor} />} fixedSize>
+      <Image systemName={icon} font={12.5} fontWeight="semibold" foregroundStyle={fgColor} />
+    </ZStack>
+    <VStack alignment="leading" spacing={1.5}>
+      <Text font={15} fontWeight="medium" foregroundStyle={FG} lineLimit={1}>{title}</Text>
+      {subtitle ? <Text font={11.5} foregroundStyle={SUB} lineLimit={1}>{subtitle}</Text> : null}
+    </VStack>
+  </HStack>
+}
+function SettingInputRow({ icon, label, fgColor, bgColor, children }: {
+  icon: string; label: string; fgColor: DC; bgColor: DC; children: any
+}) {
+  return <HStack alignment="center" spacing={10} padding={{ vertical: 2 }} frame={{ maxWidth: "infinity" }}>
+    <ZStack alignment="center" frame={{ width: 28, height: 28 }} background={<RoundedRectangle cornerRadius={7.5} fill={bgColor} />} fixedSize>
+      <Image systemName={icon} font={12.5} fontWeight="semibold" foregroundStyle={fgColor} />
+    </ZStack>
+    <Text font={14} fontWeight="medium" foregroundStyle={FG} frame={{ width: 64, alignment: "leading" as any }} lineLimit={1}>{label}</Text>
+    {children}
   </HStack>
 }
 // Matches widget.tsx SegBar: lit body uses FG, rightmost lit head uses status color, unlit uses SEG_OFF.
@@ -1052,44 +1101,83 @@ function SettingsView() {
       </Section> : null}
 
       <Section header={<HStack frame={{ maxWidth: "infinity" }}><Text>数据来源</Text><Spacer /><Text font={11} fontWeight="medium" monospacedDigit foregroundStyle={SUB}>{VERSION}</Text></HStack>}>
-        <Picker title={"账号来源"} value={source} onChanged={changeSource} disabled={busy}>
+        <Picker
+          label={<SettingControlLabel icon="person.2.fill" title="账号来源" subtitle="选择账号与额度获取方式" fgColor={ACCENT} bgColor={SOFT_BG.blue} />}
+          pickerStyle="menu"
+          value={source}
+          onChanged={changeSource}
+          disabled={busy}
+        >
           <Text tag={"official"}>OAuth,API,Token</Text>
           <Text tag={"parrot"}>Parrot</Text>
           <Text tag="sub2api">Sub2API</Text>
         </Picker>
-        <Picker title="统计来源" value={statisticsSource} disabled={busy} onChanged={async (value: string) => {
-          const next = value as StatisticsSource
-          setSubError(""); setParrotError(""); saveStatisticsSource(next); setStatisticsSource(next); ensureSourceConfig(source, next); await test()
-        }}>
+        <Picker
+          label={<SettingControlLabel icon="chart.bar.fill" title="统计来源" subtitle="今日与本月用量统计来源" fgColor={PURPLE} bgColor={SOFT_BG.purple} />}
+          pickerStyle="menu"
+          value={statisticsSource}
+          disabled={busy}
+          onChanged={async (value: string) => {
+            const next = value as StatisticsSource
+            setSubError(""); setParrotError(""); saveStatisticsSource(next); setStatisticsSource(next); ensureSourceConfig(source, next); await test()
+          }}
+        >
           <Text tag="parrot">Parrot</Text><Text tag="sub2api">Sub2API</Text>
         </Picker>
       </Section>
-      {source === "parrot" || statisticsSource === "parrot" ? <Section header={<Text>Parrot 连接</Text>}>
-        <TextField title={"地址"} value={baseUrl} onChanged={(value: string) => { setParrotError(""); setBaseUrl(value) }} prompt={"填写你自己的 Parrot 地址"} />
-        <TextField title={"管理密钥"} value={keyEditing ? key : maskedKey(key || cur.managementKey || "")} onFocus={() => { setKey(""); setKeyEditing(true) }} onBlur={() => setKeyEditing(false)} onChanged={(value: string) => { if (keyEditing && value !== maskedKey(cur.managementKey || "")) { setParrotError(""); setKey(value) } }} prompt="managementKey" />
+      {source === "parrot" || statisticsSource === "parrot" ? <Section header={<HStack frame={{ maxWidth: "infinity" }}><Text>Parrot 连接</Text><Spacer /><Pill text={cur.baseUrl && cur.managementKey ? "已配置" : "未配置"} color={cur.baseUrl && cur.managementKey ? GREEN : SUB} bg={cur.baseUrl && cur.managementKey ? GREEN_PILL_BG : MUTED_PILL_BG} /></HStack>}>
+        <SettingInputRow icon="link" label="地址" fgColor={ACCENT} bgColor={SOFT_BG.blue}>
+          <TextField title={"地址"} value={baseUrl} onChanged={(value: string) => { setParrotError(""); setBaseUrl(value) }} prompt={"填写你自己的 Parrot 地址"} />
+        </SettingInputRow>
+        <SettingInputRow icon="key.fill" label="管理密钥" fgColor={ORANGE} bgColor={SOFT_BG.orange}>
+          <TextField title={"管理密钥"} value={keyEditing ? key : maskedKey(key || cur.managementKey || "")} onFocus={() => { setKey(""); setKeyEditing(true) }} onBlur={() => setKeyEditing(false)} onChanged={(value: string) => { if (keyEditing && value !== maskedKey(cur.managementKey || "")) { setParrotError(""); setKey(value) } }} prompt="managementKey" />
+        </SettingInputRow>
         {parrotError ? <StatusNotice text={parrotError} icon="exclamationmark.circle.fill" color="systemRed" /> : null}
-        <Button title={busy ? "处理中…" : "保存并测试"} systemImage="checkmark.circle.fill" action={save} disabled={busy} />
+        <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} action={save} disabled={busy}>
+          <SettingIconRow icon="checkmark.circle.fill" title={busy ? "正在测试连接…" : "保存并测试"} subtitle="保存 Parrot 配置并立即同步用量" fgColor={GREEN} bgColor={SOFT_BG.green} />
+        </Button>
       </Section> : null}
-      {statisticsSource === "sub2api" || source === "sub2api" ? <Section header={<Text>Sub2API连接</Text>}>
-        <TextField title="Sub2API地址" value={subUrl} onChanged={(value: string) => { setSubError(""); setSubUrl(value) }} prompt="https://你的部署地址" />
-        <TextField title="Sub2API管理员密钥" value={subKeyEditing ? subKey : maskedKey(subKey || subCur.adminKey || "")} onFocus={() => { setSubKey(""); setSubKeyEditing(true) }} onBlur={() => setSubKeyEditing(false)} onChanged={(value: string) => { if (subKeyEditing && value !== maskedKey(subCur.adminKey || "")) { setSubError(""); setSubKey(value) } }} prompt="Admin API Key" />
+      {statisticsSource === "sub2api" || source === "sub2api" ? <Section header={<HStack frame={{ maxWidth: "infinity" }}><Text>Sub2API 连接</Text><Spacer /><Pill text={subCur.baseUrl && hasSubKey ? "已配置" : "未配置"} color={subCur.baseUrl && hasSubKey ? GREEN : SUB} bg={subCur.baseUrl && hasSubKey ? GREEN_PILL_BG : MUTED_PILL_BG} /></HStack>}>
+        <SettingInputRow icon="globe" label="部署地址" fgColor={TEAL} bgColor={SOFT_BG.teal}>
+          <TextField title="Sub2API地址" value={subUrl} onChanged={(value: string) => { setSubError(""); setSubUrl(value) }} prompt="https://你的部署地址" />
+        </SettingInputRow>
+        <SettingInputRow icon="key.horizontal.fill" label="管理密钥" fgColor={ORANGE} bgColor={SOFT_BG.orange}>
+          <TextField title="Sub2API管理员密钥" value={subKeyEditing ? subKey : maskedKey(subKey || subCur.adminKey || "")} onFocus={() => { setSubKey(""); setSubKeyEditing(true) }} onBlur={() => setSubKeyEditing(false)} onChanged={(value: string) => { if (subKeyEditing && value !== maskedKey(subCur.adminKey || "")) { setSubError(""); setSubKey(value) } }} prompt="Admin API Key" />
+        </SettingInputRow>
         {subError ? <StatusNotice text={subError} icon="exclamationmark.circle.fill" color="systemRed" /> : null}
-        <Button title="保存并测试" systemImage="checkmark.circle.fill" disabled={busy} action={async () => {
+        <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy} action={async () => {
           try { saveSub2APIConfig(subUrl, subKey.trim() || getSub2APIConfig().adminKey || "", subCur.timezone); setSubError(""); setSubKey(""); setSubKeyEditing(false); setHasSubKey(true); setAccounts(cachedAccounts()); await test() }
           catch (e: any) { setSubError(e?.message || "Sub2API配置无效") }
-        }} />
-        {hasSubKey ? <Button title="清除Sub2API配置" role="destructive" disabled={busy} action={async () => { clearSub2APIConfig(); setSubError(""); setSubKey(""); setSubKeyEditing(false); setSubUrl(""); setHasSubKey(false); setAccounts(cachedAccounts()); await test() }} /> : null}
+        }}>
+          <SettingIconRow icon="checkmark.circle.fill" title={busy ? "正在测试连接…" : "保存并测试"} subtitle="保存 Sub2API 配置并立即同步用量" fgColor={GREEN} bgColor={SOFT_BG.green} />
+        </Button>
+        {hasSubKey ? <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy} action={async () => { clearSub2APIConfig(); setSubError(""); setSubKey(""); setSubKeyEditing(false); setSubUrl(""); setHasSubKey(false); setAccounts(cachedAccounts()); await test() }}>
+          <SettingIconRow icon="trash.fill" title="清除Sub2API配置" subtitle="移除本机地址、密钥与本地缓存" titleColor={RED} fgColor={RED} bgColor={SOFT_BG.red} />
+        </Button> : null}
       </Section> : null}
 
-      <Section header={<Text>刷新预览</Text>}>
-        <Picker title={"刷新间隔"} value={refreshMinutes} onChanged={async (value: string) => {
-          setRefreshMinutes(value)
-          saveRefreshMinutes(Number(value))
-          await Widget.reloadAll()
+      <Section header={<Text>桌面小组件</Text>}>
+        <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} action={() => Widget.preview({ family: "systemSmall" })}>
+          <SettingIconRow icon="rectangle.on.rectangle.angled" title="预览桌面小组件" subtitle="实时查看小号、中号、大号与锁屏效果" fgColor={ACCENT} bgColor={SOFT_BG.blue} showChevron />
+        </Button>
+        <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || !!agBrowser} action={async () => {
+          if (busy || auth.running || (auth.claude && !auth.claude.manual) || auth.codex || auth.workbuddy || auth.antigravity) return
+          if (!await test()) await Widget.reloadAll()
         }}>
+          <SettingIconRow icon="arrow.clockwise.circle.fill" title={busy ? "正在刷新桌面小组件…" : "立即刷新桌面小组件"} subtitle="将当前额度、统计与排序同步到桌面" fgColor={GREEN} bgColor={SOFT_BG.green} />
+        </Button>
+        <Picker
+          label={<SettingControlLabel icon="clock.fill" title="刷新间隔" subtitle="小组件后台自动刷新周期" fgColor={ORANGE} bgColor={SOFT_BG.orange} />}
+          pickerStyle="menu"
+          value={refreshMinutes}
+          onChanged={async (value: string) => {
+            setRefreshMinutes(value)
+            saveRefreshMinutes(Number(value))
+            await Widget.reloadAll()
+          }}
+        >
           {REFRESH_OPTIONS.map(m => <Text tag={String(m)}>{m}分钟</Text>)}
         </Picker>
-        <Button title="预览组件" systemImage="rectangle.on.rectangle.angled" action={() => Widget.preview({ family: "systemSmall" })} />
       </Section>
 
 

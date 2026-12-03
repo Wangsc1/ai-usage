@@ -64,7 +64,7 @@ async function main() {
   for (const success of [true, false]) {
     const r = runtime(2); r.fail(!success)
     r.api.saveSub2APIConfig('https://sub.fixture.invalid', 'fixture-admin', 'Asia/Shanghai')
-    const picker = r.render().find(n => n?.type === 'Picker' && n.props.title === '账号来源')
+    const picker = r.render().find(n => n?.type === 'Picker' && (n.props.title === '账号来源' || n.props.label?.props?.title === '账号来源'))
     await picker.props.onChanged('sub2api')
     assert.equal(r.counts().reloads, 1, 'source switch reloads once on success or absent data')
     assert.equal(r.counts().requests, 1, 'one quota list request; unconfigured statistics send none')
