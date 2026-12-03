@@ -1019,7 +1019,7 @@ function SettingsView() {
         primaryAction: <Button title={busy ? "刷新中…" : "刷新"} systemImage="arrow.clockwise" disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || !!agBrowser} action={async () => { if (busy || auth.running || (auth.claude && !auth.claude.manual) || auth.codex || auth.workbuddy || auth.antigravity) return; await test() }} />,
       }}
     >
-      <Section>
+      <Section header={<HStack frame={{ maxWidth: "infinity" }}><Spacer /><Text font={11} fontWeight="medium" monospacedDigit foregroundStyle={SUB}>{VERSION}</Text></HStack>}>
         <DashboardHeroCard source={source} statisticsSource={statisticsSource} accountCount={source === "official" ? sortedLogins.length : visible.length} hiddenCount={hiddenCount} />
       </Section>
 
@@ -1100,7 +1100,7 @@ function SettingsView() {
         </HStack> : null}
       </Section> : null}
 
-      <Section header={<HStack frame={{ maxWidth: "infinity" }}><Text>数据来源</Text><Spacer /><Text font={11} fontWeight="medium" monospacedDigit foregroundStyle={SUB}>{VERSION}</Text></HStack>}>
+      <Section header={<Text>数据来源</Text>}>
         <Picker
           label={<SettingControlLabel icon="person.2.fill" title="账号来源" subtitle="选择账号与额度获取方式" fgColor={ACCENT} bgColor={SOFT_BG.blue} />}
           pickerStyle="menu"

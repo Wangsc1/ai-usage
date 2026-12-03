@@ -1813,8 +1813,10 @@ async function main() {
       }
       assert.ok(!ui.some(x=>typeof x==='string'&&x.includes('从 GitHub 拉取')))
       assert.ok(!ui.some(x=>x.type==='LabeledContent'&&x.props.title==='当前版本'))
-      const dataSection=ui.find(x=>x.type==='Section'&&x.props.header?.type==='HStack'&&x.props.header.props.children?.[0]?.props.children==='数据来源');assert.ok(dataSection)
-      const header=dataSection.props.header;assert.equal(header.props.frame.maxWidth,'infinity');assert.deepEqual(Array.from(header.props.children,n=>n.type),['Text','Spacer','Text']);assert.equal(header.props.children[2].props.children,api.VERSION);assert.equal(dataSection.props.footer,undefined);assert.deepEqual(Array.from(dataSection.props.children,n=>pickerTitle(n)),['账号来源','统计来源']);assert.ok(!ui.some(n=>n?.type==='Section'&&n.props.header?.props.children==='统计来源'));assert.ok(!ui.some(n=>n?.type==='Button'&&['测试连接','测试Sub2API连接'].includes(buttonTitle(n))))
+      const heroSection=ui.find(x=>x.type==='Section'&&x.props.header?.type==='HStack'&&x.props.header.props.children?.[0]?.type==='Spacer');assert.ok(heroSection)
+      const heroHeader=heroSection.props.header;assert.equal(heroHeader.props.frame.maxWidth,'infinity');assert.deepEqual(Array.from(heroHeader.props.children,n=>n.type),['Spacer','Text']);assert.equal(heroHeader.props.children[1].props.children,api.VERSION)
+      const dataSection=ui.find(x=>x.type==='Section'&&x.props.header?.props?.children==='数据来源');assert.ok(dataSection)
+      assert.equal(dataSection.props.footer,undefined);assert.deepEqual(Array.from(dataSection.props.children,n=>pickerTitle(n)),['账号来源','统计来源']);assert.ok(!ui.some(n=>n?.type==='Section'&&n.props.header?.props.children==='统计来源'));assert.ok(!ui.some(n=>n?.type==='Button'&&['测试连接','测试Sub2API连接'].includes(buttonTitle(n))))
       assert.equal(ui.find(x=>x.type==='Picker'&&pickerTitle(x)==='账号来源').props.value,selected)
       assert.ok(!ui.some(x=>x.type==='Section'&&x.props.header?.props.children==='当前状态'))
       for(const title of ['桌面小组件',...(selected==='official'?[]:['目前账号'])])assert.ok(ui.some(x=>x.type==='Section'&&expand(x.props.header).includes(title)))
