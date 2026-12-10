@@ -193,6 +193,11 @@ function MiniQuotaBlock({ label, remaining, resetsAt, fmt, muted = false }: { la
     <MiniQuotaBar remaining={remaining} muted={muted} />
   </VStack>
 }
+function fmtDashboardCredits(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "未提供"
+  if (value > 0 && value < 0.01) return "<0.01"
+  return value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
 function AccountDashboardMeta({ acc }: { acc?: Account }) {
   const exhausted = isAccountExhausted(acc)
   if (acc?.provider === "workbuddy") {
@@ -204,7 +209,7 @@ function AccountDashboardMeta({ acc }: { acc?: Account }) {
     return c ? <VStack alignment="leading" spacing={5}>
       <HStack spacing={6}>
         <Text font={13} fontWeight="semibold" monospacedDigit foregroundStyle={exhausted ? SUB : FG} lineLimit={1}>
-          {`剩余积分 ${c.reliable ? fmtWorkBuddyNumber(c.remaining) : "未提供"}`}
+          {`剩余积分 ${c.reliable ? fmtDashboardCredits(c.remaining) : "未提供"}`}
         </Text>
         <Spacer />
         <Pill text={checkin} color={checkedIn ? GREEN : SUB} bg={checkedIn ? GREEN_PILL_BG : MUTED_PILL_BG} />
@@ -722,6 +727,9 @@ function SettingsView() {
   const [refreshMinutes, setRefreshMinutes] = useState(String(getRefreshMinutes()))
   const [, setAccounts] = useState<Account[]>([])
   const listScope = accountScope(source)
+  const [officialRemoval] = useState({ pending: false, revision: 0 })
+  const [officialRemovalActive, setOfficialRemovalActive] = useState(false)
+  const officialSwipeRevision = officialRemoval.revision
   const visible = source !== "official" && getSource() === source ? cachedAccounts() : []
   const sortedLogins = source === "official" ? sortAccounts(logins, "official") : []
   const loginAccountById = new Map((source === "official" && logins.length ? managementAccounts(logins, false) : []).map(a => [a.id, a]))
@@ -948,7 +956,7 @@ function SettingsView() {
 
   // The system has already moved Observable data; persist its final stable-ID permutation.
   function commitLogins(ids: string[], previous: ReturnType<typeof officialAccounts>): boolean {
-    if (busy || claude || codexBrowser || workbuddy || agBrowser || getSource() !== "official") return false
+    if (busy || officialRemoval.pending || officialSwipeRevision !== officialRemoval.revision || claude || codexBrowser || workbuddy || agBrowser || getSource() !== "official") return false
     const current = sortAccounts(officialAccounts(), "official")
     if (!sameRowOrder(current, previous)) return false
     saveAccountOrder(ids, "official")
@@ -1001,15 +1009,28 @@ function SettingsView() {
 
   const loginRow = (a: ReturnType<typeof officialAccounts>[number], i: number) => {
     const detailAcc = loginAccountById.get(a.id) ?? { id: a.id, name: a.name, provider: a.provider, enabled: true, available: true, fiveHour: { usedPercent: null, remainingPercent: null, resetsAt: null }, sevenDay: { usedPercent: null, remainingPercent: null, resetsAt: null }, resetCredits: null }
-    return <HStack key={a.id} trailingSwipeActions={{ allowsFullSwipe: false, actions: [
-          <Button title="删除" role="destructive" disabled={busy || !!claude || !!codexBrowser || !!workbuddy || !!agBrowser} action={async () => {
-          if (getSource() !== "official") return
+    const identity = typeof accountIdentityRevision === "function" ? accountIdentityRevision(a.id) : 0
+    const epoch = auth.epoch
+    const deleteDisabled = busy || !!claude || !!codexBrowser || !!workbuddy || !!agBrowser
+    return <HStack key={a.id} trailingSwipeActions={officialRemovalActive ? undefined : { allowsFullSwipe: false, actions: [
+          <Button title="删除" role="destructive" disabled={deleteDisabled} action={async () => {
+          if (deleteDisabled || officialRemoval.pending || officialSwipeRevision !== officialRemoval.revision
+            || !auth.alive || auth.running || auth.epoch !== epoch || getSource() !== "official"
+            || (typeof accountIdentityRevision === "function" && accountIdentityRevision(a.id) !== identity)
+            || !officialAccounts().some(row => row.id === a.id)) return
+          officialRemoval.pending = true
           try {
             logoutOfficial(a.id)
+            officialRemoval.revision++
+            setOfficialRemovalActive(true)
             setLogins(officialAccounts())
             setAccounts(cachedAccounts())
             if (!await test()) await Widget.reloadAll()
           } catch { /* local removal failure leaves the row in place */ }
+          finally {
+            officialRemoval.pending = false
+            if (auth.alive) setOfficialRemovalActive(false)
+          }
         }} />
         ] }}>
           <NavigationLink destination={<WidgetNamePage account={detailAcc} source="official" onSaved={() => setAccounts(cachedAccounts())} />}>
@@ -1047,7 +1068,7 @@ function SettingsView() {
         <DashboardHeroCard source={source} statisticsSource={statisticsSource} accountCount={source === "official" ? sortedLogins.length : visible.length} hiddenCount={hiddenCount} />
       </Section>
 
-      {source === "official" ? <Section header={<HStack frame={{ maxWidth: "infinity" }}><Text>登录账号</Text><Spacer />{loginRows && logins.length > 1 ? officialEditMode ? <Button title={sortUI.editing ? "完成" : "编辑排序"} action={() => {
+      {source === "official" ? <Section header={<HStack frame={{ maxWidth: "infinity" }}><Text>登录账号</Text><Spacer />{loginRows && !officialRemovalActive && logins.length > 1 ? officialEditMode ? <Button title={sortUI.editing ? "完成" : "编辑排序"} action={() => {
         if (getSource() !== "official") return
         try {
           const next = officialEditMode.value.isEditing ? EditMode.inactive() : EditMode.active()
@@ -1101,9 +1122,11 @@ function SettingsView() {
           <Button title="取消登录" role="destructive" action={() => { stopAuth(); setBusy(false) }} />
         </> : null}
         {!claude && !codexBrowser && !workbuddy && !agBrowser && browserError ? <StatusNotice text={browserError} icon="exclamationmark.circle.fill" color="systemRed" /> : null}
-        {loginRows ? <ForEach key="official" data={loginRows} editActions="move" builder={loginRow} />
+        {/* While deletion refreshes, keep the current rows visible without a native swipe/reorder host.
+            The new key prevents the previous host from carrying its open swipe state into the new list. */}
+        {loginRows && !officialRemovalActive ? <ForEach key={`official:${officialSwipeRevision}`} data={loginRows} editActions="move" builder={loginRow} />
           : sortedLogins.map(loginRow)}
-        {!loginRows && logins.length > 1 ? <NavigationLink destination={<AccountOrderPage key="official" source="official" onSaved={() => { setAccounts(cachedAccounts()); setLogins(sortAccounts(officialAccounts(), "official")) }} />}>
+        {!loginRows && !officialRemovalActive && logins.length > 1 ? <NavigationLink destination={<AccountOrderPage key="official" source="official" onSaved={() => { setAccounts(cachedAccounts()); setLogins(sortAccounts(officialAccounts(), "official")) }} />}>
           <Text>账号排序</Text>
         </NavigationLink> : null}
       </Section> : null}

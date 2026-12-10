@@ -17,7 +17,7 @@ const context=vm.createContext({console,Date:Clock,Map,Set,Math,Promise,
  WebViewController:class{constructor(o){assert.equal(o.ephemeral,true)}loadURL(){return Promise.resolve(true)}present(){return new Promise(r=>closeBrowser=r)}dismiss(){closeBrowser?.()}dispose(){disposed++}},
  fetch:async(u,o)=>{calls.push({u,o});if(!handler)throw Error('unmocked request');return handler(u,o)}
 })
-function load(name){if(modules[name])return modules[name].exports;let s=fs.readFileSync(path.join(root,name),'utf8');if(name==='index.tsx')s=s.replace(/\nrun\(\)\s*$/,'\nexport { SettingsView, AccountLine, AccountCacheSections, WidgetNamePage, AccountOrderPage, run as runApp }');if(name==='widget.tsx')s=s.replace(/\nrun\(\)\s*$/,'\nexport { Root, ProviderIcon, run as runWidget }');const out=ts.transpileModule(s,{fileName:name,compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,jsxImportSource:'scripting'},reportDiagnostics:true});assert.equal(out.diagnostics.filter(d=>d.category===ts.DiagnosticCategory.Error).length,0,name);const m=modules[name]={exports:{}};const jsx=(type,props)=>({type,props});const req=n=>n==='scripting'?scripting:n==='scripting/jsx-runtime'?{jsx,jsxs:jsx,Fragment:'Fragment'}:load(n.slice(2)+(fs.existsSync(path.join(root,n.slice(2)+'.tsx'))?'.tsx':'.ts'));vm.runInContext(`(function(require,module,exports){${out.outputText}\n})`,context)(req,m,m.exports);return m.exports}
+function load(name){if(modules[name])return modules[name].exports;let s=fs.readFileSync(path.join(root,name),'utf8');if(name==='index.tsx')s=s.replace(/\nrun\(\)\s*$/,'\nexport { SettingsView, AccountLine, AccountCacheSections, WidgetNamePage, AccountOrderPage, run as runApp }');if(name==='widget.tsx')s=s.replace(/\nrun\(\)\s*$/,'\nexport { Root, ProviderIcon, run as runWidget }');const out=ts.transpileModule(s,{fileName:name,compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,jsxImportSource:'scripting'},reportDiagnostics:true});assert.equal(out.diagnostics.filter(d=>d.category===ts.DiagnosticCategory.Error).length,0,name);const m=modules[name]={exports:{}};const jsx=(type,props,key)=>({type,props,key});const req=n=>n==='scripting'?scripting:n==='scripting/jsx-runtime'?{jsx,jsxs:jsx,Fragment:'Fragment'}:load(n.slice(2)+(fs.existsSync(path.join(root,n.slice(2)+'.tsx'))?'.tsx':'.ts'));vm.runInContext(`(function(require,module,exports){${out.outputText}\n})`,context)(req,m,m.exports);return m.exports}
 const api=load('api.ts'),initialApp=load('index.tsx'),widget=load('widget.tsx'),KEY='ai_usage_antigravity_oauth_v1'
 const resp=(status,b={})=>({status,json:async()=>b}),ok=b=>resp(200,b),flush=async(n=40)=>{while(n--)await Promise.resolve()}
 const creds=()=>JSON.parse(kc.get(KEY)||'[]'),credential=()=>creds()[0]
@@ -118,6 +118,36 @@ async function main(){
  console.log('PASS source+deployment isolation, unchanged config retention/changed config cleanup, GET-only refresh and stale fallback retain hiding/full cache; late list response cannot revive hidden rows; old rows/restore/move/details and ABA configuration responses rejected')
  // Official left-swipe still logs out only that local account; not a hidden record.
  const accounts=seed('official',2);localReloads();handler=async(u,o)=>u.endsWith(':loadCodeAssist')?ok({cloudaicompanionProject:'fixture'}):u.endsWith(':retrieveUserQuotaSummary')?ok({groups:[]}):(()=>{throw Error('offline stats')})();const tree=render();await swipes(tree)[0].props.trailingSwipeActions.actions[0].props.action();assert.deepEqual(ids(api.officialAccounts()),[accounts[1].id]);assert.deepEqual(Array.from(api.hiddenAccountIds('official')),[]);assert.deepEqual(ids(api.cachedAccounts()),[accounts[1].id]);console.log('PASS actual official destructive swipe retains local logout, other credentials/cache survive; never converts official removal to hiding')
+ // Reproduce two consecutive official swipes while the first deletion's refresh is held.
+ for(const hasNative of [true,false]){
+  const [a,b,c]=seed('official',3);native=hasNative;delete modules['index.tsx'];app=load('index.tsx');localReloads()
+  scripting.Widget.reloadAll=async()=>{reloads++}
+  api.saveAccountOrder([a.id,b.id,c.id],'official')
+  const rows=tree=>tree.filter(n=>n?.type==='HStack'&&n.key?.startsWith('antigravity:'))
+  const deleteRow=n=>n.props.trailingSwipeActions.actions[0].props.action
+  const first=render(),oldList=find(first,'ForEach'),oldSecond=deleteRow(rows(first)[1]);assert.equal(!!oldList,hasNative)
+  // Failed Keychain removal leaves the same swipe host, account list and refresh count.
+  failSave=true;await deleteRow(rows(first)[0])();failSave=false
+  assert.deepEqual(rows(render()).map(n=>n.key),[a.id,b.id,c.id]);assert.equal(find(render(),'ForEach')?.key,oldList?.key);assert.equal(calls.length,0);assert.equal(reloads,0)
+  let release;const networkGate=new Promise(r=>release=r)
+  handler=async(u)=>{await networkGate;return u.endsWith(':loadCodeAssist')?ok({cloudaicompanionProject:'fixture'}):ok({groups:[]})}
+  const deleting=deleteRow(rows(first)[0])()
+  await flush();const during=render()
+  assert.deepEqual(rows(during).map(n=>n.key),[b.id,c.id],'survivors stay visible and in order during refresh')
+  assert.equal(find(during,'ForEach'),undefined,'detach native swipe host while deleting')
+  assert.deepEqual(swipes(during),[],'no stale red action during refresh')
+  await oldSecond();assert.deepEqual(ids(api.officialAccounts()),[b.id,c.id]);assert.equal(reloads,0)
+  release();await deleting
+  const ready=render(),freshList=find(ready,'ForEach');assert.equal(!!freshList,hasNative)
+  if(hasNative){assert.notEqual(freshList.key,oldList.key,'remount with a fresh native swipe identity');assert.equal(freshList.props.data,oldList.props.data)}
+  const readyRows=rows(ready);assert.deepEqual(readyRows.map(n=>n.key),[b.id,c.id]);assert.equal(swipes(ready).length,2)
+  await oldSecond();assert.deepEqual(ids(api.officialAccounts()),[b.id,c.id],'only a newly rendered action may delete another account')
+  assert.equal(reloads,1)
+  handler=()=>{throw Error('offline')}
+  await deleteRow(readyRows[0])()
+  assert.deepEqual(rows(render()).map(n=>n.key),[c.id]);assert.deepEqual(ids(api.cachedAccounts()),[c.id]);assert.equal(swipes(render()).length,1);assert.equal(reloads,2)
+ }
+ console.log('PASS official consecutive swipes: after local deletion rows stay visible without swipe actions until refresh/reload, remount gets a fresh key, stale callbacks ignored, failed local delete unchanged; native and fallback (not iOS gesture proof)')
  // All child entries must stay on the root native stack, never present another modal.
  const shown=[];let exited=0
  scripting.Navigation.present=async options=>{shown.push(options)}
