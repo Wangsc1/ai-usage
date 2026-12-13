@@ -146,7 +146,7 @@ async function resetCardCases(){
   assert.equal(header(r).props.children[1].type,'Spacer');assert.equal(refreshCards(r).accessibilityLabel,'刷新重置卡');assert.equal(refreshCards(r).children.props.systemName,'arrow.clockwise');assert.equal(r.calls.length,0)
   const staleButton=refreshCards(r),releaseRead=r.hold(),reading=staleButton.action();await r.flush();assert.ok(refreshCards(r).disabled);assert.ok(r.button().props.disabled)
   const requestCount=r.calls.length;await staleButton.action();await r.button().props.action();assert.equal(r.calls.length,requestCount);releaseRead();await reading;assert.equal(refreshCards(r).disabled,false)
-  assert.ok(text(r).includes('重置卡 1'));assert.ok(!text(r).includes('卡片信息已更新'));assert.equal(c.dialogs.length,0);assert.equal(c.posts.length,0);assert.equal(r.counts().reloads,0)
+  assert.ok(text(r).includes('重置卡 1'));assert.ok(!r.render().includes('可用'),'cards replace the count row');assert.ok(!text(r).includes('卡片信息已更新'));assert.equal(c.dialogs.length,0);assert.equal(c.posts.length,0);assert.equal(r.counts().reloads,0)
   await query(r);assert.equal(c.dialogs.length,0);assert.equal(c.posts.length,0);assert.ok(text(r).includes('2028-04-05 04:01:02'),source+provider+text(r));assert.ok(!text(r).includes('2028-01-01'))
   await use(r);assert.equal(c.dialogs.length,1,text(r));assert.ok(c.dialogs[0].message.includes('不可撤销'));assert.ok(c.dialogs[0].message.includes('target@example.test'));assert.equal(c.posts.length,0);assert.ok(text(r).includes('已取消'))
   c.allow=true;let release;c.hold=new Promise(done=>release=done);const row=cardRows(r)[0];const pending=row.props.action();await r.flush();assert.equal(refreshCards(r).disabled,true);assert.equal(r.button().props.disabled,true);await row.props.action();release();await pending
@@ -209,7 +209,7 @@ async function resetCardCases(){
   raw={available_count:2,credits:[{id:'a',status:'available',expires_at:'2029-01-01T00:00:00Z'},{id:'b',status:'available',expires_at:expires}]}
   await query(r);assert.ok(text(r).includes('重置卡 1 2028-04-05 04:01:02 到期 重置卡 2 2029-01-01 08:00:00 到期'),text(r))
   r.fail(true);await query(r);assert.ok(text(r).includes('失败'));assert.ok(text(r).includes('2028-04-05 04:01:02'))
-  r.fail(false);raw={available_count:0,credits:[]};await query(r);assert.ok(!/暂无|到期|失败|重置卡 1/.test(text(r)))
+  r.fail(false);raw={available_count:0,credits:[]};await query(r);assert.ok(!/暂无|到期|失败|重置卡 1/.test(text(r)));assert.ok(text(r).includes('可用 0'))
   assert.equal(r.calls.length,4);assert.equal(r.counts().reloads,0)
  }
  for(const source of ['official','parrot']){

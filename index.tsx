@@ -659,12 +659,12 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
             frame={{ width: 36, height: 32 }} contentShape={{ kind: "interaction", shape: "rect" }} />
         </Button> : null}
     </HStack>}>
-      <HStack spacing={8}>
+      {cardCount === 0 ? <HStack spacing={8}>
         <Text font={13} foregroundStyle={SUB}>可用</Text>
         <Spacer />
-        {hasCards ? <Pill text={String(account.resetCredits)} color={account.resetCredits! > 0 ? GREEN : SUB} bg={account.resetCredits! > 0 ? GREEN_PILL_BG : MUTED_PILL_BG} />
+        {hasCards ? <Pill text="0" color={SUB} bg={MUTED_PILL_BG} />
           : <Text font={13} foregroundStyle={SUB}>未提供</Text>}
-      </HStack>
+      </HStack> : null}
       {details.map((card, i) => {
         const { at, count } = card
         const expired = at != null && at <= Date.now()
