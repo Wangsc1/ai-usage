@@ -390,6 +390,10 @@ function AccountOrderPage({ source, onSaved, expectedScope }: { source: DataSour
   </ScrollView>
 }
 
+function supportsResetCards(account: Account) {
+  return !account.resetUnsupported && ["codex", "openai", "claude"].includes(account.provider)
+}
+
 function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: Account; source: DataSource; onSaved: () => void; expectedScope?: number }) {
   const close = Navigation.useDismiss()
   const [name, setName] = useState(getWidgetName(account.id, source))
@@ -399,7 +403,7 @@ function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: 
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState("")
   const [refreshed, setRefreshed] = useState<Account | null>(null)
-  const [refreshLife] = useState({ alive: true, running: false })
+  const [refreshLife] = useState({ alive: true, running: false, visible: false })
   const [loadingCards, setLoadingCards] = useState(false)
   const [cardNotice, setCardNotice] = useState<ResetNotice | null>(null)
   useEffect(() => () => { refreshLife.alive = false }, [])
@@ -419,14 +423,22 @@ function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: 
     } catch { if (refreshLife.alive) setRefreshError("当前账号刷新失败，请重试") }
     finally { refreshLife.running = false; if (refreshLife.alive) setRefreshing(false) }
   }
-  async function handleCards(card?: ResetExpiry) {
+  // NavigationLink can construct its destination on the home screen. Only a visible
+  // detail form starts a read; multiple appearance notifications share one visit.
+  function detailAppeared() {
+    if (!refreshLife.alive || refreshLife.visible) return
+    refreshLife.visible = true
+    if (supportsResetCards(detailAccount)) return handleCards(undefined, true)
+  }
+  async function handleCards(card?: ResetExpiry, automatic = false) {
     if (!refreshLife.alive || refreshLife.running) return
     refreshLife.running = true; setLoadingCards(true); setCardNotice(null)
     try {
-      const notice = await inspectResetCards(detailAccount, source, scope, identity, () => refreshLife.alive, card ? {
+      const active = () => refreshLife.alive && (!automatic || refreshLife.visible)
+      const notice = await inspectResetCards(detailAccount, source, scope, identity, active, card ? {
         card, confirm: message => Dialog.confirm({ title: "使用重置卡？", message, confirmLabel: "确认消耗 1 次", cancelLabel: "取消" })
       } : undefined)
-      if (!refreshLife.alive || getSource() !== source || accountScope(source) !== scope) return
+      if (!active() || getSource() !== source || accountScope(source) !== scope) return
       if (notice.message) setCardNotice(notice)
       if (notice.changed) {
         onSaved()
@@ -452,6 +464,7 @@ function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: 
     close()
   }
   return <Form navigationTitle="账号详情" navigationBarTitleDisplayMode="inline"
+    onAppear={detailAppeared} onDisappear={() => { refreshLife.visible = false }}
     toolbar={{ primaryAction: <Button title={refreshing ? "刷新中…" : "刷新"} systemImage="arrow.clockwise" disabled={refreshing || loadingCards} action={refresh} /> }}>
     <Section header={<Text>小组件用户名</Text>}>
       <TextField title="自定义小组件用户名" value={name} onChanged={setName} prompt="留空使用原名" />
@@ -653,7 +666,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
     </> : <Section header={<HStack frame={{ maxWidth: "infinity" }}>
       <Text>重置卡</Text>
       <Spacer />
-      {cards && !account.resetUnsupported && ["codex", "openai", "claude"].includes(account.provider) ?
+      {cards && supportsResetCards(account) ?
         <Button accessibilityLabel="刷新重置卡" buttonStyle="plain" disabled={cards.disabled} action={() => cards.run()}>
           <Image systemName="arrow.clockwise" font={14} foregroundStyle={ACCENT} opacity={cards.disabled ? 0.45 : 1}
             frame={{ width: 36, height: 32 }} contentShape={{ kind: "interaction", shape: "rect" }} />

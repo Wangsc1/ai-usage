@@ -140,6 +140,37 @@ async function resetCardCases(){
   })
   return {r,config}
  }
+ const form=r=>r.render().find(n=>n?.type==='Form').props
+ for(const source of ['official','parrot','sub2api'])for(const provider of ['openai','claude']){
+  const {r,config:c}=fixture(source,provider),before=clone(r.snapshot)
+  const cached=r.store.get(r.cacheKey);cached.accounts[1].resetCredits=0;r.store.set(r.cacheKey,cached)
+  const page=form(r);assert.equal(r.calls.length,0,'prebuilding a destination must not query')
+  const release=r.hold(),pending=page.onAppear();await r.flush()
+  await form(r).onAppear();await query(r);assert.equal(r.calls.length,1);assert.equal(refreshCards(r).disabled,true)
+  release();await pending
+  const perVisit=source==='official'?1:2
+  assert.equal(r.calls.length,perVisit);assert.match(text(r),/2028-04-05 04:01:02/)
+  await form(r).onAppear();assert.equal(r.calls.length,perVisit,'rendering updated cards cannot trigger another query')
+  form(r).onDisappear();await form(r).onAppear();assert.equal(r.calls.length,2*perVisit,'returning to the same account checks again')
+  assert.equal(c.posts.length,0);assert.equal(c.dialogs.length,0);assert.equal(r.counts().reloads,0)
+  assert.ok(r.calls.every(({u,o})=>!/(stats|accounts\?|channels|redeem|consume|execute)/.test(u)&&(o.method!=='POST'||u.endsWith('/claude-reset/plans'))))
+  const after=r.store.get(r.cacheKey);assert.deepEqual(after.accounts[0],before.accounts[0]);assert.deepEqual(after.accounts[1].fiveHour,before.accounts[1].fiveHour);assert.equal(after.fetchedAt,before.fetchedAt)
+ }
+ for(const provider of ['workbuddy','deepseek','antigravity']){
+  const r=runtime('official',provider);await form(r).onAppear();assert.equal(r.calls.length,0)
+ }
+ {
+  const r=runtime('sub2api','claude','setup-token');r.store.get(r.cacheKey).accounts[1].resetUnsupported=true
+  await form(r).onAppear();assert.equal(r.calls.length,0)
+ }
+ {
+  const {r}=fixture('official','openai'),before=clone(r.snapshot),release=r.hold(),pending=form(r).onAppear()
+  await r.flush();form(r).onDisappear();release();await pending
+  assert.deepEqual(r.store.get(r.cacheKey),before);assert.equal(r.counts().saved,0)
+  r.fail(true);await form(r).onAppear();assert.deepEqual(r.store.get(r.cacheKey),before);assert.match(text(r),/失败/)
+  r.fail(false);await query(r);assert.match(text(r),/2028-04-05 04:01:02/)
+ }
+ console.log('PASS detail appearance: six routes auto-query once per visit even at zero, no eager requests, no redemption, no other accounts/stats, skip unsupported, leave/failure/manual retry')
  for(const source of ['official','parrot','sub2api'])for(const provider of ['openai','claude']){
   const {r,config:c}=fixture(source,provider),other=clone(r.other)
   assert.equal(action(r,'查询重置卡'),undefined);assert.equal(action(r,'使用重置卡'),undefined)
