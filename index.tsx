@@ -403,38 +403,47 @@ function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: 
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState("")
   const [refreshed, setRefreshed] = useState<Account | null>(null)
-  const [refreshLife] = useState({ alive: true, running: false, visible: false })
+  const [refreshLife] = useState({ alive: true, running: false, visible: false, visit: 0 })
+  const renderedVisit = refreshLife.visit
   const [loadingCards, setLoadingCards] = useState(false)
   const [cardNotice, setCardNotice] = useState<ResetNotice | null>(null)
   useEffect(() => () => { refreshLife.alive = false }, [])
   const detailAccount = getSource() === source && accountScope(source) === scope
     ? managementAccounts().find(a => a.id === account.id) ?? refreshed ?? account : refreshed ?? account
   async function refresh() {
-    if (!refreshLife.alive || refreshLife.running) return
+    const active = () => refreshLife.alive && renderedVisit === refreshLife.visit
+    if (!active() || refreshLife.running) return
     refreshLife.running = true; setRefreshing(true); setRefreshError(""); setCardNotice(null)
     try {
-      const result = await refreshAccount(account.id, source, scope, () => refreshLife.alive)
-      if (!refreshLife.alive) return
+      const result = await refreshAccount(account.id, source, scope, active)
+      if (!active()) return
       setRefreshError(result.error ?? "")
       if (result.account) {
         setRefreshed(result.account); onSaved()
-        try { await Widget.reloadAll() } catch { if (refreshLife.alive) setRefreshError("账号已更新，小组件同步失败，请稍后重试") }
+        try { await Widget.reloadAll() } catch { if (active()) setRefreshError("账号已更新，小组件同步失败，请稍后重试") }
       }
-    } catch { if (refreshLife.alive) setRefreshError("当前账号刷新失败，请重试") }
-    finally { refreshLife.running = false; if (refreshLife.alive) setRefreshing(false) }
+    } catch { if (active()) setRefreshError("当前账号刷新失败，请重试") }
+    finally { if (active()) { refreshLife.running = false; setRefreshing(false) } }
   }
   // NavigationLink can construct its destination on the home screen. Only a visible
   // detail form starts a read; multiple appearance notifications share one visit.
   function detailAppeared() {
     if (!refreshLife.alive || refreshLife.visible) return
     refreshLife.visible = true
-    if (supportsResetCards(detailAccount)) return handleCards(undefined, true)
+    if (supportsResetCards(detailAccount)) return handleCards(undefined, refreshLife.visit)
   }
-  async function handleCards(card?: ResetExpiry, automatic = false) {
-    if (!refreshLife.alive || refreshLife.running) return
+  function detailDisappeared() {
+    if (!refreshLife.visible) return
+    refreshLife.visible = false
+    refreshLife.visit++
+    refreshLife.running = false
+    if (refreshLife.alive) { setRefreshing(false); setLoadingCards(false) }
+  }
+  async function handleCards(card?: ResetExpiry, visit = renderedVisit) {
+    const active = () => refreshLife.alive && refreshLife.visible && refreshLife.visit === visit
+    if (!active() || refreshLife.running) return
     refreshLife.running = true; setLoadingCards(true); setCardNotice(null)
     try {
-      const active = () => refreshLife.alive && (!automatic || refreshLife.visible)
       const notice = await inspectResetCards(detailAccount, source, scope, identity, active, card ? {
         card, confirm: message => Dialog.confirm({ title: "使用重置卡？", message, confirmLabel: "确认消耗 1 次", cancelLabel: "取消" })
       } : undefined)
@@ -445,10 +454,10 @@ function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: 
         if (card && notice.success) {
           setRefreshError("")
           try { requestLocalWidgetProjection(source); await Widget.reloadAll() }
-          catch { if (refreshLife.alive) setRefreshError("重置已完成，小组件同步失败，请稍后刷新") }
+          catch { if (active()) setRefreshError("重置已完成，小组件同步失败，请稍后刷新") }
         }
       }
-    } finally { refreshLife.running = false; if (refreshLife.alive) setLoadingCards(false) }
+    } finally { if (active()) { refreshLife.running = false; setLoadingCards(false) } }
   }
   async function save() {
     if (loadingCards || getSource() !== source || accountScope(source) !== scope) return
@@ -464,7 +473,7 @@ function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: 
     close()
   }
   return <Form navigationTitle="账号详情" navigationBarTitleDisplayMode="inline"
-    onAppear={detailAppeared} onDisappear={() => { refreshLife.visible = false }}
+    onAppear={detailAppeared} onDisappear={detailDisappeared}
     toolbar={{ primaryAction: <Button title={refreshing ? "刷新中…" : "刷新"} systemImage="arrow.clockwise" disabled={refreshing || loadingCards} action={refresh} /> }}>
     <Section header={<Text>小组件用户名</Text>}>
       <TextField title="自定义小组件用户名" value={name} onChanged={setName} prompt="留空使用原名" />
@@ -613,7 +622,9 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
   const err = refreshError || account.readError
   const hasCards = typeof account.resetCredits === "number" && Number.isFinite(account.resetCredits) && account.resetCredits >= 0
   const cardCount = hasCards ? account.resetCredits! : 0
-  const details = cardCount > 0 ? account.resetExpiries ?? [] : []
+  // Sub2API Claude counts redeemable uses, but also lists held, currently blocked grants.
+  const showHeld = source === "sub2api" && account.provider === "claude" && !account.resetUnsupported
+  const details = cardCount > 0 || showHeld ? account.resetExpiries ?? [] : []
   const missing = cardCount - details.reduce((sum, item) => sum + item.count, 0)
   return <>
     {identityHeader}
@@ -672,7 +683,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
             frame={{ width: 36, height: 32 }} contentShape={{ kind: "interaction", shape: "rect" }} />
         </Button> : null}
     </HStack>}>
-      {cardCount === 0 ? <HStack spacing={8}>
+      {cardCount === 0 && !details.length ? <HStack spacing={8}>
         <Text font={13} foregroundStyle={SUB}>可用</Text>
         <Spacer />
         {hasCards ? <Pill text="0" color={SUB} bg={MUTED_PILL_BG} />
@@ -682,7 +693,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
         const { at, count } = card
         const expired = at != null && at <= Date.now()
         const label = `重置卡 ${i + 1}${count > 1 ? ` · ${count} 次` : ""}`
-        const canUse = !expired && !account.resetUnsupported && (source === "sub2api" ? card.serverPick : !!card.fingerprint)
+        const canUse = cardCount > 0 && !expired && !account.resetUnsupported && card.usable === true && (source === "sub2api" ? card.serverPick : !!card.fingerprint)
         const value = at == null ? "到期时间未提供" : `${iso(at)} ${expired ? "已到期" : "到期"}`
         const row = <HStack key={String(i)} spacing={6} contentShape={{ kind: "interaction", shape: "rect" }}>
           <VStack alignment="leading" spacing={4} padding={{ vertical: 3 }}>
@@ -690,6 +701,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
             <Text font={12} foregroundStyle={SUB} monospacedDigit>{value}</Text>
           </VStack>
           <Spacer />
+          {!canUse && !expired ? <Text font={11} foregroundStyle={SUB}>暂不可用</Text> : null}
           {canUse && source === "sub2api" ? <Text font={11} foregroundStyle={SUB}>服务端选卡</Text> : null}
           {canUse ? <Image systemName="chevron.right" font={11} foregroundStyle={SUB} /> : null}
         </HStack>
