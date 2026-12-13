@@ -762,7 +762,7 @@ async function main() {
   let editTree=editor();editTree.find(x=>x.type==='TextField').props.onChanged('  🐈 别名@keep  ')
   assert.equal(api.getWidgetName('p0','parrot'),'')
   editTree=editor();await editTree.find(x=>x.type==='Button'&&x.props.title==='保存').props.action()
-  assert.equal(api.getWidgetName('p0','parrot'),'🐈 别名@keep');assert.equal(callbacks,1);assert.equal(reloads,1);assert.equal(dismissed,1,'save closes the page after persisting+reload');assert.ok(!editor().includes('已保存'));assert.ok(!editor().some(x=>x.type==='Button'&&x.props.title==='完成'),'no separate 完成 button');assert.deepEqual(editTree.filter(x=>x.type==='Button').map(x=>x.props.title),['保存','查询重置卡','使用重置卡'])
+  assert.equal(api.getWidgetName('p0','parrot'),'🐈 别名@keep');assert.equal(callbacks,1);assert.equal(reloads,1);assert.equal(dismissed,1,'save closes the page after persisting+reload');assert.ok(!editor().includes('已保存'));assert.ok(!editor().some(x=>x.type==='Button'&&x.props.title==='完成'),'no separate 完成 button');assert.deepEqual(editTree.filter(x=>x.type==='Button').map(x=>x.props.title),['保存'])
   editor().find(x=>x.type==='TextField').props.onChanged('   ')
   await editor().find(x=>x.type==='Button'&&x.props.title==='保存').props.action();assert.equal(api.getWidgetName('p0','parrot'),'')
   api.saveWidgetName('p0',alias,'parrot');storage.set('ai_usage_cache_v1',{...data,accounts});states.length=0

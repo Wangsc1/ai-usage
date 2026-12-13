@@ -100,8 +100,11 @@ async function successful(r){
 }
 async function resetCardCases(){
  const action=(r,title)=>r.render().find(n=>n?.type==='Button'&&n.props.title===title)?.props
- const use=r=>action(r,'使用重置卡').action()
- const query=r=>action(r,'查询重置卡').action()
+ const header=r=>r.render().find(n=>n?.type==='Section'&&n.props.header?.props.children?.[0]?.props?.children==='重置卡')?.props.header
+ const refreshCards=r=>header(r)?.props.children[2]?.props
+ const query=r=>refreshCards(r).action()
+ const cardRows=r=>r.render().filter(n=>n?.type==='Button'&&n.props.accessibilityLabel?.startsWith('重置卡 '))
+ const use=(r,i=0)=>cardRows(r)[i].props.action()
  const expires='2028-04-04T20:01:02Z', planUntil='2028-01-01T00:00:00Z'
  function fixture(source,provider){
   const r=runtime(source,provider),base=r.handler(),claude=provider==='claude',p=source==='parrot',sub=source==='sub2api'
@@ -110,7 +113,8 @@ async function resetCardCases(){
   const credit={id:'secret_card',reset_type:'codex_rate_limits',status:'available',expires_at:expires}
   const config={allow:false,posts:[],dialogs:[],grant,status,credit,result:'reset'}
   const consume=p?(claude?'/claude-reset/execute':'/actions/reset-quota'):sub?(claude?'/accounts/1/claude/reset-credits/redeem':'/openai/accounts/1/reset-quota'):claude?'/api/organizations/org/reset_rate_limits':'/wham/rate-limit-reset-credits/consume'
-  r.context.Crypto={generateSymmetricKey:()=>({toHexString:()=> 'abcdef12'.repeat(8)})}
+  r.context.Data.fromRawString=s=>Buffer.from(s)
+  r.context.Crypto={sha256:b=>({toBase64String:()=>require('node:crypto').createHash('sha256').update(b).digest('base64')}),generateSymmetricKey:()=>({toHexString:()=> 'abcdef12'.repeat(8)})}
   r.context.Dialog={confirm:async opts=>{config.dialogs.push(opts);return typeof config.allow==='function'?config.allow():config.allow}}
   const ok=data=>r.response(200,p?{data}:sub?{code:0,data}:data)
   r.setHandler(async(u,o)=>{
@@ -138,10 +142,14 @@ async function resetCardCases(){
  }
  for(const source of ['official','parrot','sub2api'])for(const provider of ['openai','claude']){
   const {r,config:c}=fixture(source,provider),other=clone(r.other)
-  assert.ok(action(r,'查询重置卡'));assert.equal(r.calls.length,0)
+  assert.equal(action(r,'查询重置卡'),undefined);assert.equal(action(r,'使用重置卡'),undefined)
+  assert.equal(header(r).props.children[1].type,'Spacer');assert.equal(refreshCards(r).accessibilityLabel,'刷新重置卡');assert.equal(refreshCards(r).children.props.systemName,'arrow.clockwise');assert.equal(r.calls.length,0)
+  const staleButton=refreshCards(r),releaseRead=r.hold(),reading=staleButton.action();await r.flush();assert.ok(refreshCards(r).disabled);assert.ok(r.button().props.disabled)
+  const requestCount=r.calls.length;await staleButton.action();await r.button().props.action();assert.equal(r.calls.length,requestCount);releaseRead();await reading;assert.equal(refreshCards(r).disabled,false)
+  assert.ok(text(r).includes('重置卡 1'));assert.ok(!text(r).includes('卡片信息已更新'));assert.equal(c.dialogs.length,0);assert.equal(c.posts.length,0);assert.equal(r.counts().reloads,0)
   await query(r);assert.equal(c.dialogs.length,0);assert.equal(c.posts.length,0);assert.ok(text(r).includes('2028-04-05 04:01:02'),source+provider+text(r));assert.ok(!text(r).includes('2028-01-01'))
   await use(r);assert.equal(c.dialogs.length,1,text(r));assert.ok(c.dialogs[0].message.includes('不可撤销'));assert.ok(c.dialogs[0].message.includes('target@example.test'));assert.equal(c.posts.length,0);assert.ok(text(r).includes('已取消'))
-  c.allow=true;let release;c.hold=new Promise(done=>release=done);const old=action(r,'使用重置卡');const pending=old.action();await r.flush();await old.action();assert.equal(r.button().props.disabled,true);release();await pending
+  c.allow=true;let release;c.hold=new Promise(done=>release=done);const row=cardRows(r)[0];const pending=row.props.action();await r.flush();assert.equal(refreshCards(r).disabled,true);assert.equal(r.button().props.disabled,true);await row.props.action();release();await pending
   assert.equal(c.posts.length,1,text(r));const {u,o}=c.posts[0];assert.equal(o.method,'POST');assert.equal(o.handleRedirect(),null);assert.equal(o.timeout,90)
   if(source==='parrot'){
    assert.deepEqual(JSON.parse(o.body),{planToken:'SECRET_PLAN'});assert.equal(o.headers.Authorization,'Bearer FIXTURE-SESSION');assert.ok(u.includes('/oauth/accounts/target/'))
@@ -156,6 +164,7 @@ async function resetCardCases(){
  }
  for(const condition of ['stale','unmounted','timeout','expired','blocked','cooldown','no','lost','mismatch','unknown','refreshFail']){
   const {r,config:c}=fixture(condition==='mismatch'?'parrot':'official',condition==='mismatch'?'openai':'claude')
+  await query(r)
   if(condition==='expired')c.grant.ends_at='2025-01-01T00:00:00Z'
   if(condition==='blocked')c.grant.blocking=['five_hour']
   if(condition==='cooldown')c.limited=true
@@ -175,6 +184,7 @@ async function resetCardCases(){
  // The exact confirmation target must survive until the irreversible dispatch.
  for(const source of ['official','parrot','sub2api']){
   const {r,config:c}=fixture(source,'openai')
+  await query(r)
   c.allow=()=>{
    if(source==='official')r.api.logoutOfficial(r.id)
    if(source==='parrot')r.api.saveConfig('https://new.invalid','CHANGED')
@@ -185,13 +195,44 @@ async function resetCardCases(){
  }
  {
   const {r,config:c}=fixture('official','openai');c.credit.expires_at=null
-  await query(r);assert.ok(text(r).includes('到期时间 未提供'));assert.ok(!text(r).includes('1970-01-01'))
+  await query(r);assert.ok(text(r).includes('到期时间未提供'));assert.ok(!text(r).includes('1970-01-01'))
   c.allow=true;c.lost=true;await use(r);assert.equal(c.posts.length,1);assert.ok(text(r).includes('结果未确认'))
  }
  {
-  const r=runtime('sub2api','claude','setup-token');await r.button().props.action();assert.ok(text(r).includes('SetupToken 不支持重置卡'));assert.equal(action(r,'使用重置卡'),undefined)
+  const r=runtime('sub2api','claude','setup-token');await r.button().props.action();assert.ok(text(r).includes('SetupToken 不支持重置卡'));assert.equal(refreshCards(r),undefined)
  }
- console.log('PASS detail reset cards: 6 routes, actual query/expiry/confirm/cancel/consume/sync, one-shot, failures, stale target, cooldown, unknown result and post-consumption refresh failure')
+ {
+  const r=runtime('official','openai');let raw={available_count:0,credits:[]}
+  r.setHandler((u,o)=>{assert.ok(u.endsWith('/wham/rate-limit-reset-credits'));assert.equal(o.method,'GET');return r.response(200,raw)})
+  await query(r);assert.equal(r.store.get(r.cacheKey).accounts[1].resetCredits,0);assert.ok(text(r).includes('可用重置卡 0'))
+  assert.ok(!/暂无|到期时间|重置卡 1|已更新/.test(text(r)),text(r));assert.ok(!refreshCards(r).disabled)
+  raw={available_count:2,credits:[{id:'a',status:'available',expires_at:'2029-01-01T00:00:00Z'},{id:'b',status:'available',expires_at:expires}]}
+  await query(r);assert.ok(text(r).includes('重置卡 1 2028-04-05 04:01:02 到期 重置卡 2 2029-01-01 08:00:00 到期'),text(r))
+  r.fail(true);await query(r);assert.ok(text(r).includes('失败'));assert.ok(text(r).includes('2028-04-05 04:01:02'))
+  r.fail(false);raw={available_count:0,credits:[]};await query(r);assert.ok(!/暂无|到期|失败|重置卡 1/.test(text(r)))
+  assert.equal(r.calls.length,4);assert.equal(r.counts().reloads,0)
+ }
+ for(const source of ['official','parrot']){
+  const {r,config:c}=fixture(source,'openai');await query(r);assert.equal(cardRows(r).length,2)
+  const base=r.handler();r.setHandler((u,o)=>u.endsWith('/actions/reset-quota-plan')?r.response(200,{data:{accountId:r.id,provider:'openai',creditId:JSON.parse(o.body).creditId,planToken:'SECRET_PLAN',expiresAt:planUntil}}):base(u,o))
+  c.allow=true;await use(r,1);assert.equal(c.posts.length,1);assert.match(c.dialogs[0].message,/2029-01-01/)
+  if(source==='official')assert.equal(JSON.parse(c.posts[0].o.body).credit_id,'other_card')
+  else assert.equal(JSON.parse(r.calls.find(x=>x.u.endsWith('/actions/reset-quota-plan')).o.body).creditId,'other_card')
+ }
+ {
+  const {r,config:c}=fixture('official','openai');await query(r);c.allow=true;c.credit.id='replacement_same_expiry';await use(r)
+  assert.equal(c.posts.length,0);assert.equal(c.dialogs.length,0);assert.match(text(r),/重新选择/)
+ }
+ {
+  const {r,config:c}=fixture('parrot','claude'),base=r.handler();c.allow=true
+  r.setHandler((u,o)=>{
+   if(u.endsWith('/claude-reset/plans'))return r.response(200,{data:{available:true,program:'cedar_ember',grantId:JSON.parse(o.body).grantId||'first',planToken:'SECRET_PLAN',expiresAt:planUntil,status:{cedarEmber:{eligible:true,grants:[{id:'first',resetsLeft:1,endsAt:expires},{id:'second',resetsLeft:1,endsAt:'2029-01-01T00:00:00Z'}]}}}})
+   if(u.endsWith('/claude-reset/execute')){c.posts.push(o);return r.response(200,{data:{program:'cedar_ember',grantId:'second',result:'reset'}})}
+   return base(u,o)
+  })
+  await query(r);await use(r,1);assert.equal(c.posts.length,1);assert.match(c.dialogs[0].message,/2029-01-01/);assert.match(text(r),/额度已重置/)
+ }
+ console.log('PASS reset card UI: six read-only header refresh routes, zero/multiple, expiry order, failed reads, row selection & confirmation, same-expiry replacement blocked, one-shot and unknown result safeguards')
 }
 async function main(){
  await resetCardCases()

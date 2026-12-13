@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "1.87"
+export const VERSION = "1.88"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -1612,7 +1612,7 @@ async function loadClaudeAccount(item: Credential, observed?: (value: unknown) =
 }
 
 // Only display data survives a read. Grant IDs, plan tokens and credentials never enter the view/cache.
-export type ResetExpiry = { at: number | null; count: number }
+export type ResetExpiry = { at: number | null; count: number; fingerprint?: string; serverPick?: boolean }
 type ResetChoice = { id: string; at: number | null; count: number; usable: boolean; windows?: string }
 type ResetInventory = { count: number; cards: ResetChoice[] }
 export type ResetNotice = { message: string; success: boolean; changed?: boolean }
@@ -1636,7 +1636,11 @@ function cardInventory(raw: any, source: DataSource, claude: boolean): ResetInve
   const count = claude && !sub ? null : sub2Count(parrot ? status?.availableCount : status?.available_count)
   if ((!claude || sub) && count == null) return null
   if (claude && typeof status?.eligible !== "boolean") return null
-  if (!Array.isArray(items)) return count != null && (sub || count === 0) ? { count, cards: [] } : null
+  // Older Sub2API Codex deployments may report only the total. There is no
+  // selectable credit ID: expose a single server-selected group, not invented cards.
+  if (sub && !claude && count != null && count > 0 && (items == null || (Array.isArray(items) && !items.length)))
+    return { count, cards: [{ id: "", at: null, count, usable: true }] }
+  if (!Array.isArray(items)) return count === 0 ? { count, cards: [] } : null
   const seen = new Set<string>(), cards: ResetChoice[] = []
   let total = 0
   for (const item of items) {
@@ -1668,8 +1672,20 @@ function cardInventory(raw: any, source: DataSource, claude: boolean): ResetInve
   cards.sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity))
   return { count: count ?? total, cards }
 }
+// Do not identify a card by its list position or expiry: both may change between taps.
+function cardFingerprint(id: string): string | undefined {
+  if (!id) return undefined
+  try {
+    const data = Data.fromRawString(id)
+    if (data) return base64url(Crypto.sha256(data)) || undefined
+  } catch { /* Missing crypto must not prevent quota reads or silently select a different card. */ }
+  return undefined
+}
 function resetExpiries(inventory: ResetInventory | null): ResetExpiry[] | undefined {
-  return inventory?.cards.map(({ at, count }) => ({ at, count }))
+  if (!inventory) return undefined
+  const first = inventory.cards.find(card => card.usable)
+  return inventory.cards.map(card => ({ at: card.at, count: card.count,
+    ...(card.id ? { fingerprint: cardFingerprint(card.id) } : { serverPick: card === first }) }))
 }
 function resetRequestId() {
   const hex = Crypto.generateSymmetricKey(256).toHexString().toLowerCase()
@@ -1685,9 +1701,9 @@ function keepResetDates(current: Account, previous?: Account) {
 const resetBusy = new Set<string>()
 const RESET_UNKNOWN = "重置结果未确认，请先核对官方用量与卡片，勿重复使用"
 const RESET_CHANGED = "账号、来源或登录已改变，请返回列表重新打开"
-// Only the detail page supplies confirm. Neither opening a page nor an ordinary refresh can consume a card.
+// The detail refresh supplies no confirmation callback and stops after the inventory read.
 export async function inspectResetCards(account: Account, source: DataSource, scope: number, identity: number,
-  alive: () => boolean, confirm?: (message: string) => Promise<boolean>): Promise<ResetNotice> {
+  alive: () => boolean, selection?: { card: ResetExpiry; confirm: (message: string) => Promise<boolean> }): Promise<ResetNotice> {
   const { id, provider } = account, claude = provider === "claude", sub = source === "sub2api", parrot = source === "parrot"
   if (account.resetUnsupported || (!claude && provider !== "openai" && provider !== "codex")) return { message: "此账号不支持重置卡", success: false }
   const key = sub ? KEY_SUB_CACHE : parrot ? KEY_CACHE : CACHE
@@ -1705,7 +1721,7 @@ export async function inspectResetCards(account: Account, source: DataSource, sc
     const check = () => { if (!alive() || !valid()) throw new ResetError(RESET_CHANGED) }
     check()
     const pending = Storage.get<number>(pendingKey)
-    if (confirm && pending && Date.now() - pending < 120000) throw new ResetError("上一笔重置仍待核实，请先查询卡片，至少两分钟内不要重复使用")
+    if (selection && pending && Date.now() - pending < 120000) throw new ResetError("上一笔重置仍待核实，请先查询卡片，至少两分钟内不要重复使用")
     const update = (inventory: ResetInventory | null) => {
       if (!valid()) return
       const latest = Storage.get<UsageData>(key)
@@ -1794,15 +1810,25 @@ export async function inspectResetCards(account: Account, source: DataSource, sc
     const inventory = cardInventory(raw, source, claude)
     if (!inventory) throw new ResetError("服务未提供有效的重置卡明细，请检查权限及版本")
     update(inventory)
-    const chosen = inventory.cards.find(card => card.usable)
-    const usable = inventory.count > 0 && (chosen || (sub && !claude && !inventory.cards.length))
-    if (!usable) return { message: inventory.cards.length ? "暂无符合重置条件的卡，请核对到期时间、限额及冷却状态" : "暂无可用重置卡", success: false, changed }
-    if (!confirm) return { message: pending ? RESET_UNKNOWN : "卡片信息已更新", success: !pending, changed }
+    if (!selection) return { message: pending ? RESET_UNKNOWN : "", success: !pending, changed }
+    const { card: selected, confirm } = selection
+    // Sub2API does not accept a card ID. Its one explicit server-pick row is only a preview.
+    const chosen = sub ? inventory.cards.find(card => card.usable)
+      : inventory.cards.find(card => !!selected.fingerprint && cardFingerprint(card.id) === selected.fingerprint)
+    if (!inventory.count || !chosen || (sub && !selected.serverPick) || chosen.at !== selected.at || chosen.count !== selected.count)
+      throw new ResetError("卡片列表已变化，请重新选择，未提交重置")
     let body: object | undefined, deadline = Date.now() + 60000
+    if (parrot && claude && raw.grantId !== chosen.id) {
+      raw = await send(`${pc!.baseUrl}/api/management/v1/oauth/accounts/${encodeURIComponent(id)}/claude-reset/plans`, "POST",
+        { program: "cedar_ember", grantId: chosen.id })
+      const verified = cardInventory(raw, source, true)?.cards.find(card => card.id === chosen.id)
+      if (!verified?.usable || verified.at !== chosen.at || verified.count !== chosen.count || verified.windows !== chosen.windows)
+        throw new ResetError("所选卡片不可用或已变化，未提交重置")
+    } else if (!chosen.usable) throw new ResetError("所选卡片当前不符合使用条件，未提交重置")
     if (parrot) {
       if (!claude && raw.source !== "live") throw new ResetError("Parrot 仅返回了缓存，未提交重置")
-      const plan = claude ? raw : await send(planUrl, "POST", { creditId: chosen!.id })
-      if (claude ? plan.program !== "cedar_ember" || plan.grantId !== chosen!.id : plan?.accountId !== id || plan.provider !== "openai" || plan.creditId !== chosen!.id)
+      const plan = claude ? raw : await send(planUrl, "POST", { creditId: chosen.id })
+      if (claude ? plan.program !== "cedar_ember" || plan.grantId !== chosen.id : plan?.accountId !== id || plan.provider !== "openai" || plan.creditId !== chosen.id)
         throw new ResetError("重置计划与所选账号或卡片不一致，未提交")
       deadline = Math.min(deadline, resetTime(plan.expiresAt) ?? 0)
       if (!plan.planToken || typeof plan.planToken !== "string" || deadline <= Date.now()) throw new ResetError("重置计划无效或已过期，请重新查询")
@@ -1810,23 +1836,23 @@ export async function inspectResetCards(account: Account, source: DataSource, sc
     } else if (sub) {
       if (claude) headers = { ...headers, "Idempotency-Key": resetRequestId() }
     } else {
-      body = claude ? { program: "cedar_ember", grant_id: chosen!.id, request_id: resetRequestId() }
-        : { credit_id: chosen!.id, redeem_request_id: resetRequestId() }
+      body = claude ? { program: "cedar_ember", grant_id: chosen.id, request_id: resetRequestId() }
+        : { credit_id: chosen.id, redeem_request_id: resetRequestId() }
     }
     name = name.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").slice(0, 120)
     const target = `${source === "official" ? "官方直连" : sub ? "Sub2API" : "Parrot"} · ${claude ? "Claude" : "Codex"}`
-    const expiry = chosen?.at ? formatBeijingDeadline(chosen.at) : "未提供"
-    const effect = `${sub ? "由服务器选卡，以下到期时间仅供参考。\n" : ""}到期时间：${expiry}${chosen?.windows ? `\n重置范围：${chosen.windows}` : ""}`
+    const expiry = chosen.at ? formatBeijingDeadline(chosen.at) : "未提供"
+    const effect = `${sub ? "由服务器选卡，以下到期时间仅供参考。\n" : ""}到期时间：${expiry}${chosen.windows ? `\n重置范围：${chosen.windows}` : ""}`
     const warning = pending ? "上次重置结果未确认。请先核实，继续将发起一次新的消耗。\n" : ""
     check()
     if (await confirm(`${warning}${target}\n账号：${name}\n当前卡次数：${inventory.count}\n${effect}\n将消耗 1 次重置机会，不可撤销。${source !== "official" ? "管理端还可能恢复账号调度。" : ""}`) !== true)
       return { message: "已取消，未提交重置", success: false, changed }
     check()
-    if (Date.now() >= deadline || (chosen?.at != null && chosen.at <= Date.now())) throw new ResetError("确认超时或卡片已过期，未提交")
+    if (Date.now() >= deadline || (chosen.at != null && chosen.at <= Date.now())) throw new ResetError("确认超时或卡片已过期，未提交")
     const result = await send(action, "POST", body, true)
     if (sub && (result?.replayed === true || (result?.account?.id != null && result.account.id !== Number(id.slice(8))))) throw new ResetError(RESET_UNKNOWN)
     const outcome = claude ? sub ? result?.outcome : result?.result : parrot ? result?.upstreamOutcome : result?.code
-    if (parrot && (claude ? result?.program !== "cedar_ember" || (result.grantId && result.grantId !== chosen!.id) : result?.accountId !== id)) throw new ResetError(RESET_UNKNOWN)
+    if (parrot && (claude ? result?.program !== "cedar_ember" || (result.grantId && result.grantId !== chosen.id) : result?.accountId !== id)) throw new ResetError(RESET_UNKNOWN)
     if (outcome !== "reset") {
       const reason = outcome === "no_credit" || outcome === "noCredit" ? "没有可用重置卡" : outcome === "not_limited" || outcome === "nothing_to_reset" || outcome === "nothingToReset" ? "当前没有需要重置的额度窗口" : outcome === "cooldown" ? "重置卡冷却中" : outcome === "ineligible" ? "当前账号不符合使用条件" : ""
       if (!reason) throw new ResetError(RESET_UNKNOWN)
