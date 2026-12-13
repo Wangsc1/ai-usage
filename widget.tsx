@@ -205,12 +205,14 @@ function AccountTitle({ acc, font }: { acc: Account; font: number }) {
 }
 
 function RefreshTime({ data }: { data: UsageData }) {
-  return <HStack spacing={3}>
-    <Button intent={RefreshUsageIntent(undefined)} buttonStyle="plain" frame={{ width: 12, height: 12 }}>
-      <Image systemName="arrow.triangle.2.circlepath" font={9} foregroundStyle={SUB} />
-    </Button>
-    <Text font={9} monospacedDigit foregroundStyle={SUB}>{fmtTime(data.fetchedAt)}</Text>
-  </HStack>
+  // Grow inward from the old footer anchor; keep the visible icon slot and time unchanged.
+  return <Button intent={RefreshUsageIntent(undefined)} buttonStyle="plain">
+    <HStack spacing={3} frame={{ width: 60, height: 32, alignment: "bottomTrailing" }}
+      contentShape={{ kind: "interaction", shape: "rect" }}>
+      <Image systemName="arrow.triangle.2.circlepath" font={9} foregroundStyle={SUB} frame={{ width: 12, height: 12 }} />
+      <Text font={9} monospacedDigit foregroundStyle={SUB}>{fmtTime(data.fetchedAt)}</Text>
+    </HStack>
+  </Button>
 }
 
 type Win = { muted?: boolean; label: string; w: QuotaWindow; fmt: (iso: string | null) => string }

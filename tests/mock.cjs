@@ -936,13 +936,18 @@ async function main() {
   assert.equal(batch.filter(c=>c.url.endsWith('/usage')).length,3)
   assert.equal(storage.get('ai_usage_official_cache_v1').today,null);assert.equal(storage.get('ai_usage_cache_v1'),undefined)
   assert.equal(storage.get('ai_usage_parrot_stats_v1').accounts,undefined)
-  function assertOriginalRefreshFooter(data,stale){
+  function assertRefreshFooter(data,stale){
     const tree=expand(Root({data,stale,error:null}))
-    const footers=tree.filter(x=>x.type==='HStack'&&x.props.spacing===3&&Array.isArray(x.props.children)&&x.props.children[0]?.type==='Button'&&x.props.children[0]?.props.children?.type==='Image')
-    assert.equal(footers.length,1)
-    const children=Array.from(footers[0].props.children);assert.deepEqual(children.map(x=>x.type),['Button','Text']);assert.equal(children[0].props.intent.name,'RefreshUsageIntent');assert.equal(children[0].props.action,undefined);assert.equal(children[0].props.buttonStyle,'plain')
-    assert.equal(children[0].props.children.props.systemName,'arrow.triangle.2.circlepath');assert.equal(children[0].props.children.props.font,9);assert.deepEqual({...children[0].props.frame},{width:12,height:12})
-    assert.equal(children[0].props.children.props.foregroundStyle.light,'#5E6068');assert.equal(children[0].props.children.props.foregroundStyle.dark,'#8E8E93')
+    const buttons=tree.filter(x=>x.type==='Button'&&x.props.intent?.name==='RefreshUsageIntent')
+    assert.equal(buttons.length,1)
+    const button=buttons[0].props,label=button.children
+    assert.equal(button.action,undefined);assert.equal(button.buttonStyle,'plain')
+    assert.equal(label.type,'HStack');assert.equal(label.props.spacing,3)
+    assert.deepEqual({...label.props.frame},{width:60,height:32,alignment:'bottomTrailing'})
+    assert.deepEqual({...label.props.contentShape},{kind:'interaction',shape:'rect'})
+    const children=Array.from(label.props.children);assert.deepEqual(children.map(x=>x.type),['Image','Text'])
+    assert.equal(children[0].props.systemName,'arrow.triangle.2.circlepath');assert.equal(children[0].props.font,9);assert.deepEqual({...children[0].props.frame},{width:12,height:12})
+    assert.equal(children[0].props.foregroundStyle.light,'#5E6068');assert.equal(children[0].props.foregroundStyle.dark,'#8E8E93')
     assert.equal(children[1].props.children,api.fmtTime(data.fetchedAt));assert.equal(children[1].props.font,9);assert.equal(children[1].props.monospacedDigit,true)
     assert.equal(children[1].props.foregroundStyle.light,'#5E6068');assert.equal(children[1].props.foregroundStyle.dark,'#8E8E93')
     assert.ok(!tree.some(x=>typeof x==='string'&&x.includes('统计P')))
@@ -954,16 +959,16 @@ async function main() {
     scripting.Widget.family=family;scripting.Widget.parameter=param
     const tree=expand(Root({data:combined.data,stale:false,error:null})),texts=tree.filter(x=>x.type==='Text').map(x=>[].concat(x.props.children).join(''))
     assert.ok(texts.includes(api.fmtTokens(5700)));assert.ok(texts.includes(api.fmtTokens(6900)));assert.ok(texts.includes(api.fmtUsd(7.8)))
-    assert.ok(!tree.includes('only-parrot'));assertOriginalRefreshFooter(combined.data,false);assertOriginalRefreshFooter(combined.data,true)
+    assert.ok(!tree.includes('only-parrot'));assertRefreshFooter(combined.data,false);assertRefreshFooter(combined.data,true)
   }
-  for(const family of ['systemSmall','systemMedium','systemLarge']){
+  for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge']){
     scripting.Widget.family=family
     for(const statistics of [undefined,{...combined.data.statistics,fetchedAt:null,error:'stats unavailable',stale:false},{...combined.data.statistics,fetchedAt:now-2880*60000,error:'stats failed',stale:true}]){
       const footerData={...combined.data,statistics}
-      for(const stale of [false,true])assertOriginalRefreshFooter(footerData,stale)
+      for(const stale of [false,true])assertRefreshFooter(footerData,stale)
     }
   }
-  console.log('PASS: interactive footer all families: ONLY refresh Button+data.fetchedAt time; spacing3/icon-font9/hit-frame12/time-font9/monospaced/SUB; intent unchanged; stale shows refresh not wifi; no 统计P/extra Text')
+  console.log('PASS: interactive footer all families: ONLY refresh Button+data.fetchedAt time; spacing3/icon-font9/rect-hit-frame60x32/time-font9/monospaced/SUB; intent unchanged; stale shows refresh not wifi; no 统计P/extra Text')
   const clickableTree=expand(Root({data:combined.data,stale:false,error:null}))
   const refreshButton=clickableTree.find(x=>x.type==='Button'&&x.props.intent?.name==='RefreshUsageIntent')
   assert.ok(refreshButton);assert.equal(refreshButton.props.intent.params,undefined)
@@ -982,7 +987,7 @@ async function main() {
   assert.equal(api.officialCached().fetchedAt,refreshedAt);assert.equal(storage.get('ai_usage_parrot_stats_v1').fetchedAt,statsAt)
   assert.equal(calls.slice(before).filter(x=>x.url.includes('/stats/summary')).length,2)
   const failedIntentResult=await api.loadUsage();assert.equal(failedIntentResult.stale,true)
-  assertOriginalRefreshFooter(failedIntentResult.data,true)
+  assertRefreshFooter(failedIntentResult.data,true)
   // Same registered intent resolves current source at execution, not a serialized token/source parameter.
   quotaFailure=false;statsFailure=false;api.saveSource('parrot');before=calls.length
   await performRefresh();assert.equal(intentReloads,3)
@@ -1036,16 +1041,16 @@ async function main() {
   assert.equal(combined.stale,false);assert.equal(combined.error,null);assert.equal(combined.data.today.totalTokens,5700)
   assert.equal(combined.data.statistics.stale,true);assert.equal(combined.data.statistics.fetchedAt,statsTimestamp)
   assert.ok(combined.data.fetchedAt>quotaTimestamp);assert.ok(combined.data.statistics.error)
-  assertOriginalRefreshFooter(combined.data,false);assertOriginalRefreshFooter(combined.data,true)
+  assertRefreshFooter(combined.data,false);assertRefreshFooter(combined.data,true)
   for(const minutes of [1,120,2880]){
     const ageData={...combined.data,statistics:{...combined.data.statistics,fetchedAt:now-minutes*60000}}
-    assertOriginalRefreshFooter(ageData,false);assertOriginalRefreshFooter(ageData,true)
+    assertRefreshFooter(ageData,false);assertRefreshFooter(ageData,true)
   }
   states.length=0;authUI=render();await manualRefresh(authUI)
   assert.ok(!render().includes('⚠️ 额度已刷新；Parrot统计独立读取失败'));assert.equal(storage.get('ai_usage_parrot_stats_v1').fetchedAt,statsTimestamp,'stats cache kept on failure')
   // No statistics cache, malformed response, and no config all yield unknown, never fabricated zero.
   storage.delete('ai_usage_parrot_stats_v1');combined=await api.loadUsage();assert.equal(combined.data.today,null);assert.equal(combined.data.month,null);assert.equal(combined.data.statistics.fetchedAt,null)
-  assertOriginalRefreshFooter(combined.data,false);assertOriginalRefreshFooter(combined.data,true)
+  assertRefreshFooter(combined.data,false);assertRefreshFooter(combined.data,true)
   statsFailure=false;missingOverall=true;combined=await api.loadUsage();assert.equal(combined.data.today,null);assert.equal(combined.data.statistics.error,'Parrot今日/本月统计未提供');missingOverall=false
   kc.delete('parrot_base_url');before=calls.length;combined=await api.loadUsage()
   assert.equal(combined.data.today,null);assert.equal(combined.data.statistics.error,'Parrot统计未配置');assert.equal(combined.data.accounts.length,3)
@@ -1961,12 +1966,14 @@ async function main() {
       for(const [family,size] of [['systemSmall',{width:170,height:170}],['systemMedium',{width:358,height:170}],['systemLarge',{width:358,height:376}],['systemExtraLarge',{width:715,height:376}]])
         for(const parameter of ['','1','1,2','3,1,4','4,2,3,1'])for(const stale of [false,true]){
           scripting.Widget.family=family;scripting.Widget.parameter=parameter;scripting.Widget.displaySize=size
-          // Only the requested refresh icon/font/hit frame may differ from the baseline.
-          const normalize=t=>JSON.stringify(t,(k,v)=>{
-            if(v?.type==='Image'&&v.props?.systemName==='arrow.triangle.2.circlepath')return {...v,props:{...v.props,font:9}}
-            if(v?.type==='Button'&&v.props?.intent?.name==='RefreshUsageIntent'){const p={...v.props};delete p.frame;return {...v,props:p}}
-            return v
-          })
+          // Compare everything except the two flattened footer wrappers and icon slot.
+          const normalize=t=>{
+            const i=t.findIndex(n=>n.type==='Image'&&n.props.systemName==='arrow.triangle.2.circlepath')
+            if(i<0)return JSON.stringify(t)
+            assert.deepEqual(t.slice(i-2,i).map(n=>n.type).sort(),['Button','HStack'])
+            const icon={...t[i].props,font:9};delete icon.frame
+            return JSON.stringify([...t.slice(0,i-2),{...t[i],props:icon},...t.slice(i+1)])
+          }
           assert.equal(normalize(expand(Root({data:accData,stale,error:null}))),normalize(expand(prior({data:accData,stale,error:null}))),family+' '+parameter)
         }
     }else console.log('NOTE: PRE_ACCESSORY_WIDGET_PATH unset; home-screen identity comparison skipped')
