@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "1.86"
+export const VERSION = "1.87"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -104,7 +104,9 @@ export type Account = {
   available: boolean
   fiveHour: QuotaWindow
   sevenDay: QuotaWindow
-  resetCredits: number | null // 官方只读重置卡数量；未提供/查询失败为未知
+  resetCredits: number | null // 未提供/查询失败为未知
+  resetExpiries?: ResetExpiry[]
+  resetUnsupported?: boolean
 }
 
 export type UsageData = {
@@ -354,8 +356,7 @@ async function fetchAll(baseUrl: string, cred: string): Promise<UsageData> {
         const old = prevById.get(a.accountId)
         return { ...(old ?? { fiveHour: emptyWindow(), sevenDay: emptyWindow(), resetCredits: null }), id: a.accountId, enabled: !!a.enabled, available: !!a.available, provider: a.provider, name: String(a.displayName ?? a.identity ?? a.accountId), fiveHour: emptyWindow(), sevenDay: emptyWindow(), resetCredits: null, credits: { ...(old?.credits ?? WorkBuddyCN.unknown()), checkin: workBuddyCheckin(null, null, "Parrot详情读取失败"), error: "Parrot WorkBuddy详情读取失败，显示此前快照" }, readError: "Parrot WorkBuddy详情读取失败" }
       }
-      // 重置卡：Parrot 管理接口暂未提供只读字段；若日后账号详情返回 resetCreditCount 则自动显示
-      const rc = d?.resetCreditCount ?? d?.openai?.resetCreditCount
+      const rc = d?.plan?.resetCreditCount ?? d?.resetCreditCount ?? d?.openai?.resetCreditCount
       return {
         id: a.accountId,
         enabled: !!a.enabled,
@@ -447,6 +448,8 @@ async function loadParrotQuota(): Promise<LoadResult> {
     }
     const current = getConfig()
     if (accountScope("parrot") !== scope || current.baseUrl !== baseUrl || current.managementKey !== managementKey) return { data: null, stale: false, error: "Parrot额度配置已改变" }
+    const previous = new Map(rawCachedAccounts("parrot").map(a => [a.id, a]))
+    for (const a of data.accounts) keepResetDates(a, previous.get(a.id))
     data.accounts = syncAccountOrder(data.accounts, "parrot")
     Storage.set(KEY_CACHE, data)
     return { data, stale: false, error: null }
@@ -459,7 +462,7 @@ async function loadParrotQuota(): Promise<LoadResult> {
   }
 }
 
-// Sub2API @3a6fd1c9: admin usage/stats, accounts lite, Claude reset-credits, OpenAI quota. GET only.
+// Sub2API @3a6fd1c9: admin usage/stats, accounts lite, Claude reset-credits, OpenAI quota. Ordinary refresh: GET only.
 function sub2Date(tz: string, at = Date.now()): string {
   const parts = new Intl.DateTimeFormat("en", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(at))
   const part = (name: string) => parts.find(p => p.type === name)?.value ?? ""
@@ -520,7 +523,9 @@ export function mapSub2APIAccount(row: any, usage: any, credits: any): Account {
   return { id: `sub2api:${row.id}`, name: String(row.name ?? row.id), provider: codex ? "openai" : "claude",
     enabled: row.status !== "disabled", available: row.status === "active" && row.schedulable !== false && usage?.is_forbidden !== true,
     fiveHour: codex ? codexWindow(18000) : sub2Window(usage?.five_hour), sevenDay: codex ? codexWindow(604800) : sub2Window(usage?.seven_day),
-    resetCredits: sub2Count(codex ? usage?.rate_limit_reset_credits?.available_count : credits?.available_count) }
+    resetCredits: sub2Count(codex ? usage?.rate_limit_reset_credits?.available_count : credits?.available_count),
+    resetUnsupported: row.type === "setup-token",
+    resetExpiries: resetExpiries(cardInventory(codex ? usage?.rate_limit_reset_credits : credits, "sub2api", !codex)) }
 }
 async function loadSub2APIQuota(): Promise<LoadResult> {
   const scope = accountScope("sub2api")
@@ -557,7 +562,8 @@ async function loadSub2APIQuota(): Promise<LoadResult> {
       }
       const account = mapSub2APIAccount(row, usage, credits)
       if (row.platform === "antigravity" && (quotaFailed || usage?.error_code || usage?.error || usage?.needs_reauth)) { account.readError = "Sub2API Antigravity额度读取失败，可重试"; if (old) account.antigravity = old.antigravity; if (!quotaFailed) errors.push(`${id}额度：Antigravity管理接口返回降级状态`) }
-      if (quotaFailed && old) { account.fiveHour = old.fiveHour; account.sevenDay = old.sevenDay; if (row.platform === "openai") account.resetCredits = old.resetCredits }
+      if (quotaFailed && old) { account.fiveHour = old.fiveHour; account.sevenDay = old.sevenDay; if (row.platform === "openai") { account.resetCredits = old.resetCredits; account.resetExpiries = old.resetExpiries } }
+      keepResetDates(account, old)
       accounts.push(account)
     }
     if (accountScope("sub2api") !== scope || !sameSub2Config(cfg)) return { data: null, stale: false, error: "Sub2API额度配置已改变" }
@@ -627,7 +633,7 @@ export async function refreshAccount(id: string, source: DataSource, scope = acc
         if (!(e instanceof HttpError) || e.status !== 401 || !valid()) throw e
         Keychain.remove(KEY_SESSION); cred = await login(pc.baseUrl, pc.managementKey); detail = await get()
       }
-      const rc = detail?.resetCreditCount ?? detail?.openai?.resetCreditCount
+      const rc = detail?.plan?.resetCreditCount ?? detail?.resetCreditCount ?? detail?.openai?.resetCreditCount
       account = { ...old, fiveHour: old.provider === "workbuddy" ? emptyWindow() : toWindow(detail?.usageWindows, "fiveHour"),
         sevenDay: old.provider === "workbuddy" ? emptyWindow() : toWindow(detail?.usageWindows, "sevenDay"), resetCredits: old.provider === "workbuddy" ? null : typeof rc === "number" ? rc : null,
         ...(old.provider === "workbuddy" ? { credits: WorkBuddyCN.parrot(detail?.workbuddy, old.credits) } : {}) }
@@ -670,6 +676,8 @@ export async function refreshAccount(id: string, source: DataSource, scope = acc
     const latest = Storage.get<UsageData>(key)
     if (source !== "official" && !latest?.accounts.some(a => a.id === id)) throw new DetailRefreshError("当前账号已不在本机缓存中")
     const next = { ...old, ...account }
+    if (account.resetCredits !== old.resetCredits && !account.resetExpiries) delete next.resetExpiries
+    keepResetDates(next, old)
     if (!nonFatalAntigravity) delete next.readError
     const accounts = latest?.accounts ?? []
     Storage.set(key, { ...(latest ?? { today: null, month: null, todayByFamily: {}, monthByFamily: {}, fetchedAt: 0 }),
@@ -1124,7 +1132,8 @@ export function mapOfficialUsage(b: any) {
     if (seconds === 18000 || (seconds == null && name === "primary_window")) fiveHour = windowOf(w)
     if (seconds === 604800 || (seconds == null && name === "secondary_window")) sevenDay = windowOf(w)
   }
-  return { fiveHour, sevenDay, resetCredits: resetCount(b?.rate_limit_reset_credits) }
+  return { fiveHour, sevenDay, resetCredits: resetCount(b?.rate_limit_reset_credits),
+    resetExpiries: resetExpiries(cardInventory(b?.rate_limit_reset_credits, "official", false)) }
 }
 async function fetchAccount(item: Credential, index: number, observed?: (value: unknown) => void): Promise<Account> {
   let token = renewalDue(item.expiresAt) ? await refreshToken(item) : item
@@ -1142,7 +1151,11 @@ async function fetchAccount(item: Credential, index: number, observed?: (value: 
     // Optional endpoint: unsupported/denied is unknown, never a fabricated zero.
     try {
       const cards = await get("/rate-limit-reset-credits")
-      if (cards.status === 200) mapped.resetCredits = resetCount(await json(cards))
+      if (cards.status === 200) {
+        const details = await json(cards)
+        mapped.resetCredits = resetCount(details)
+        mapped.resetExpiries = resetExpiries(cardInventory(details, "official", false))
+      }
     } catch { /* keep unknown */ }
   }
   return { id: item.id, name: officialDisplay(token, index), provider: "openai", enabled: true, available: true, ...mapped }
@@ -1166,6 +1179,8 @@ export async function loadOfficialUsage(): Promise<LoadResult> {
     if (getSource() !== source || officialRenewalScope !== sourceRevision || [...detailIdentityRevisions].some(([id, revision]) => live.has(id) && identities.get(id) !== revision))
       return { data: null, stale: false, error: "账号来源或登录已改变" }
     const accounts = syncAccountOrder([...codex, ...claude, ...deepseek, ...workbuddy, ...antigravity].filter(a => live.has(a.id)), "official")
+    const previous = new Map((Storage.get<UsageData>(CACHE)?.accounts ?? []).map(a => [a.id, a]))
+    for (const a of accounts) keepResetDates(a, previous.get(a.id))
     const providerErrors = accounts.flatMap(a => a.readError ? [`${a.name}：${a.readError}`] : [])
     const data: UsageData = { today: null, month: null, todayByFamily: {}, monthByFamily: {}, accounts, fetchedAt: Date.now(), ...(providerErrors.length ? { providerErrors } : {}) }
     Storage.set(CACHE, data) // canonical windows + all raw groups; never persist a selected projection
@@ -1498,7 +1513,21 @@ function remember429(key: string, id: string, r: any): number {
   return until
 }
 const waitText = (until: number) => `冷却至${formatBeijingDeadline(until)}，剩余${Math.ceil((until - Date.now()) / 1000)}秒`
-type CardCache = Record<string, { count: number | null; at: number; until?: number }>
+type CardCache = Record<string, { count: number | null; at: number; until?: number; expiries?: ResetExpiry[] }>
+export const cardCacheKey = CARDS
+export async function cardCredential(id: string) {
+  const item = detailCredential(id)
+  if (!item) throw new ResetError(RESET_CHANGED)
+  const cached = Storage.get<CardCache>(CARDS)?.[id]
+  const until = Math.max(deadline(USAGE_LIMIT, id), deadline(CARDS, id), cached?.until ?? 0)
+  if (until > Date.now()) throw new ResetError(`Claude ${waitText(until)}，未发送重置请求`)
+  return renewalDue(item.expiresAt) ? refresh(item) : item
+}
+export function limitCards(id: string, r: any) {
+  const cache = Storage.get<CardCache>(CARDS) ?? {}
+  const until = Date.now() + Math.min(retryAfterMs(r) || 300000, 3600000)
+  Storage.set(CARDS, { ...cache, [id]: { ...(cache[id] ?? { count: null, at: 0 }), until } })
+}
 const claudeLoads = new Map<string, Promise<Account>>()
 export function forgetClaudeUsageState(id: string) {
   for (const key of [USAGE_LIMIT, CARDS]) {
@@ -1506,7 +1535,7 @@ export function forgetClaudeUsageState(id: string) {
     if (id in all) { delete all[id]; Storage.set(key, all) }
   }
 }
-export function mapClaudeUsage(b: any): { fiveHour: QuotaWindow; sevenDay: QuotaWindow; resetCredits: number | null } {
+export function mapClaudeUsage(b: any): { fiveHour: QuotaWindow; sevenDay: QuotaWindow; resetCredits: number | null; resetExpiries?: ResetExpiry[] } {
   const window = (w: any): QuotaWindow => {
     const used = typeof w?.utilization === "number" && Number.isFinite(w.utilization) ? Math.max(0, Math.min(100, w.utilization)) : null
     const at = typeof w?.resets_at === "string" ? Date.parse(w.resets_at) : NaN
@@ -1514,7 +1543,7 @@ export function mapClaudeUsage(b: any): { fiveHour: QuotaWindow; sevenDay: Quota
       resetsAt: Number.isFinite(at) ? new Date(at).toISOString() : null }
   }
   // Never substitute model-specific Opus/Sonnet or extra usage for the aggregate weekly window.
-  return { fiveHour: window(b?.five_hour), sevenDay: window(b?.seven_day), resetCredits: claudeResetCount(b) }
+  return { fiveHour: window(b?.five_hour), sevenDay: window(b?.seven_day), resetCredits: claudeResetCount(b), resetExpiries: resetExpiries(cardInventory(b, "official", true)) }
 }
 export async function loadClaudeAccounts(isolate = false): Promise<Account[]> {
   // In-process de-duplication: concurrent App/widget loads share one request sequence per account.
@@ -1553,11 +1582,11 @@ async function loadClaudeAccount(item: Credential, observed?: (value: unknown) =
     const cardLimited = typeof rawCached === "number"
       ? (Number.isFinite(rawCached) && rawCached > Date.now() ? rawCached : 0)
       : (typeof cached?.until === "number" && Number.isFinite(cached.until) && cached.until > Date.now() ? cached.until : 0)
-    if (mapped.resetCredits != null) Storage.set(CARDS, { ...cards, [item.id]: { count: mapped.resetCredits, at: Date.now() } })
+    if (mapped.resetCredits != null) Storage.set(CARDS, { ...cards, [item.id]: { count: mapped.resetCredits, at: Date.now(), expiries: mapped.resetExpiries } })
     else if (cached && typeof cached.at === "number" && cached.at > 0 && Date.now() - cached.at < CARD_INTERVAL) mapped.resetCredits = cached.count
     else if (cardLimited) mapped.resetCredits = cached?.count ?? null
     else {
-      // Optional same-endpoint selector at most hourly; never the reset_rate_limits POST/claim endpoint.
+      // Passive reads use the optional selector at most hourly and never redeem.
       try {
         const cardResponse = await request(API + "/usage?cedar_ember=1&skip_spend=1", { headers: { Authorization: `Bearer ${current.access}`,
           "anthropic-beta": "oauth-2025-04-20", "Content-Type": "application/json" } })
@@ -1565,18 +1594,255 @@ async function loadClaudeAccount(item: Credential, observed?: (value: unknown) =
         if (cardResponse.status === 429 || cardResponse.status === 403) {
           const until = Date.now() + Math.min(retryAfterMs(cardResponse) || 300000, 3600000)
           mapped.resetCredits = cached?.count ?? null
-          Storage.set(CARDS, { ...(Storage.get<CardCache>(CARDS) ?? {}), [item.id]: { count: mapped.resetCredits, at: cached?.at ?? 0, until: Math.max(until, cardLimited) } })
+          Storage.set(CARDS, { ...(Storage.get<CardCache>(CARDS) ?? {}), [item.id]: { count: mapped.resetCredits, at: cached?.at ?? 0, expiries: cached?.expiries, until: Math.max(until, cardLimited) } })
         } else if (cardResponse.status === 200) {
-          mapped.resetCredits = claudeResetCount(await json(cardResponse)); check()
-          Storage.set(CARDS, { ...(Storage.get<CardCache>(CARDS) ?? {}), [item.id]: { count: mapped.resetCredits, at: Date.now() } })
+          const details = await json(cardResponse); check()
+          mapped.resetCredits = claudeResetCount(details)
+          mapped.resetExpiries = resetExpiries(cardInventory(details, "official", true))
+          Storage.set(CARDS, { ...(Storage.get<CardCache>(CARDS) ?? {}), [item.id]: { count: mapped.resetCredits, at: Date.now(), expiries: mapped.resetExpiries } })
         } else if (cached?.count != null) mapped.resetCredits = cached.count
       } catch { if (cached?.count != null) mapped.resetCredits = cached.count /* optional card lookup must not block the successfully read quota */ }
     }
     check()
+    if (!mapped.resetExpiries && cached && mapped.resetCredits === cached.count) mapped.resetExpiries = cached.expiries
     if (!credentials().some(a => a.id === item.id)) throw new Error("该Claude账号已退出")
     return { id: current.id, name: current.email || "Claude账号（邮箱未提供）", provider: "claude", enabled: true, available: true, ...mapped }
   }
 }
+}
+
+// Only display data survives a read. Grant IDs, plan tokens and credentials never enter the view/cache.
+export type ResetExpiry = { at: number | null; count: number }
+type ResetChoice = { id: string; at: number | null; count: number; usable: boolean; windows?: string }
+type ResetInventory = { count: number; cards: ResetChoice[] }
+export type ResetNotice = { message: string; success: boolean; changed?: boolean }
+class ResetError extends Error {}
+function resetTime(value: unknown): number | null {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d\d:\d\d)$/i.test(value)) return null
+  const at = Date.parse(value)
+  return Number.isFinite(at) && at > 0 ? at : null
+}
+function validCardTime(end: unknown, start?: unknown): boolean {
+  return (end == null || (resetTime(end) ?? 0) > Date.now()) && (start == null || (resetTime(start) ?? Infinity) <= Date.now())
+}
+function resetWindows(raw: unknown): string {
+  if (!Array.isArray(raw)) return ""
+  return raw.map(w => w === "five_hour" ? "5 h" : w === "seven_day" ? "7 d" : "专项窗口").join("、")
+}
+function cardInventory(raw: any, source: DataSource, claude: boolean): ResetInventory | null {
+  const parrot = source === "parrot", sub = source === "sub2api"
+  const status = claude && !sub ? (parrot ? raw?.status?.cedarEmber ?? raw?.status?.cedar_ember : raw?.cedar_ember) : raw
+  const items = claude && !sub ? status?.grants : parrot ? raw?.cards : raw?.credits
+  const count = claude && !sub ? null : sub2Count(parrot ? status?.availableCount : status?.available_count)
+  if ((!claude || sub) && count == null) return null
+  if (claude && typeof status?.eligible !== "boolean") return null
+  if (!Array.isArray(items)) return count != null && (sub || count === 0) ? { count, cards: [] } : null
+  const seen = new Set<string>(), cards: ResetChoice[] = []
+  let total = 0
+  for (const item of items) {
+    if (!item || typeof item !== "object") return null
+    const id = sub ? "" : parrot && !claude ? item.creditId : item.id
+    if (!sub && (typeof id !== "string" || !id.trim() || id.length > 512 || seen.has(id) || (claude && !/^[a-z0-9_-]{1,40}$/.test(id)))) return null
+    seen.add(id)
+    const end = claude && !sub ? item.ends_at ?? item.endsAt : parrot ? item.expiresAt : item.expires_at
+    const at = resetTime(end)
+    const live = validCardTime(end, item.starts_at ?? item.startsAt)
+    if (!claude) {
+      if (!sub && item.status !== "available") continue
+      const type = item.reset_type ?? item.resetType
+      if (type && type !== "codex_rate_limits") continue
+      cards.push({ id, at, count: 1, usable: live })
+      continue
+    }
+    const left = sub2Count(item.resets_left ?? item.resetsLeft)
+    if (left == null || !Number.isSafeInteger(total + left)) return null
+    if (left === 0) continue
+    total += left
+    const cooldown = status.cooldown_until ?? status.cooldownUntil
+    const eligible = status.eligible && live && !item.paused && !item.unavailable_reason && !item.unavailableReason && (cooldown == null || (resetTime(cooldown) ?? Infinity) <= Date.now()) &&
+      (item.blocking == null || (Array.isArray(item.blocking) && !item.blocking.length))
+    const allowed = sub ? item.redeemable === true : parrot ? raw.available === true && raw.grantId === id
+      : status.next_grant_id === id && item.usable_now === true && (item.use_requires_limit === false || status.at_limit === true)
+    cards.push({ id, at, count: left, usable: !!eligible && allowed, windows: resetWindows(item.clears) })
+  }
+  cards.sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity))
+  return { count: count ?? total, cards }
+}
+function resetExpiries(inventory: ResetInventory | null): ResetExpiry[] | undefined {
+  return inventory?.cards.map(({ at, count }) => ({ at, count }))
+}
+function resetRequestId() {
+  const hex = Crypto.generateSymmetricKey(256).toHexString().toLowerCase()
+  if (!/^[0-9a-f]{64}$/.test(hex)) throw new ResetError("无法创建请求编号，未提交")
+  return `${hex.slice(0,8)}-${hex.slice(8,12)}-4${hex.slice(13,16)}-8${hex.slice(17,20)}-${hex.slice(20,32)}`
+}
+// A fresh summary sometimes contains only a count. Keep the last known detail only
+// for the same provider/account and count; it is never trusted for redemption.
+function keepResetDates(current: Account, previous?: Account) {
+  if (!current.resetExpiries && !current.resetUnsupported && current.resetCredits != null && previous?.resetCredits === current.resetCredits &&
+      current.id === previous.id && current.provider === previous.provider && previous.resetExpiries?.length) current.resetExpiries = previous.resetExpiries
+}
+const resetBusy = new Set<string>()
+const RESET_UNKNOWN = "重置结果未确认，请先核对官方用量与卡片，勿重复使用"
+const RESET_CHANGED = "账号、来源或登录已改变，请返回列表重新打开"
+// Only the detail page supplies confirm. Neither opening a page nor an ordinary refresh can consume a card.
+export async function inspectResetCards(account: Account, source: DataSource, scope: number, identity: number,
+  alive: () => boolean, confirm?: (message: string) => Promise<boolean>): Promise<ResetNotice> {
+  const { id, provider } = account, claude = provider === "claude", sub = source === "sub2api", parrot = source === "parrot"
+  if (account.resetUnsupported || (!claude && provider !== "openai" && provider !== "codex")) return { message: "此账号不支持重置卡", success: false }
+  const key = sub ? KEY_SUB_CACHE : parrot ? KEY_CACHE : CACHE
+  const lock = JSON.stringify([source, scope, id]), pendingKey = `ai_usage_reset_pending_v1:${lock}`
+  if (resetBusy.has(lock)) return { message: "该账号正在处理重置卡，请稍候", success: false }
+  resetBusy.add(lock)
+  let submitted = false, succeeded = false, changed = false
+  try {
+    const version = officialRenewalScope, pc = parrot ? getConfig() : null, sc = sub ? getSub2APIConfig() : null
+    let matchesLogin = () => true
+    const valid = () => version === officialRenewalScope && getSource() === source && accountScope(source) === scope &&
+      accountIdentityRevision(id) === identity && (!pc || (getConfig().baseUrl === pc.baseUrl && getConfig().managementKey === pc.managementKey)) &&
+      (!sc || sameSub2Config(sc)) && matchesLogin() && managementAccounts().some(a => a.id === id && (a.provider === provider ||
+        (!claude && ["codex", "openai"].includes(a.provider))))
+    const check = () => { if (!alive() || !valid()) throw new ResetError(RESET_CHANGED) }
+    check()
+    const pending = Storage.get<number>(pendingKey)
+    if (confirm && pending && Date.now() - pending < 120000) throw new ResetError("上一笔重置仍待核实，请先查询卡片，至少两分钟内不要重复使用")
+    const update = (inventory: ResetInventory | null) => {
+      if (!valid()) return
+      const latest = Storage.get<UsageData>(key)
+      const next = { resetCredits: inventory?.count ?? null, resetExpiries: resetExpiries(inventory) }
+      const rows = latest?.accounts ?? []
+      const accounts = rows.some(a => a.id === id) ? rows.map(a => a.id === id ? { ...a, ...next } : a) : [...rows, { ...account, ...next }]
+      Storage.set(key, { ...(latest ?? { today: null, month: null, todayByFamily: {}, monthByFamily: {}, fetchedAt: 0 }), accounts })
+      if (claude && !parrot) {
+        const cacheKey = sub ? KEY_SUB_CARDS : ClaudeOAuth.cardCacheKey
+        const cache = { ...(Storage.get<Record<string, unknown>>(cacheKey) ?? {}) }
+        if (inventory) cache[id] = { count: inventory.count, at: Date.now(), expiries: next.resetExpiries }
+        else delete cache[id]
+        Storage.set(cacheKey, cache)
+      }
+      changed = true
+    }
+    let headers: Record<string, string> = { Accept: "application/json", "Content-Type": "application/json" }
+    const send = async (url: string, method: "GET" | "POST", body?: object, consume = false) => {
+      check()
+      if (consume) {
+        if (submitted || Storage.get<number>(pendingKey) !== pending) throw new ResetError(RESET_UNKNOWN)
+        const stamp = Date.now()
+        Storage.set(pendingKey, stamp)
+        if (Storage.get<number>(pendingKey) !== stamp) throw new ResetError("无法记录重置状态，未提交")
+        submitted = true
+      }
+      const r = await fetch(url, { method, headers, ...(body ? { body: JSON.stringify(body) } : {}), timeout: consume ? 90 : 20, handleRedirect: () => null })
+      if (!consume) check()
+      if (!consume && source === "official" && claude && (r.status === 403 || r.status === 429)) ClaudeOAuth.limitCards(id, r)
+      if (r.status !== 200) throw new ResetError(`重置卡查询失败（HTTP ${r.status}），请核对权限及服务版本`)
+      const raw = await json(r)
+      if (!consume) check()
+      if (sub && raw?.code !== 0) throw new ResetError("Sub2API 未提供可用的重置卡响应")
+      return sub || parrot ? raw?.data : raw
+    }
+    let raw: any, action = "", planUrl = "", name = account.name
+    if (sub && sc) {
+      const n = Number(id.slice(8))
+      if (!sc.baseUrl || !sc.adminKey || !Number.isSafeInteger(n) || n <= 0 || `sub2api:${n}` !== id) throw new ResetError("请核对 Sub2API 配置及账号")
+      headers["x-api-key"] = sc.adminKey
+      const base = `${sc.baseUrl}/api/v1/admin`, row = await send(`${base}/accounts/${n}`, "GET")
+      if (row?.id !== n || row.platform !== (claude ? "anthropic" : "openai") || row.type !== "oauth") throw new ResetError("仅支持对应服务的 Sub2API OAuth 账号")
+      name = String(row.name || name)
+      const url = claude ? `${base}/accounts/${n}/claude/reset-credits` : `${base}/openai/accounts/${n}/quota`
+      const result = await send(url, "GET")
+      raw = claude ? result : result?.rate_limit_reset_credits
+      action = claude ? `${url}/redeem` : `${base}/openai/accounts/${n}/reset-quota`
+    } else if (parrot && pc) {
+      if (!pc.baseUrl || !pc.managementKey || !id || id === "." || id === "..") throw new ResetError("请核对 Parrot 配置及账号")
+      const base = `${pc.baseUrl}/api/management/v1/oauth/accounts/${encodeURIComponent(id)}`
+      let cred = Keychain.get(KEY_SESSION) || await login(pc.baseUrl, pc.managementKey)
+      check()
+      let detail: any
+      const read = () => apiGet(pc.baseUrl!, `/oauth/accounts/${encodeURIComponent(id)}`, cred)
+      try { detail = await read() } catch (e) {
+        check()
+        if (!(e instanceof HttpError) || e.status !== 401) throw e
+        cred = await login(pc.baseUrl, pc.managementKey); check(); detail = await read()
+      }
+      check()
+      if (detail?.account?.accountId !== id || detail.account.provider !== (claude ? "claude" : "openai")) throw new ResetError(RESET_CHANGED)
+      name = String(detail.account.displayName || detail.account.identity || name)
+      matchesLogin = () => Keychain.get(KEY_SESSION) === cred
+      headers.Authorization = `Bearer ${cred}`
+      planUrl = `${base}/actions/reset-quota-plan`
+      raw = claude ? await send(`${base}/claude-reset/plans`, "POST", { program: "cedar_ember" }) : await send(`${base}/openai/reset-credits?refresh=true`, "GET")
+      action = base + (claude ? "/claude-reset/execute" : "/actions/reset-quota")
+    } else if (claude) {
+      const token = await ClaudeOAuth.cardCredential(id)
+      matchesLogin = () => ClaudeOAuth.detailCredential(id)?.access === token.access && ClaudeOAuth.detailCredential(id)?.organizationId === token.organizationId
+      if (!/^[a-zA-Z0-9_-]+$/.test(token.organizationId) || !token.access) throw new ResetError(RESET_CHANGED)
+      headers.Authorization = `Bearer ${token.access}`; headers["anthropic-beta"] = "oauth-2025-04-20"
+      raw = await send("https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1", "GET")
+      action = `https://api.anthropic.com/api/organizations/${token.organizationId}/reset_rate_limits`
+    } else {
+      const current = credentials().find(a => a.id === id)
+      if (!current) throw new ResetError(RESET_CHANGED)
+      const token = renewalDue(current.expiresAt) ? await refreshToken(current) : current
+      if (!token.accountId || !token.access) throw new ResetError(RESET_CHANGED)
+      matchesLogin = () => credentials().some(a => a.id === id && a.accountId === token.accountId && a.access === token.access)
+      headers.Authorization = `Bearer ${token.access}`; headers["ChatGPT-Account-ID"] = token.accountId
+      const url = WHAM + "/rate-limit-reset-credits"
+      raw = await send(url, "GET"); action = url + "/consume"
+    }
+    check()
+    const inventory = cardInventory(raw, source, claude)
+    if (!inventory) throw new ResetError("服务未提供有效的重置卡明细，请检查权限及版本")
+    update(inventory)
+    const chosen = inventory.cards.find(card => card.usable)
+    const usable = inventory.count > 0 && (chosen || (sub && !claude && !inventory.cards.length))
+    if (!usable) return { message: inventory.cards.length ? "暂无符合重置条件的卡，请核对到期时间、限额及冷却状态" : "暂无可用重置卡", success: false, changed }
+    if (!confirm) return { message: pending ? RESET_UNKNOWN : "卡片信息已更新", success: !pending, changed }
+    let body: object | undefined, deadline = Date.now() + 60000
+    if (parrot) {
+      if (!claude && raw.source !== "live") throw new ResetError("Parrot 仅返回了缓存，未提交重置")
+      const plan = claude ? raw : await send(planUrl, "POST", { creditId: chosen!.id })
+      if (claude ? plan.program !== "cedar_ember" || plan.grantId !== chosen!.id : plan?.accountId !== id || plan.provider !== "openai" || plan.creditId !== chosen!.id)
+        throw new ResetError("重置计划与所选账号或卡片不一致，未提交")
+      deadline = Math.min(deadline, resetTime(plan.expiresAt) ?? 0)
+      if (!plan.planToken || typeof plan.planToken !== "string" || deadline <= Date.now()) throw new ResetError("重置计划无效或已过期，请重新查询")
+      body = { planToken: plan.planToken }
+    } else if (sub) {
+      if (claude) headers = { ...headers, "Idempotency-Key": resetRequestId() }
+    } else {
+      body = claude ? { program: "cedar_ember", grant_id: chosen!.id, request_id: resetRequestId() }
+        : { credit_id: chosen!.id, redeem_request_id: resetRequestId() }
+    }
+    name = name.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").slice(0, 120)
+    const target = `${source === "official" ? "官方直连" : sub ? "Sub2API" : "Parrot"} · ${claude ? "Claude" : "Codex"}`
+    const expiry = chosen?.at ? formatBeijingDeadline(chosen.at) : "未提供"
+    const effect = `${sub ? "由服务器选卡，以下到期时间仅供参考。\n" : ""}到期时间：${expiry}${chosen?.windows ? `\n重置范围：${chosen.windows}` : ""}`
+    const warning = pending ? "上次重置结果未确认。请先核实，继续将发起一次新的消耗。\n" : ""
+    check()
+    if (await confirm(`${warning}${target}\n账号：${name}\n当前卡次数：${inventory.count}\n${effect}\n将消耗 1 次重置机会，不可撤销。${source !== "official" ? "管理端还可能恢复账号调度。" : ""}`) !== true)
+      return { message: "已取消，未提交重置", success: false, changed }
+    check()
+    if (Date.now() >= deadline || (chosen?.at != null && chosen.at <= Date.now())) throw new ResetError("确认超时或卡片已过期，未提交")
+    const result = await send(action, "POST", body, true)
+    if (sub && (result?.replayed === true || (result?.account?.id != null && result.account.id !== Number(id.slice(8))))) throw new ResetError(RESET_UNKNOWN)
+    const outcome = claude ? sub ? result?.outcome : result?.result : parrot ? result?.upstreamOutcome : result?.code
+    if (parrot && (claude ? result?.program !== "cedar_ember" || (result.grantId && result.grantId !== chosen!.id) : result?.accountId !== id)) throw new ResetError(RESET_UNKNOWN)
+    if (outcome !== "reset") {
+      const reason = outcome === "no_credit" || outcome === "noCredit" ? "没有可用重置卡" : outcome === "not_limited" || outcome === "nothing_to_reset" || outcome === "nothingToReset" ? "当前没有需要重置的额度窗口" : outcome === "cooldown" ? "重置卡冷却中" : outcome === "ineligible" ? "当前账号不符合使用条件" : ""
+      if (!reason) throw new ResetError(RESET_UNKNOWN)
+      Storage.remove(pendingKey)
+      return { message: reason, success: false, changed }
+    }
+    succeeded = true
+    Storage.remove(pendingKey)
+    if (!valid()) return { message: "额度已重置，请返回对应账号刷新", success: true }
+    update(null)
+    const refresh = await refreshAccount(id, source, scope, valid)
+    if (sub && result?.warning_code) return { message: "额度已重置，Sub2API 状态可能未同步，请核对管理端，勿重复使用", success: true, changed }
+    return { message: refresh.account && !refresh.error ? "额度已重置，当前账号已刷新" : "额度已重置，但用量同步失败，请单独刷新，勿重复使用", success: true, changed }
+  } catch (e) {
+    return { message: succeeded ? "额度已重置，请单独刷新核实，勿重复使用" : submitted ? RESET_UNKNOWN : e instanceof ResetError ? e.message : "卡片查询失败，请检查连接和登录状态，未提交重置", success: succeeded, changed }
+  } finally { resetBusy.delete(lock) }
 }
 
 export type ClaudeLogin = ClaudeOAuth.ClaudeLogin

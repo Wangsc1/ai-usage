@@ -98,7 +98,103 @@ async function successful(r){
  assert.equal(r.button().props.disabled,false)
  return a
 }
+async function resetCardCases(){
+ const action=(r,title)=>r.render().find(n=>n?.type==='Button'&&n.props.title===title)?.props
+ const use=r=>action(r,'使用重置卡').action()
+ const query=r=>action(r,'查询重置卡').action()
+ const expires='2028-04-04T20:01:02Z', planUntil='2028-01-01T00:00:00Z'
+ function fixture(source,provider){
+  const r=runtime(source,provider),base=r.handler(),claude=provider==='claude',p=source==='parrot',sub=source==='sub2api'
+  const grant={id:'secret_card',resets_left:2,ends_at:expires,usable_now:true,blocking:[],clears:['five_hour','seven_day']}
+  const status={eligible:true,at_limit:true,grants:[grant],next_grant_id:grant.id}
+  const credit={id:'secret_card',reset_type:'codex_rate_limits',status:'available',expires_at:expires}
+  const config={allow:false,posts:[],dialogs:[],grant,status,credit,result:'reset'}
+  const consume=p?(claude?'/claude-reset/execute':'/actions/reset-quota'):sub?(claude?'/accounts/1/claude/reset-credits/redeem':'/openai/accounts/1/reset-quota'):claude?'/api/organizations/org/reset_rate_limits':'/wham/rate-limit-reset-credits/consume'
+  r.context.Crypto={generateSymmetricKey:()=>({toHexString:()=> 'abcdef12'.repeat(8)})}
+  r.context.Dialog={confirm:async opts=>{config.dialogs.push(opts);return typeof config.allow==='function'?config.allow():config.allow}}
+  const ok=data=>r.response(200,p?{data}:sub?{code:0,data}:data)
+  r.setHandler(async(u,o)=>{
+   if(u.endsWith(consume)){
+    config.posts.push({u,o});if(config.hold)await config.hold
+    if(config.lost)throw Error('SECRET lost reply')
+    const result=config.result
+    return ok(claude?(sub?{outcome:result}:{program:'cedar_ember',grantId:grant.id,result}):p?{accountId:r.id,upstreamOutcome:result,status:'reset'}:{code:result,windows_reset:2})
+   }
+   if(p){
+    if(u.endsWith('/oauth/accounts/target'))return ok({account:{accountId:r.id,provider,displayName:r.old.name},plan:{resetCreditCount:1},usageWindows:[{name:'fiveHour',remainingPercent:99,usedPercent:1}]})
+    if(u.endsWith('/openai/reset-credits?refresh=true'))return ok({availableCount:2,source:'live',cards:[{creditId:'other_card',status:'available',expiresAt:'2029-01-01T00:00:00Z'},{creditId:credit.id,status:credit.status,expiresAt:credit.expires_at}]})
+    if(u.endsWith('/actions/reset-quota-plan'))return ok({accountId:r.id,provider:'openai',creditId:config.mismatch?'wrong':credit.id,planToken:'SECRET_PLAN',expiresAt:planUntil})
+    if(u.endsWith('/claude-reset/plans'))return ok({available:true,program:'cedar_ember',grantId:grant.id,planToken:'SECRET_PLAN',expiresAt:planUntil,status:{cedarEmber:{eligible:true,grants:[{id:grant.id,resetsLeft:2,endsAt:expires,clears:grant.clears}]}}})
+   }else if(sub){
+    if(u.endsWith('/accounts/1/claude/reset-credits'))return ok({eligible:true,available_count:2,credits:[{resets_left:2,redeemable:true,expires_at:expires}]})
+    if(u.endsWith('/openai/accounts/1/quota'))return ok({rate_limit_reset_credits:{available_count:2,credits:[{expires_at:expires}]},rate_limit:{primary_window:{used_percent:1,limit_window_seconds:18000}}})
+   }else{
+    if(u.endsWith('/wham/rate-limit-reset-credits'))return ok({available_count:2,credits:[{...credit,id:'other_card',expires_at:'2029-01-01T00:00:00Z'},credit]})
+    if(u.endsWith('/usage?cedar_ember=1&skip_spend=1'))return config.limited?r.response(429):ok({cedar_ember:status})
+   }
+   return base(u,o)
+  })
+  return {r,config}
+ }
+ for(const source of ['official','parrot','sub2api'])for(const provider of ['openai','claude']){
+  const {r,config:c}=fixture(source,provider),other=clone(r.other)
+  assert.ok(action(r,'查询重置卡'));assert.equal(r.calls.length,0)
+  await query(r);assert.equal(c.dialogs.length,0);assert.equal(c.posts.length,0);assert.ok(text(r).includes('2028-04-05 04:01:02'),source+provider+text(r));assert.ok(!text(r).includes('2028-01-01'))
+  await use(r);assert.equal(c.dialogs.length,1,text(r));assert.ok(c.dialogs[0].message.includes('不可撤销'));assert.ok(c.dialogs[0].message.includes('target@example.test'));assert.equal(c.posts.length,0);assert.ok(text(r).includes('已取消'))
+  c.allow=true;let release;c.hold=new Promise(done=>release=done);const old=action(r,'使用重置卡');const pending=old.action();await r.flush();await old.action();assert.equal(r.button().props.disabled,true);release();await pending
+  assert.equal(c.posts.length,1,text(r));const {u,o}=c.posts[0];assert.equal(o.method,'POST');assert.equal(o.handleRedirect(),null);assert.equal(o.timeout,90)
+  if(source==='parrot'){
+   assert.deepEqual(JSON.parse(o.body),{planToken:'SECRET_PLAN'});assert.equal(o.headers.Authorization,'Bearer FIXTURE-SESSION');assert.ok(u.includes('/oauth/accounts/target/'))
+   if(provider==='openai')assert.equal(JSON.parse(r.calls.find(x=>x.u.endsWith('/actions/reset-quota-plan')).o.body).creditId,'secret_card')
+  }else if(source==='sub2api'){
+   assert.equal(o.headers['x-api-key'],'FIXTURE-ADMIN');assert.equal(o.body,undefined);if(provider==='claude')assert.equal(o.headers['Idempotency-Key'].length,36)
+  }else{
+   const body=JSON.parse(o.body);if(provider==='claude'){assert.equal(body.grant_id,'secret_card');assert.equal(body.request_id.length,36);assert.equal(body.program,'cedar_ember')}else{assert.equal(body.credit_id,'secret_card');assert.equal(body.redeem_request_id.length,36);assert.equal(o.headers['ChatGPT-Account-ID'],'target')}
+  }
+  assert.ok(text(r).includes('额度已重置'),text(r));assert.equal(r.counts().reloads,1);assert.deepEqual(r.store.get(r.cacheKey).accounts[0],other);assert.equal(r.store.get(r.cacheKey).fetchedAt,r.snapshot.fetchedAt)
+  assert.ok(!r.calls.some(x=>/\/stats|\/channels|accounts\?/.test(x.u)));assert.ok(!/SECRET_PLAN|secret_card|FIXTURE-ADMIN|FIXTURE-SESSION|FIXTURE-TARGET/.test(JSON.stringify([...r.store])+text(r)))
+ }
+ for(const condition of ['stale','unmounted','timeout','expired','blocked','cooldown','no','lost','mismatch','unknown','refreshFail']){
+  const {r,config:c}=fixture(condition==='mismatch'?'parrot':'official',condition==='mismatch'?'openai':'claude')
+  if(condition==='expired')c.grant.ends_at='2025-01-01T00:00:00Z'
+  if(condition==='blocked')c.grant.blocking=['five_hour']
+  if(condition==='cooldown')c.limited=true
+  if(condition==='no')c.result='not_limited'
+  if(condition==='lost')c.lost=true
+  if(condition==='mismatch')c.mismatch=true
+  if(condition==='unknown')c.result='weird SECRET'
+  if(condition==='refreshFail'){const base=r.handler();r.setHandler((u,o)=>u.endsWith('/oauth/usage')?r.response(503):base(u,o))}
+  c.allow=()=>{if(condition==='stale'){r.api.saveSource('parrot');r.api.saveSource('official')}if(condition==='timeout')r.advance(61000);if(condition==='unmounted')r.unmount();return true}
+  await use(r)
+  if(condition==='lost'||condition==='unknown'){
+   assert.ok(text(r).includes('结果未确认'));await use(r);assert.equal(c.posts.length,1);assert.equal(c.dialogs.length,1);assert.ok(!text(r).includes('SECRET'))
+  }else if(condition==='no'){assert.equal(c.posts.length,1);assert.ok(text(r).includes('没有需要重置'))}
+  else if(condition==='refreshFail'){assert.equal(c.posts.length,1);assert.ok(text(r).includes('用量同步失败'));assert.equal(r.store.get(r.cacheKey).accounts[1].resetCredits,null)}
+  else{assert.equal(c.posts.length,0,condition);if(condition==='cooldown'){const n=r.calls.length;await query(r);assert.equal(r.calls.length,n);assert.ok(text(r).includes('冷却'))}}
+ }
+ // The exact confirmation target must survive until the irreversible dispatch.
+ for(const source of ['official','parrot','sub2api']){
+  const {r,config:c}=fixture(source,'openai')
+  c.allow=()=>{
+   if(source==='official')r.api.logoutOfficial(r.id)
+   if(source==='parrot')r.api.saveConfig('https://new.invalid','CHANGED')
+   if(source==='sub2api')r.api.hideAccount(r.id,source)
+   return true
+  }
+  await use(r);assert.equal(c.dialogs.length,1);assert.equal(c.posts.length,0);assert.equal(r.counts().reloads,0)
+ }
+ {
+  const {r,config:c}=fixture('official','openai');c.credit.expires_at=null
+  await query(r);assert.ok(text(r).includes('到期时间 未提供'));assert.ok(!text(r).includes('1970-01-01'))
+  c.allow=true;c.lost=true;await use(r);assert.equal(c.posts.length,1);assert.ok(text(r).includes('结果未确认'))
+ }
+ {
+  const r=runtime('sub2api','claude','setup-token');await r.button().props.action();assert.ok(text(r).includes('SetupToken 不支持重置卡'));assert.equal(action(r,'使用重置卡'),undefined)
+ }
+ console.log('PASS detail reset cards: 6 routes, actual query/expiry/confirm/cancel/consume/sync, one-shot, failures, stale target, cooldown, unknown result and post-consumption refresh failure')
+}
 async function main(){
+ await resetCardCases()
  const matrix=[['official','openai'],['official','claude'],['official','antigravity'],['official','deepseek','api'],['official','deepseek','web'],['official','workbuddy'],['parrot','openai'],['parrot','claude'],['parrot','antigravity'],['parrot','workbuddy'],['sub2api','openai'],['sub2api','claude'],['sub2api','claude','setup-token'],['sub2api','deepseek'],['sub2api','antigravity']]
  for(const args of matrix){const r=runtime(...args);const cards=args[0]==='sub2api'?'ai_usage_sub2api_cards_v1':'ai_usage_claude_reset_cards_v1';r.store.set(cards,{[r.other.id]:{count:99,at:1800000000000}});await successful(r);assert.equal(r.store.get(cards)[r.other.id].count,99);const count=r.calls.length;assert.equal(count,args[0]==='sub2api'?(args[1]==='claude'&&args[2]!=='setup-token'?3:2):args[0]==='official'&&['antigravity','workbuddy'].includes(args[1])||args[2]==='web'?2:1);console.log('PASS detail Button '+args.join('/')+': '+count+' target-only requests, seven widget reload entries zero extra requests, immediate detail update and untouched other account/statistics/preferences')}
  {

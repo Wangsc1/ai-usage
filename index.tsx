@@ -3,7 +3,7 @@ import {
   SecureField, SVG, Image, Text, TextField, Widget, WebView, VStack, ZStack, useState, useEffect,
   ScrollView, LazyVGrid, ReorderableForEach, Rectangle, RoundedRectangle, modifiers, useObservable,
 } from "scripting"
-import { VERSION, Account, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd } from "./api"
+import { VERSION, Account, inspectResetCards, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd } from "./api"
 import { officialAccounts, logoutOfficial, addDeepSeekAccount, ANTIGRAVITY_MODES, AntigravityMode, getAntigravityMode, saveAntigravityMode, projectAntigravityAccount, antigravityModeHint, requestAntigravityWidgetProjection, AntigravityLogin, beginAntigravityLogin, finishAntigravityLogin, cancelAntigravityLogin, CodexBrowserLogin, beginCodexBrowserLogin, finishCodexBrowserLogin, cancelCodexBrowserLogin, WorkBuddyLogin, beginWorkBuddyLogin, finishWorkBuddyLogin, cancelWorkBuddyLogin, ClaudeLogin, beginClaudeLogin, finishClaudeLogin, cancelClaudeLogin, claudeCooldownUntil, claudeCooldownMessage, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyUsed, fmtWorkBuddyCheckin } from "./api"
 
 // Modern ForEach uses Observable data + builder + editActions="move" (views/for_each).
@@ -400,12 +400,14 @@ function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: 
   const [refreshError, setRefreshError] = useState("")
   const [refreshed, setRefreshed] = useState<Account | null>(null)
   const [refreshLife] = useState({ alive: true, running: false })
+  const [cardAction, setCardAction] = useState<"query" | "use" | null>(null)
+  const [cardNotice, setCardNotice] = useState<ResetNotice | null>(null)
   useEffect(() => () => { refreshLife.alive = false }, [])
   const detailAccount = getSource() === source && accountScope(source) === scope
     ? managementAccounts().find(a => a.id === account.id) ?? refreshed ?? account : refreshed ?? account
   async function refresh() {
     if (!refreshLife.alive || refreshLife.running) return
-    refreshLife.running = true; setRefreshing(true); setRefreshError("")
+    refreshLife.running = true; setRefreshing(true); setRefreshError(""); setCardNotice(null)
     try {
       const result = await refreshAccount(account.id, source, scope, () => refreshLife.alive)
       if (!refreshLife.alive) return
@@ -417,8 +419,27 @@ function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: 
     } catch { if (refreshLife.alive) setRefreshError("当前账号刷新失败，请重试") }
     finally { refreshLife.running = false; if (refreshLife.alive) setRefreshing(false) }
   }
+  async function handleCards(use: boolean) {
+    if (!refreshLife.alive || refreshLife.running) return
+    refreshLife.running = true
+    setCardAction(use ? "use" : "query"); setCardNotice(null)
+    try {
+      const notice = await inspectResetCards(detailAccount, source, scope, identity, () => refreshLife.alive,
+        use ? message => Dialog.confirm({ title: "使用重置卡？", message, confirmLabel: "确认消耗 1 次", cancelLabel: "取消" }) : undefined)
+      if (!refreshLife.alive || getSource() !== source || accountScope(source) !== scope) return
+      setCardNotice(notice)
+      if (notice.changed) {
+        onSaved()
+        if (use && notice.success) {
+          setRefreshError("")
+          try { requestLocalWidgetProjection(source); await Widget.reloadAll() }
+          catch { if (refreshLife.alive) setRefreshError("重置已完成，小组件同步失败，请稍后刷新") }
+        }
+      }
+    } finally { refreshLife.running = false; if (refreshLife.alive) setCardAction(null) }
+  }
   async function save() {
-    if (getSource() !== source || accountScope(source) !== scope) return
+    if (cardAction != null || getSource() !== source || accountScope(source) !== scope) return
     if (source === "official") {
       if ((typeof accountIdentityRevision === "function" && accountIdentityRevision(account.id) !== identity)
         || (!cachedAccounts().some(a => a.id === account.id) && !officialAccounts().some(a => a.id === account.id))) return
@@ -431,10 +452,10 @@ function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: 
     close()
   }
   return <Form navigationTitle="账号详情" navigationBarTitleDisplayMode="inline"
-    toolbar={{ primaryAction: <Button title={refreshing ? "刷新中…" : "刷新"} systemImage="arrow.clockwise" disabled={refreshing} action={refresh} /> }}>
+    toolbar={{ primaryAction: <Button title={refreshing ? "刷新中…" : "刷新"} systemImage="arrow.clockwise" disabled={refreshing || cardAction != null} action={refresh} /> }}>
     <Section header={<Text>小组件用户名</Text>}>
       <TextField title="自定义小组件用户名" value={name} onChanged={setName} prompt="留空使用原名" />
-      <Button title="保存" systemImage="checkmark.circle.fill" action={save} />
+      <Button title="保存" systemImage="checkmark.circle.fill" disabled={cardAction != null} action={save} />
     </Section>
     {account.provider === "antigravity" ? <Section header={<Text>小组件额度显示</Text>}>
       {source === "official" ? <Picker title="显示额度" value={quotaMode} onChanged={async (value: string) => {
@@ -450,12 +471,16 @@ function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: 
       </Picker> : null}
       {source !== "official" ? <Text>{antigravityModeHint(detailAccount, source)}</Text> : null}
     </Section> : null}
-    <AccountCacheSections account={detailAccount} source={source} refreshError={refreshError} />
+    <AccountCacheSections account={detailAccount} source={source} refreshError={refreshError}
+      cards={{ run: handleCards, action: cardAction, disabled: refreshing || cardAction != null, notice: cardNotice }} />
   </Form>
 }
 
 // Shared detail content consumes only the passed cached account and source-local cache timestamps.
-function AccountCacheSections({ account, source = getSource(), refreshError = "" }: { account: Account; source?: DataSource; refreshError?: string }) {
+function AccountCacheSections({ account, source = getSource(), refreshError = "", cards }: {
+  account: Account; source?: DataSource; refreshError?: string
+  cards?: { run: (use: boolean) => Promise<void>; action: "query" | "use" | null; disabled: boolean; notice: ResetNotice | null }
+}) {
   account = projectAntigravityAccount(account, source)
   const exhausted = isAccountExhausted(account)
   const sourceLabel = source === "official" ? "官方直连" : source === "sub2api" ? "Sub2API" : "Parrot"
@@ -629,6 +654,14 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
         {hasCards ? <Pill text={String(account.resetCredits)} color={account.resetCredits! > 0 ? GREEN : SUB} bg={account.resetCredits! > 0 ? GREEN_PILL_BG : MUTED_PILL_BG} />
           : <Text font={13} foregroundStyle={SUB}>未提供</Text>}
       </HStack>
+      {account.resetExpiries?.length ? account.resetExpiries.map(({ at, count }, i) =>
+        <DetailKV key={String(i)} label={`${account.resetExpiries!.length > 1 ? `${i + 1}. ` : ""}${at && at <= Date.now() ? "已到期" : "到期时间"}${count > 1 ? ` · ${count} 次` : ""}`} value={iso(at)} mono />)
+        : <DetailKV label="到期时间" value={account.resetCredits === 0 ? "暂无卡片" : "未提供"} />}
+      {account.resetUnsupported ? <Text font={12} foregroundStyle={SUB}>SetupToken 不支持重置卡</Text> : cards && ["codex", "openai", "claude"].includes(account.provider) ? <>
+        <Button title={cards.action === "query" ? "正在查询…" : "查询重置卡"} systemImage="calendar.badge.clock" disabled={cards.disabled} action={() => cards.run(false)} />
+        <Button title={cards.action === "use" ? "正在处理…" : "使用重置卡"} systemImage="arrow.counterclockwise.circle" disabled={cards.disabled || account.resetCredits === 0} action={() => cards.run(true)} />
+        {cards.notice ? <StatusNotice text={cards.notice.message} icon={cards.notice.success ? "checkmark.circle.fill" : "info.circle"} color={cards.notice.success ? GREEN : ORANGE} /> : null}
+      </> : null}
     </Section>}
   </>
 }
