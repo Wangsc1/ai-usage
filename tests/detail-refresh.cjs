@@ -204,7 +204,7 @@ async function resetCardCases(){
  {
   const r=runtime('official','openai');let raw={available_count:0,credits:[]}
   r.setHandler((u,o)=>{assert.ok(u.endsWith('/wham/rate-limit-reset-credits'));assert.equal(o.method,'GET');return r.response(200,raw)})
-  await query(r);assert.equal(r.store.get(r.cacheKey).accounts[1].resetCredits,0);assert.ok(text(r).includes('可用重置卡 0'))
+  await query(r);assert.equal(r.store.get(r.cacheKey).accounts[1].resetCredits,0);assert.ok(text(r).includes('可用 0'))
   assert.ok(!/暂无|到期时间|重置卡 1|已更新/.test(text(r)),text(r));assert.ok(!refreshCards(r).disabled)
   raw={available_count:2,credits:[{id:'a',status:'available',expires_at:'2029-01-01T00:00:00Z'},{id:'b',status:'available',expires_at:expires}]}
   await query(r);assert.ok(text(r).includes('重置卡 1 2028-04-05 04:01:02 到期 重置卡 2 2029-01-01 08:00:00 到期'),text(r))

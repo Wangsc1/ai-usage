@@ -660,7 +660,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
         </Button> : null}
     </HStack>}>
       <HStack spacing={8}>
-        <Text font={13} foregroundStyle={SUB}>可用重置卡</Text>
+        <Text font={13} foregroundStyle={SUB}>可用</Text>
         <Spacer />
         {hasCards ? <Pill text={String(account.resetCredits)} color={account.resetCredits! > 0 ? GREEN : SUB} bg={account.resetCredits! > 0 ? GREEN_PILL_BG : MUTED_PILL_BG} />
           : <Text font={13} foregroundStyle={SUB}>未提供</Text>}
