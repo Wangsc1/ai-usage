@@ -3,7 +3,7 @@ import {
   SecureField, SVG, Image, Text, TextField, Widget, WebView, VStack, ZStack, useState, useEffect,
   ScrollView, LazyVGrid, ReorderableForEach, Rectangle, RoundedRectangle, modifiers, useObservable,
 } from "scripting"
-import { VERSION, Account, inspectResetCards, ResetExpiry, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd } from "./api"
+import { VERSION, Account, inspectResetCards, ResetExpiry, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd } from "./api"
 import { officialAccounts, logoutOfficial, addDeepSeekAccount, ANTIGRAVITY_MODES, AntigravityMode, getAntigravityMode, saveAntigravityMode, projectAntigravityAccount, antigravityModeHint, requestAntigravityWidgetProjection, AntigravityLogin, beginAntigravityLogin, finishAntigravityLogin, cancelAntigravityLogin, CodexBrowserLogin, beginCodexBrowserLogin, finishCodexBrowserLogin, cancelCodexBrowserLogin, WorkBuddyLogin, beginWorkBuddyLogin, finishWorkBuddyLogin, cancelWorkBuddyLogin, ClaudeLogin, beginClaudeLogin, finishClaudeLogin, cancelClaudeLogin, claudeCooldownUntil, claudeCooldownMessage, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyUsed, fmtWorkBuddyCheckin } from "./api"
 
 // Modern ForEach uses Observable data + builder + editActions="move" (views/for_each).
@@ -262,7 +262,7 @@ function AccountHeaderLine({ index, provider, name, fixed = false, alias = "", a
   const hasReset = typeof acc?.resetCredits === "number" && Number.isFinite(acc.resetCredits) && acc.resetCredits > 0
   const unavailable = !!acc && acc.enabled && !acc.available
   return <HStack spacing={6}>
-    <AccountLine index={index} provider={provider} name={name} fixed={fixed} />
+    <AccountLine index={index} provider={provider} name={name} fixed={fixed} muted={isAccountExhausted(acc)} />
     {alias ? <Pill text={alias} color={ACCENT} bg={PILL_BG} /> : null}
     {hasReset || unavailable ? <Spacer /> : null}
     {hasReset ? <Pill text={`RE:${acc!.resetCredits}`} /> : null}
@@ -319,19 +319,23 @@ function DashboardHeroCard({ source, statisticsSource, accountCount, hiddenCount
     </HStack>}
   </VStack>
 }
-function providerIconCode(provider: string) {
+function providerIconCode(provider: string, muted = false) {
+  if (muted && (provider === "claude" || provider === "codex" || provider === "openai")) {
+    const path = provider === "claude" ? CLAUDE_PATH : OPENAI_PATH
+    return { light: iconSvg(path, SUB.light), dark: iconSvg(path, SUB.dark) }
+  }
   return provider === "claude" ? CLAUDE_SVG : provider === "deepseek" ? DEEPSEEK_SVG : provider === "codex" || provider === "openai" ? OPENAI_SVG : null
 }
 function providerWord(provider: string) { return provider === "antigravity" ? "Antigravity" : provider === "workbuddy" ? "WorkBuddy" : provider === "deepseek" ? "DeepSeek" : provider === "claude" ? "Claude" : provider === "codex" || provider === "openai" ? "Codex" : provider }
 // "1. [icon] name"; unknown icon falls back to the original text label.
-function AccountLine({ index, provider, name, fixed = false }: { index: number; provider: string; name: string; fixed?: boolean }) {
-  const code = providerIconCode(provider)
-  const nameText = <Text font={14} fontWeight="semibold" fixedSize={fixed ? { horizontal: false, vertical: true } : undefined}>{name}</Text>
-  if (!code && provider !== "workbuddy" && provider !== "antigravity") return <Text font={14} fontWeight="semibold" fixedSize={fixed ? { horizontal: false, vertical: true } : undefined}>{`${index + 1}. ${providerWord(provider)} ${name}`}</Text>
+function AccountLine({ index, provider, name, fixed = false, muted = false }: { index: number; provider: string; name: string; fixed?: boolean; muted?: boolean }) {
+  const code = providerIconCode(provider, muted)
+  const nameText = <Text font={14} fontWeight="semibold" foregroundStyle={muted ? SUB : undefined} fixedSize={fixed ? { horizontal: false, vertical: true } : undefined}>{name}</Text>
+  if (!code && provider !== "workbuddy" && provider !== "antigravity") return <Text font={14} fontWeight="semibold" foregroundStyle={muted ? SUB : undefined} fixedSize={fixed ? { horizontal: false, vertical: true } : undefined}>{`${index + 1}. ${providerWord(provider)} ${name}`}</Text>
   return <HStack spacing={6}>
     <Text font={12} fontWeight="medium" monospacedDigit>{`${index + 1}.`}</Text>
-    {provider === "antigravity" ? <Image image={antigravityBrandImage()} renderingMode="original" resizable frame={{ width: ICON_SIZE, height: ICON_SIZE }} /> : provider === "workbuddy"
-      ? <Image image={workBuddyBrandImage()} renderingMode="original" resizable frame={{ width: ICON_SIZE, height: ICON_SIZE }} />
+    {provider === "antigravity" ? <Image image={antigravityBrandImage(muted)} renderingMode="original" resizable frame={{ width: ICON_SIZE, height: ICON_SIZE }} /> : provider === "workbuddy"
+      ? <Image image={workBuddyBrandImage(muted)} renderingMode="original" resizable frame={{ width: ICON_SIZE, height: ICON_SIZE }} />
       : <SVG code={code!} resizable frame={{ width: ICON_SIZE, height: ICON_SIZE }} />}
     {nameText}
   </HStack>

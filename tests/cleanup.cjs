@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '1.92')
+assert.equal(api.VERSION, '1.93')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -110,6 +110,28 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   assert.ok(emptyHero.includes('暂未缓存') && !emptyHero.includes('$0.0'))
   const headerLine = current.snapshot(app.AccountHeaderLine({ index: 0, provider: 'claude', name: 'u@example.test', alias: '主号', acc: { ...account, resetCredits: 3 } }))
   assert.ok(headerLine.includes('u@example.test') && headerLine.includes('主号') && headerLine.includes('RE:3'))
+  // The list title uses the same exact-zero rule and gray assets as the quota rows.
+  const mutedColors = { light: '#5E6068', dark: '#8E8E93' }
+  for (const provider of ['claude', 'codex', 'openai', 'antigravity', 'workbuddy']) {
+    for (const [five, week, reliable, muted] of [[0, 60, true, true], [60, 0, true, provider !== 'workbuddy'], [0, 0, false, provider !== 'workbuddy'], [0.1, 50, true, false], [null, null, true, false], [75, 90, true, false]]) {
+      const acc = { ...account, provider, available: false, fiveHour: { ...win, remainingPercent: five }, sevenDay: { ...win, remainingPercent: week }, credits: { reliable, remaining: five } }
+      const header = JSON.parse(current.snapshot(app.AccountHeaderLine({ index: 0, provider, name: 'u@example.test', fixed: true, alias: '主号', acc })))
+      const [number, icon, name] = header.props.children[0].props.children
+      assert.equal(number.props.foregroundStyle, undefined)
+      assert.equal(name.props.children, 'u@example.test'); assert.deepEqual(name.props.foregroundStyle, muted ? mutedColors : undefined)
+      assert.deepEqual(icon.props.frame, { width: 17, height: 17 })
+      if (provider === 'antigravity' || provider === 'workbuddy') {
+        const image = provider === 'antigravity' ? api.antigravityBrandImage : api.workBuddyBrandImage
+        assert.equal(JSON.stringify(icon.props.image), JSON.stringify(image(muted)))
+      } else {
+        const path = provider === 'claude' ? api.CLAUDE_PATH : api.OPENAI_PATH
+        const normal = provider === 'claude' ? api.CLAUDE_SVG : api.OPENAI_SVG
+        assert.equal(JSON.stringify(icon.props.code), JSON.stringify(muted ? { light: api.iconSvg(path, mutedColors.light), dark: api.iconSvg(path, mutedColors.dark) } : normal))
+      }
+      assert.equal(header.props.children[1].props.children.props.foregroundStyle.light, '#0A84FF')
+    }
+  }
+  console.log('PASS account list email and brand: 5h/7d exact zero, reliable WorkBuddy zero, unknown/fractional/recovered, normal number and alias')
   const bar = JSON.parse(current.snapshot(app.MiniQuotaBar({ remaining: 70, count: 10, height: 4 })))
   assert.equal(bar.props.children[0].props.fill.light, '#1C1C1E')
   assert.equal(bar.props.children[6].props.fill.light, '#2E9E4F')
@@ -233,7 +255,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 1.92 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 1.93 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')

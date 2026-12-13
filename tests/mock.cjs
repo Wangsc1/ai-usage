@@ -715,9 +715,13 @@ async function main() {
   const statusUI=render()
   for(let i=0;i<statusAccounts.length;i++){
     const a=statusAccounts[i]
-    const appRow=statusUI.filter(isLine).find(h=>{const l=lineOf(h);return l.n===`${i+1}.`&&l.icon===(a.provider==='claude'?'claude':'codex')&&l.name===a.name})
+    const appRow=statusUI.filter(isLine).find(h=>{const l=lineOf(h);return l.n===`${i+1}.`&&l.name===a.name})
     assert.ok(appRow)
-    assert.ok(appRow.props.children.every(c=>c.props.foregroundStyle===undefined)) // App never inherits widget disabled foreground
+    const [number,brand,email]=appRow.props.children,brandPath=a.provider==='claude'?api.CLAUDE_PATH:api.OPENAI_PATH
+    assert.equal(number.props.foregroundStyle,undefined)
+    assert.equal(brand.props.code.light,api.iconSvg(brandPath,gray.light))
+    assert.equal(brand.props.code.dark,api.iconSvg(brandPath,gray.dark))
+    assert.deepEqual({...email.props.foregroundStyle},gray)
   }
   assert.ok(!statusUI.some(x=>typeof x==='string'&&x.includes('已停用')))
   for(const [n,s] of [[1.15,'$1.2'],[12.34,'$12.3'],[12.35,'$12.4'],[0.05,'$0.1'],[0,'$0.0'],[1234.56,'$1234.6']])assert.equal(api.fmtUsd(n),s)
@@ -2938,6 +2942,6 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
   console.log('PASS: deferred load cannot block presentation; timeout visible in UI/unlocks retry; close-before-load late rejection handled; timers cleared and dispose once')
   console.log('PASS: new ephemeral WebView per attempt; finally dispose normal/load/present failure; callback auto-refresh; cancel/source/dismiss guards; retryable embedded failure; Safari fallback entries removed')
   console.log('PASS: aliases stable-ID persistence/source isolation/trim+Emoji+long names/prototype IDs/fallback/6 widget cases per source/refresh+order stability/zero accounts/editor save/reset/official logout+Parrot clear isolation; remote records unchanged')
-  console.log('PASS: browser-established credential dedup; refresh/401/rotation; duration mapping/reset cards; source isolation/logout; 3 widget trees; syntax/version/native-update metadata; stable-ID sorting/default first accounts including disabled/parameters/pruning; obsolete selections ignored and never written; no UI Toggles; large label gap/six stat columns; Parrot grant/total; read-only Form list + NavigationLink to ScrollView/LazyVGrid ReorderableForEach (dragPreview rounded, active highlight) down/up/multi/end/no-op/invalid/cross-source/persistence; legacy onDrag removed/native EditButton and fallback retained; one-decimal rounding; fixedSize intrinsic 6-column HStack/one column owns both periods/leading/no edge Spacer/uniform font factor and width budget; dual-arrow refresh icon in 3 families; Small one-account 4 stats/uncompressed shared columns/equal internal Spacers/summary scope; Small two-account no stats; official missing; Codex/Claude exact-zero account gray title+SVG/LCD/percent/lit bars; enabled/available/stale not gray triggers; App foreground unchanged')
+  console.log('PASS: browser-established credential dedup; refresh/401/rotation; duration mapping/reset cards; source isolation/logout; 3 widget trees; syntax/version/native-update metadata; stable-ID sorting/default first accounts including disabled/parameters/pruning; obsolete selections ignored and never written; no UI Toggles; large label gap/six stat columns; Parrot grant/total; read-only Form list + NavigationLink to ScrollView/LazyVGrid ReorderableForEach (dragPreview rounded, active highlight) down/up/multi/end/no-op/invalid/cross-source/persistence; legacy onDrag removed/native EditButton and fallback retained; one-decimal rounding; fixedSize intrinsic 6-column HStack/one column owns both periods/leading/no edge Spacer/uniform font factor and width budget; dual-arrow refresh icon in 3 families; Small one-account 4 stats/uncompressed shared columns/equal internal Spacers/summary scope; Small two-account no stats; official missing; Codex/Claude exact-zero account gray title+SVG/LCD/percent/lit bars; enabled/available/stale not gray triggers; App exhausted email and icon muted, number unchanged')
 }
 main().catch(e=>{console.error(e);process.exitCode=1})
