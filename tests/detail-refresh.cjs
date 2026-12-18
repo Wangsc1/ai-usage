@@ -388,6 +388,18 @@ async function codexDiagnosticCases(){
  assert.match(screen,/接口套餐 未识别/);assert.match(screen,/未能解析出有效的已用比例/);assert.match(screen,/5 小时 · 已用比例为文本/);assert.match(screen,/周期为文本 · 未提供已用比例/)
  screen=await refresh({rate_limit:{},additional_rate_limits:Array(15).fill(extra)})
  assert.match(screen,/接口套餐 未提供/);assert.match(screen,/主额度未提供主窗口或次窗口/);assert.match(screen,/共 15 组/);assert.equal(cached().codexDiagnostic.windows.length,24)
+ // Pro Lite: a valid weekly primary followed by a null secondary must survive the detail cache merge.
+ const weekly={...main(604800,2),reset_at:1800200000}
+ screen=await refresh({plan_type:'prolite',rate_limit:{primary_window:weekly,secondary_window:null}})
+ assert.equal(cached().fiveHour.remainingPercent,null);assert.equal(cached().sevenDay.remainingPercent,98)
+ assert.equal(cached().sevenDay.resetsAt,new Date(weekly.reset_at*1000).toISOString())
+ assert.doesNotMatch(screen,/5 h/);assert.match(screen,/7 d 剩余额度 98% 2d 07:32 已用额度 2%/)
+ const claude=runtime('official','claude')
+ claude.setHandler(()=>claude.response(200,{five_hour:null,seven_day:{utilization:30},cedar_ember:{eligible:true,grants:[]}}))
+ await claude.button().props.action();assert.doesNotMatch(text(claude),/5 h/);assert.match(text(claude),/7 d 剩余额度 70%/)
+ claude.setHandler(()=>claude.response(200,{five_hour:{utilization:100},seven_day:{utilization:30},cedar_ember:{eligible:true,grants:[]}}))
+ await claude.button().props.action();assert.match(text(claude),/5 h 剩余额度 0%/);assert.match(text(claude),/7 d 剩余额度 70%/)
+ assert.doesNotMatch(screen,/额度诊断/);assert.ok(!('codexDiagnostic' in cached()))
  for(const plan_type of ['pro','prolite','promax']){
   screen=await refresh({plan_type,rate_limit:{secondary_window:main(18000,100)},additional_rate_limits:[extra]})
   assert.match(screen,/剩余额度 0%/);assert.doesNotMatch(screen,/额度诊断|额外额度/);assert.ok(!('codexDiagnostic' in cached()))

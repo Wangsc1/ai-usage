@@ -309,6 +309,43 @@ async function main() {
   scripting.Widget.family='systemSmall'
   scripting.Widget.parameter='1'
   const singleData={...result.data,accounts,month:varied.month}
+  {
+    const week={limit_window_seconds:604800,used_percent:2,reset_at:now/1000+1200}
+    for(const secondary_window of [null,undefined,{}, {used_percent:70}, {limit_window_seconds:604800,used_percent:null}]){
+      for(const rate_limit of [{primary_window:week,secondary_window},{secondary_window,primary_window:week}]){
+        const v=official.mapOfficialUsage({plan_type:'prolite',rate_limit})
+        assert.equal(v.fiveHour.remainingPercent,null);assert.equal(v.sevenDay.remainingPercent,98)
+        assert.equal(v.sevenDay.resetsAt,new Date(now+1200000).toISOString());assert.equal(v.codexDiagnostic,undefined)
+      }
+    }
+    const reverse=official.mapOfficialUsage({rate_limit:{secondary_window:{limit_window_seconds:18000,used_percent:100},primary_window:null}})
+    assert.equal(reverse.fiveHour.remainingPercent,0);assert.equal(reverse.sevenDay.remainingPercent,null)
+    const lite=official.mapOfficialUsage({plan_type:'prolite',rate_limit:{primary_window:week,secondary_window:null}})
+    const lcd=value=>expand(Lcd({value,height:10})).find(n=>n.type==='SVG').props.code.light
+    for(const provider of ['openai','claude']){
+      const windows=provider==='openai'?lite:api.mapClaudeUsage({five_hour:null,seven_day:{utilization:2}})
+      const liteData={...singleData,accounts:[{...accounts[0],provider,...windows}]}
+      for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge','accessoryRectangular','accessoryCircular','accessoryInline']){
+        scripting.Widget.family=family
+        const tree=expand(Root({data:liteData,error:null}))
+        assert.ok(!tree.includes('5h'))
+        if(family==='accessoryCircular'){
+          const gauge=tree.find(n=>n.type==='Gauge');assert.equal(gauge.props.label.props.children,'7d')
+          assert.equal(gauge.props.value,0.98);assert.equal(gauge.props.currentValueLabel.props.children,'98%')
+        }else if(family==='accessoryInline')assert.ok(tree.includes((provider==='openai'?'Codex':'Claude')+' 7d 98%'))
+        else{
+          assert.equal(tree.filter(n=>n==='7d').length,1)
+          const digits=tree.filter(n=>n.type==='SVG'&&n.props.code?.light?.includes('<rect '))
+          assert.deepEqual(digits.map(n=>n.props.code.light),[lcd(98)])
+        }
+      }
+      scripting.Widget.family='systemMedium';scripting.Widget.parameter='1,2'
+      const mixed=expand(Root({data:{...liteData,accounts:[liteData.accounts[0],accounts[1]]},error:null}))
+      assert.equal(mixed.filter(n=>n==='5h').length,1);assert.equal(mixed.filter(n=>n==='7d').length,2)
+      scripting.Widget.family='systemSmall';scripting.Widget.parameter='1'
+    }
+    console.log('PASS 1.95: weekly-only Pro Lite and Claude 98% across 7 widgets, mixed rows, null/empty/duplicate slots and reversed keys')
+  }
   const single=expand(Root({data:singleData,stale:false,error:null}))
   const smallRows=checkStatsLayout(single,4,7,9,2,2)
   for(const row of smallRows)assert.deepEqual(Array.from(row.props.children,x=>x.props.children[0].props.children),['缓存','缓存率','Token','花费'])

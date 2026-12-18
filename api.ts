@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "1.94"
+export const VERSION = "1.95"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -748,6 +748,15 @@ export function fmtUsd(n: number): string {
   return "$" + rounded.toFixed(1)
 }
 
+// Shared by the App and widgets. A missing snapshot is not a weekly-only plan;
+// even a zero percentage or a reset timestamp is evidence of a 5h window.
+export function isWeeklyOnly(a: Account): boolean {
+  const five = a.fiveHour
+  return (a.provider === "openai" || a.provider === "codex" || a.provider === "claude") &&
+    Number.isFinite(a.sevenDay?.remainingPercent) && five?.remainingPercent == null &&
+    five?.usedPercent == null && five?.resetsAt == null
+}
+
 export function fmtPct(v: number | null): string {
   return v == null ? "--" : Math.round(v) + "%"
 }
@@ -1173,14 +1182,16 @@ function codexQuotaDiagnostic(b: any): CodexQuotaDiagnostic {
   return { plan, at: Date.now(), reason, windows }
 }
 export function mapOfficialUsage(b: any) {
-  let fiveHour = emptyWindow(), sevenDay = emptyWindow()
-  for (const [name, w] of Object.entries(b?.rate_limit ?? {}) as [string, any][]) {
-    if (name !== "primary_window" && name !== "secondary_window") continue
-    const seconds = w?.limit_window_seconds
-    // Use declared duration, not ordering. Do not mislabel monthly/custom windows.
-    if (seconds === 18000 || (seconds == null && name === "primary_window")) fiveHour = windowOf(w)
-    if (seconds === 604800 || (seconds == null && name === "secondary_window")) sevenDay = windowOf(w)
+  const primary = b?.rate_limit?.primary_window, secondary = b?.rate_limit?.secondary_window
+  // A weekly-only account may put 7d in primary and return a null secondary.
+  // Match by duration first; use position only for a window without a duration.
+  const select = (seconds: number, preferred: any, other: any) => {
+    const candidates = [preferred, other].filter(w => w?.limit_window_seconds === seconds)
+    if (preferred != null && preferred.limit_window_seconds == null) candidates.push(preferred)
+    return windowOf(candidates.find(w => Number.isFinite(w.used_percent)) ?? candidates[0])
   }
+  const fiveHour = select(18000, primary, secondary)
+  const sevenDay = select(604800, secondary, primary)
   // Explicit undefined clears a prior diagnostic on the single-account merge.
   const codexDiagnostic = fiveHour.remainingPercent == null && sevenDay.remainingPercent == null
     ? codexQuotaDiagnostic(b) : undefined
