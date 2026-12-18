@@ -360,7 +360,42 @@ async function resetCardCases(){
  console.log('PASS 1.92: detached confirmations, overlapping visits and submitted claim isolation, cooldown merging, held and disabled cards, read-only 401 retry, 2->1 card sync and partial failure')
  console.log('PASS reset card UI: six read-only header refresh routes, zero/multiple, expiry order, failed reads, row selection & confirmation, same-expiry replacement blocked, one-shot and unknown result safeguards')
 }
+async function codexDiagnosticCases(){
+ const r=runtime('official','openai'),main=(seconds,used)=>({limit_window_seconds:seconds,used_percent:used}),
+  extra={limit_name:'SECRET-LABEL',metered_feature:'SECRET-ID',rate_limit:{primary_window:main(900,42),secondary_window:main(604800,0)}}
+ const cached=()=>r.store.get(r.cacheKey).accounts[1]
+ async function refresh(raw){
+  const n=r.calls.length
+  r.setHandler(()=>r.response(200,{access_token:'SECRET-ACCESS',error:'SECRET-ERROR',rate_limit_reset_credits:{available_count:0},...raw}))
+  await r.button().props.action()
+  assert.equal(r.calls.length,n+1);assert.ok(r.calls[n].u.endsWith('/wham/usage'))
+  assert.equal(r.calls[n].o.headers['ChatGPT-Account-ID'],'target')
+  assert.deepEqual(r.store.get(r.cacheKey).accounts[0],r.other)
+  assert.doesNotMatch(JSON.stringify([...r.store]) + text(r),/SECRET/)
+  return text(r)
+ }
+ assert.doesNotMatch(text(r),/额度诊断/)
+ let screen=await refresh({plan_type:'prolite',rate_limit:null,additional_rate_limits:[extra]})
+ assert.match(screen,/额度诊断/);assert.match(screen,/接口套餐 prolite/);assert.match(screen,/接口未返回主额度/)
+ assert.match(screen,/额外额度 1 · 主窗口 15 分钟 · 已用 42%/);assert.match(screen,/额外额度 1 · 次窗口 7 天 · 已用 0%/)
+ assert.equal(cached().fiveHour.remainingPercent,null);assert.equal(cached().sevenDay.remainingPercent,null)
+ const last=clone(cached().codexDiagnostic);assert.equal(last.at,1800000000000)
+ r.advance(60000);r.fail(true);await r.button().props.action();assert.match(text(r),/失败/);assert.deepEqual(cached().codexDiagnostic,last);r.fail(false)
+ screen=await refresh({plan_type:'promax',rate_limit:{primary_window:main(2592000,53),secondary_window:main(7200,10)}})
+ assert.match(screen,/接口套餐 promax/);assert.match(screen,/周期不匹配/);assert.match(screen,/主额度 · 主窗口 30 天 · 已用 53%/)
+ assert.match(screen,/主额度 · 次窗口 2 小时 · 已用 10%/);assert.doesNotMatch(screen,/额外额度/)
+ screen=await refresh({plan_type:'SECRET-PLAN',rate_limit:{primary_window:main(18000,'SECRET-USED'),secondary_window:main('SECRET-WINDOW',null)}})
+ assert.match(screen,/接口套餐 未识别/);assert.match(screen,/未能解析出有效的已用比例/);assert.match(screen,/5 小时 · 已用比例为文本/);assert.match(screen,/周期为文本 · 未提供已用比例/)
+ screen=await refresh({rate_limit:{},additional_rate_limits:Array(15).fill(extra)})
+ assert.match(screen,/接口套餐 未提供/);assert.match(screen,/主额度未提供主窗口或次窗口/);assert.match(screen,/共 15 组/);assert.equal(cached().codexDiagnostic.windows.length,24)
+ for(const plan_type of ['pro','prolite','promax']){
+  screen=await refresh({plan_type,rate_limit:{secondary_window:main(18000,100)},additional_rate_limits:[extra]})
+  assert.match(screen,/剩余额度 0%/);assert.doesNotMatch(screen,/额度诊断|额外额度/);assert.ok(!('codexDiagnostic' in cached()))
+ }
+ console.log('PASS 1.94 Codex diagnosis: missing, custom, malformed and extra windows, plan whitelist, no raw strings, offline error retention, recovered zero and no new requests')
+}
 async function main(){
+ await codexDiagnosticCases()
  await resetCardCases()
  const matrix=[['official','openai'],['official','claude'],['official','antigravity'],['official','deepseek','api'],['official','deepseek','web'],['official','workbuddy'],['parrot','openai'],['parrot','claude'],['parrot','antigravity'],['parrot','workbuddy'],['sub2api','openai'],['sub2api','claude'],['sub2api','claude','setup-token'],['sub2api','deepseek'],['sub2api','antigravity']]
  for(const args of matrix){const r=runtime(...args);const cards=args[0]==='sub2api'?'ai_usage_sub2api_cards_v1':'ai_usage_claude_reset_cards_v1';r.store.set(cards,{[r.other.id]:{count:99,at:1800000000000}});await successful(r);assert.equal(r.store.get(cards)[r.other.id].count,99);const count=r.calls.length;assert.equal(count,args[0]==='sub2api'?(args[1]==='claude'&&args[2]!=='setup-token'?3:2):args[0]==='official'&&['antigravity','workbuddy'].includes(args[1])||args[2]==='web'?2:1);console.log('PASS detail Button '+args.join('/')+': '+count+' target-only requests, seven widget reload entries zero extra requests, immediate detail update and untouched other account/statistics/preferences')}

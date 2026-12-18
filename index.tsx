@@ -624,6 +624,8 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
   }
   const percent = (v: number | null | undefined) => typeof v === "number" && Number.isFinite(v) ? `${account.provider === "antigravity" ? Math.round(v) : Number(v.toPrecision(12))}%` : "未提供"
   const err = refreshError || account.readError
+  const diagnostic = source === "official" && (account.provider === "openai" || account.provider === "codex") &&
+    account.fiveHour?.remainingPercent == null && account.sevenDay?.remainingPercent == null ? account.codexDiagnostic : undefined
   const hasCards = typeof account.resetCredits === "number" && Number.isFinite(account.resetCredits) && account.resetCredits >= 0
   const cardCount = hasCards ? account.resetCredits! : 0
   // Sub2API Claude counts redeemable uses, but also lists held, currently blocked grants.
@@ -633,6 +635,15 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
   return <>
     {identityHeader}
     {err ? <Section>{warningRow(err)}</Section> : null}
+    {diagnostic ? <Section header={<Text>额度诊断</Text>}>
+      <DetailKV label="接口套餐" value={diagnostic.plan} />
+      <DetailKV label="采集时间" value={iso(diagnostic.at)} mono />
+      <Text font={13} foregroundStyle={ORANGE} fixedSize={{ horizontal: false, vertical: true }}>{diagnostic.reason}</Text>
+      {diagnostic.windows.map(row => <VStack key={row.label} alignment="leading" spacing={4}>
+        <Text font={12} foregroundStyle={SUB}>{row.label}</Text>
+        <Text font={14} foregroundStyle={FG} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{row.summary}</Text>
+      </VStack>)}
+    </Section> : null}
     <Section header={<Text>额度窗口</Text>}>
       {([["5 h", account.fiveHour, fmtReset], ["7 d", account.sevenDay, fmtResetDays]] as const).map(([label, w, fmtCountdown]) => {
         const remaining = typeof w?.remainingPercent === "number" && Number.isFinite(w.remainingPercent) ? w.remainingPercent : null
