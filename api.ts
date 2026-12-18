@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "1.98"
+export const VERSION = "1.99"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -761,7 +761,7 @@ export function fmtPct(v: number | null): string {
   return v == null ? "--" : Math.round(v) + "%"
 }
 
-// 额度重置倒计时：36m / 1h05m / 3d 4h48m。具体时刻仍由 fmtTime 等格式化。
+// 额度重置倒计时：36m / 1h 05m / 3d 4h 48m。具体时刻仍由 fmtTime 等格式化。
 export function fmtReset(iso: string | null): string {
   const ms = iso ? Date.parse(iso) - Date.now() : NaN
   if (!(ms > 0)) return "--"
@@ -770,7 +770,7 @@ export function fmtReset(iso: string | null): string {
   const h = Math.floor((totalMin % 1440) / 60)
   const m = totalMin % 60
   if (totalMin < 60) return `${m}m`
-  return `${d ? `${d}d ` : ""}${h}h${String(m).padStart(2, "0")}m`
+  return `${d ? `${d}d ` : ""}${h}h ${String(m).padStart(2, "0")}m`
 }
 export const fmtResetDays = fmtReset
 

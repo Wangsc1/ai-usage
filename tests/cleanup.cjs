@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '1.98')
+assert.equal(api.VERSION, '1.99')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -64,7 +64,7 @@ const program = ts.createProgram(files, { noEmit: true, noUnusedLocals: true, no
 assert.deepEqual(ts.getPreEmitDiagnostics(program).filter(d => [6133, 6192, 6196, 6198].includes(d.code)).map(d => ts.flattenDiagnosticMessageText(d.messageText, ' ')), [])
 for (const v of [null, '', 'invalid', new Date(now - 1).toISOString()]) assert.equal(api.fmtResetDays(v), '--')
 for (const fmt of [api.fmtReset, api.fmtResetDays]) {
-  for (const [minutes, expected] of [[1,'1m'],[59,'59m'],[60,'1h00m'],[65,'1h05m'],[96,'1h36m'],[1439,'23h59m'],[1440,'1d 0h00m'],[1501,'1d 1h01m'],[4608,'3d 4h48m']]) {
+  for (const [minutes, expected] of [[1,'1m'],[59,'59m'],[60,'1h 00m'],[65,'1h 05m'],[96,'1h 36m'],[1439,'23h 59m'],[1440,'1d 0h 00m'],[1501,'1d 1h 01m'],[4608,'3d 4h 48m']]) {
     assert.equal(fmt(new Date(now + minutes * 60000 + 1000).toISOString()), expected)
   }
   assert.equal(fmt(null),'--');assert.equal(fmt(new Date(now).toISOString()),'--')
@@ -81,7 +81,7 @@ const detailText = a => {
 assert.ok(detailText(account).includes('重置时间 2027-01-01 08:00:00'))
 const countdownAccount = {...account, fiveHour:{...win,resetsAt:new Date(now+65*60000).toISOString()},sevenDay:{...win,resetsAt:new Date(now+4608*60000).toISOString()}}
 for (const screen of [current.snapshot(app.AccountDashboardMeta({acc:countdownAccount})), detailText(countdownAccount)]) {
-  assert.ok(screen.includes('1h05m') && screen.includes('3d 4h48m'))
+  assert.ok(screen.includes('1h 05m') && screen.includes('3d 4h 48m'))
 }
 console.log('PASS duration: minutes, hours, days, unknown/expired, App list and detail; timestamps retain colons')
 for (const v of [null, undefined, '', 'invalid', '1970-01-01T00:00:00Z', '1969-12-31T16:00:00Z', '2027-01-01T09:02:03+09:00']) {
@@ -280,7 +280,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 1.98 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 1.99 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')

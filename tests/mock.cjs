@@ -381,7 +381,7 @@ async function main() {
         assert.equal(time.props.monospacedDigit,true)
         baselineStyle??=headerStyle(h);assert.equal(headerStyle(h),baselineStyle,family+parameter)
         const text=Array.from(time.props.children).join('')
-        if(label.props.children==='7d')assert.equal(text,` · ${days}d 15h33m`)
+        if(label.props.children==='7d')assert.equal(text,` · ${days}d 15h 33m`)
         else assert.equal(text,' · '+api.fmtReset(longData.accounts[0].fiveHour.resetsAt))
       }
     }
