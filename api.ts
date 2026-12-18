@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "1.95"
+export const VERSION = "1.96"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -752,7 +752,7 @@ export function fmtUsd(n: number): string {
 // even a zero percentage or a reset timestamp is evidence of a 5h window.
 export function isWeeklyOnly(a: Account): boolean {
   const five = a.fiveHour
-  return (a.provider === "openai" || a.provider === "codex" || a.provider === "claude") &&
+  return (a.provider === "openai" || a.provider === "codex" || a.provider === "claude" || a.provider === "antigravity") &&
     Number.isFinite(a.sevenDay?.remainingPercent) && five?.remainingPercent == null &&
     five?.usedPercent == null && five?.resetsAt == null
 }

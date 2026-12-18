@@ -48,7 +48,14 @@ const project=a=>api.projectAntigravityAccount(a,'official')
 function windows(a,five,seven,r5,r7){assert.equal(a.fiveHour.remainingPercent,five);assert.equal(a.sevenDay.remainingPercent,seven);assert.equal(a.fiveHour.usedPercent,five==null?null:100-five);assert.equal(a.sevenDay.usedPercent,seven==null?null:100-seven);if(r5!==undefined)assert.equal(a.fiveHour.resetsAt,r5);if(r7!==undefined)assert.equal(a.sevenDay.resetsAt,r7)}
 function quotaHandler(raw=groups){const base=network();return (u,o)=>{if(u.endsWith(':retrieveUserQuotaSummary')){assert.equal(new URL(u).hostname,'daily-cloudcode-pa.googleapis.com');assert.equal(o.headers['User-Agent'],quotaUserAgent);assert.deepEqual(JSON.parse(o.body),{project:'fixture-project'});return ok({groups:raw})}return base(u,o)}}
 function details(a,source='official'){return walk(app.AccountCacheSections({account:a,source}))}
-function assertDetails(a,five,seven){const nodes=details(a),section=nodes.find(n=>n?.type==='Section'&&n.props.header?.props.children==='额度窗口');assert.ok(section,'额度窗口');const blocks=section.props.children;assert.equal(blocks.length,2);for(const[i,label,v]of[[0,'5 h',five],[1,'7 d',seven]]){const text=walk(blocks[i]);assert.ok(text.includes(label),label);assert.ok(text.includes('剩余额度 '+(v==null?'未提供':Math.round(v)+'%')))}}
+function assertDetails(a,five,seven){
+ const nodes=details(a),section=nodes.find(n=>n?.type==='Section'&&n.props.header?.props.children==='额度窗口');assert.ok(section,'额度窗口')
+ const blocks=section.props.children,expected=five==null&&seven!=null?[['7 d',seven]]:[['5 h',five],['7 d',seven]]
+ assert.equal(blocks.length,expected.length)
+ for(const [i,[label,v]] of expected.entries()){
+  const text=walk(blocks[i]);assert.ok(text.includes(label),label);assert.ok(text.includes('剩余额度 '+(v==null?'未提供':Math.round(v)+'%')))
+ }
+}
 function page(a,source='official',onSaved=()=>{}){hook=0;return walk(app.WidgetNamePage({account:a,source,onSaved}))}
 const picker=nodes=>nodes.find(n=>n?.type==='Picker'&&n.props.title==='显示额度')
 for(const source of ['official','parrot','sub2api'])for(const provider of ['antigravity','openai','claude','deepseek','workbuddy']){
@@ -135,6 +142,17 @@ async function main(){
  const ties=JSON.parse(JSON.stringify(groups));ties[0].buckets[0].remainingFraction=.5;ties[1].buckets[0].remainingFraction=.5;api.saveAntigravityMode(A,'summary');assert.equal(project(make(A,ties)).fiveHour.resetsAt,ties[0].buckets[0].resetTime);assert.equal(project(make(A,ties.reverse())).fiveHour.resetsAt,ties[0].buckets[0].resetTime)
  console.log('PASS three modes x both group orders, per-window minimum+matched reset and stable ties; App details and 7 widget trees; immutable raw groups/cache; zero network')
  api.saveAntigravityMode(A,'claude_gpt');const missingWindow=make(A,[groups[0],{...groups[1],buckets:[groups[1].buckets[1]]}]);windows(project(missingWindow),null,78);assertDetails(missingWindow,null,78);assertWidgetTrees(missingWindow)
+ for(const [mode,five,seven] of [['gemini',85,41],['summary',85,41],['claude_gpt',null,78]]){
+  api.saveAntigravityMode(A,mode);assertDetails(missingWindow,five,seven);assertWidgetTrees(missingWindow)
+  assert.equal(api.isWeeklyOnly(project(missingWindow)),five===null)
+ }
+ const weeklyGemini=make(A,[{...groups[0],buckets:[groups[0].buckets[1]]}])
+ for(const mode of ['summary','gemini']){
+  api.saveAntigravityMode(A,mode);assertDetails(weeklyGemini,null,41);assertWidgetTrees(weeklyGemini)
+  assert.ok(api.isWeeklyOnly(project(weeklyGemini)))
+ }
+ api.saveAntigravityMode(A,'claude_gpt');assertDetails(weeklyGemini,null,null)
+ console.log('PASS Antigravity weekly-only: Gemini, Claude/GPT, summary, dual-window restoration and missing group')
  const missingGroup=make(A,[groups[0]]);windows(project(missingGroup),null,null);assert.match(api.antigravityModeHint(missingGroup),/所选 Claude and GPT models 分组未提供/);assert.equal(api.getAntigravityMode(A),'claude_gpt');assertWidgetTrees(missingGroup);assertModeSection(missingGroup)
  const unknownGroup=make(A,[{displayName:'Renamed group',buckets:groups[1].buckets},groups[0]]);windows(project(unknownGroup),null,null)
  api.saveAntigravityMode(A,'summary');const legacy={...a,antigravity:undefined,fiveHour:{remainingPercent:66,usedPercent:34,resetsAt:null}};assert.equal(project(legacy),legacy);api.saveAntigravityMode(A,'gemini');windows(project(legacy),null,null)

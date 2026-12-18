@@ -17,6 +17,7 @@ const jsx = (type, props, key) => key === undefined ? ({type, props}) : ({type, 
 const context = vm.createContext({ console, Date: Clock, Math, Map, Set, Promise, setTimeout: (fn,ms)=>{now+=ms;Promise.resolve().then(fn)}, Safari: {present: async()=>{}},
   Keychain: { get(k) { reads.push(k); return kc.get(k) ?? null }, set(k,v) { kc.set(k,v); return true }, remove(k) { kc.delete(k); return true } },
   Storage: { get(k) { return storage.has(k) ? JSON.parse(JSON.stringify(storage.get(k))) : null }, set(k,v) { storageWrites.push(k); storage.set(k,JSON.parse(JSON.stringify(v))) }, remove(k) { storage.delete(k) } },
+  UIImage: { fromBase64String(s) { assert.equal(Buffer.from(s,'base64').subarray(1,4).toString(),'PNG');return { format:'PNG' } } },
   Data: { fromBase64String(s) { return { toRawString: () => Buffer.from(s,'base64').toString() } } },
   fetch: async (url, options) => { calls.push({url,options}); return handler(url,options) }
 })
@@ -322,8 +323,9 @@ async function main() {
     assert.equal(reverse.fiveHour.remainingPercent,0);assert.equal(reverse.sevenDay.remainingPercent,null)
     const lite=official.mapOfficialUsage({plan_type:'prolite',rate_limit:{primary_window:week,secondary_window:null}})
     const lcd=value=>expand(Lcd({value,height:10})).find(n=>n.type==='SVG').props.code.light
-    for(const provider of ['openai','claude']){
-      const windows=provider==='openai'?lite:api.mapClaudeUsage({five_hour:null,seven_day:{utilization:2}})
+    for(const provider of ['openai','claude','antigravity']){
+      const windows=provider==='antigravity'?api.mapAntigravityQuota({}, {groups:[{displayName:'Gemini Models',buckets:[{window:'weekly',remainingFraction:0.98}]}]})
+        :provider==='openai'?lite:api.mapClaudeUsage({five_hour:null,seven_day:{utilization:2}})
       const liteData={...singleData,accounts:[{...accounts[0],provider,...windows}]}
       for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge','accessoryRectangular','accessoryCircular','accessoryInline']){
         scripting.Widget.family=family
@@ -332,7 +334,7 @@ async function main() {
         if(family==='accessoryCircular'){
           const gauge=tree.find(n=>n.type==='Gauge');assert.equal(gauge.props.label.props.children,'7d')
           assert.equal(gauge.props.value,0.98);assert.equal(gauge.props.currentValueLabel.props.children,'98%')
-        }else if(family==='accessoryInline')assert.ok(tree.includes((provider==='openai'?'Codex':'Claude')+' 7d 98%'))
+        }else if(family==='accessoryInline')assert.ok(tree.includes(({openai:'Codex',claude:'Claude',antigravity:'Antigravity'})[provider]+' 7d 98%'))
         else{
           assert.equal(tree.filter(n=>n==='7d').length,1)
           const digits=tree.filter(n=>n.type==='SVG'&&n.props.code?.light?.includes('<rect '))
@@ -344,7 +346,7 @@ async function main() {
       assert.equal(mixed.filter(n=>n==='5h').length,1);assert.equal(mixed.filter(n=>n==='7d').length,2)
       scripting.Widget.family='systemSmall';scripting.Widget.parameter='1'
     }
-    console.log('PASS 1.95: weekly-only Pro Lite and Claude 98% across 7 widgets, mixed rows, null/empty/duplicate slots and reversed keys')
+    console.log('PASS 1.96: weekly-only Pro Lite, Claude and Antigravity 98% across 7 widgets, mixed rows, null/empty/duplicate slots and reversed keys')
   }
   const single=expand(Root({data:singleData,stale:false,error:null}))
   const smallRows=checkStatsLayout(single,4,7,9,2,2)
