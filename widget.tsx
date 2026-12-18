@@ -190,13 +190,14 @@ function CreditsRows({ acc, font = 8, compact = false, fullWidth = false, alignE
 function AccountTitle({ acc, font }: { acc: Account; font: number }) {
   const showReset = typeof acc.resetCredits === "number" && Number.isFinite(acc.resetCredits) && acc.resetCredits > 0
   // Same full-width container as the quota rows: trailing reset text aligns to the entire LCD/% right edge.
-  // Keep the original default-center title alignment for BOTH sources; reset must not lower the username.
-  // RE uses the same font and center axis as the username, while retaining the full-width trailing edge.
+  // Only the two text labels share a baseline. Keep the icon and trailing items centered.
   return <HStack spacing={5}
     frame={showReset ? { maxWidth: "infinity" } : undefined}>
     <ProviderIcon provider={acc.provider} size={font + 1} muted={isQuotaExhausted(acc)} />
-    <Text font={font} fontWeight="semibold" foregroundStyle={isQuotaExhausted(acc) ? SUB : FG} lineLimit={1}>{providerName(acc.provider)}</Text>
-    <Text font={font - 3} foregroundStyle={SUB} lineLimit={1}>{shortName(acc)}</Text>
+    <HStack alignment="firstTextBaseline" spacing={5}>
+      <Text font={font} fontWeight="semibold" foregroundStyle={isQuotaExhausted(acc) ? SUB : FG} lineLimit={1}>{providerName(acc.provider)}</Text>
+      <Text font={font - 3} foregroundStyle={SUB} lineLimit={1}>{shortName(acc)}</Text>
+    </HStack>
     {acc.enabled && !acc.available ? <Text font={font - 3} foregroundStyle={RED}>不可用</Text> : null}
     {showReset ? <Spacer /> : null}
     {showReset ? <Text font={font - 3} monospacedDigit foregroundStyle={SUB} lineLimit={1}

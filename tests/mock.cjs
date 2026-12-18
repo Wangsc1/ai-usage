@@ -478,6 +478,16 @@ async function main() {
     smallRegions.push([upper.props.frame.height,upper.props.frame.height+1+lower.props.padding.top,lower.props.frame.height])
   }
   assert.equal(JSON.stringify(smallRegions[0]),JSON.stringify(smallRegions[1]))
+  function checkTitleBaseline(row,font){
+    const [icon,labels]=row.props.children
+    assert.equal(icon.type.name,'ProviderIcon');assert.equal(icon.props.size,font+1)
+    assert.equal(row.props.alignment,undefined);assert.equal(row.props.spacing,5)
+    assert.equal(labels.type,'HStack');assert.equal(labels.props.alignment,'firstTextBaseline');assert.equal(labels.props.spacing,5)
+    const [service,username]=labels.props.children
+    assert.equal(service.type,'Text');assert.equal(service.props.font,font);assert.equal(service.props.lineLimit,1)
+    assert.equal(username.type,'Text');assert.equal(username.props.font,font-3);assert.equal(username.props.lineLimit,1)
+    return username
+  }
   // All family layouts: common AccountTitle places one valid positive reset count at the full-width trailing edge.
   for(const [family,parameter,titleCount,font] of [['systemSmall','1',1,11],['systemSmall','1,2',2,11],['systemMedium','',4,12],['systemLarge','',4,12]]){
     scripting.Widget.family=family;scripting.Widget.parameter=parameter
@@ -491,8 +501,7 @@ async function main() {
       assert.equal(texts.length,show?titleCount:0)
       assert.ok(!tree.some(x=>typeof x==='string'&&x.startsWith('重置:')))
       for(const row of titleRows){
-        const children=Array.from(row.props.children).filter(Boolean),name=children[2]
-        assert.equal(name.props.font,font-3);assert.equal(name.props.lineLimit,1)
+        const children=Array.from(row.props.children).filter(Boolean),name=checkTitleBaseline(row,font)
         if(show){
           assert.equal(row.props.alignment,undefined);assert.equal(row.props.frame.maxWidth,'infinity')
           const [spacer,text]=children.slice(-2);assert.equal(spacer.type,'Spacer');assert.equal(text.type,'Text')
@@ -506,9 +515,8 @@ async function main() {
     }
   }
   // Direct same-account parity: reset=1 adds only trailing Spacer/RE, never changes title vertical alignment.
-  // This checks real emitted props against the pre-existing Parrot/no-reset default-center baseline,
-  // not native glyph/pixel positions (those still require a phone).
-  for(const source of ['parrot','official'])for(const font of [11,12])for(const enabled of [true,false])for(const available of [true,false]){
+  // Check emitted layout constraints; actual glyph positioning still needs native rendering.
+  for(const source of ['parrot','official','sub2api'])for(const font of [11,12])for(const enabled of [true,false])for(const available of [true,false]){
     api.saveSource(source)
     const a={...singleData.accounts[0],id:'title-layout-parity',name:'gpt2',enabled,available,resetCredits:null}
     const noReset=AccountTitle({acc:a,font}),withReset=AccountTitle({acc:{...a,resetCredits:1},font})
@@ -516,13 +524,22 @@ async function main() {
     assert.equal(withReset.props.spacing,noReset.props.spacing)
     const original=Array.from(noReset.props.children).filter(Boolean),added=Array.from(withReset.props.children).filter(Boolean)
     assert.equal(JSON.stringify(added.slice(0,original.length)),JSON.stringify(original))
-    const username=original[2],re=added.at(-1)
+    const username=checkTitleBaseline(noReset,font),re=added.at(-1)
+    checkTitleBaseline(withReset,font)
     assert.equal(re.props.font,username.props.font);assert.equal(re.props.foregroundStyle,username.props.foregroundStyle)
     for(const text of [username,re])for(const forbidden of ['offset','padding','alignmentGuide','baselineOffset'])assert.equal(text.props[forbidden],undefined)
     assert.equal(added.at(-2).type,'Spacer');assert.equal(withReset.props.frame.maxWidth,'infinity')
   }
   api.saveSource('parrot')
-  console.log('PASS: reset/no-reset title parity in both sources/fonts/enabled/availability; original leading children/spacing/default center identical; RE retains gray size/trailing edge; NOT native pixel proof')
+  for(const [i,alias] of ['Pro 100','Plus','Team1','Team2'].entries()){
+    const a={...singleData.accounts[i],id:'baseline-'+i,provider:'openai'}
+    api.saveWidgetName(a.id,alias,'parrot')
+    const row=AccountTitle({acc:a,font:12})
+    assert.equal(checkTitleBaseline(row,12).props.children,alias)
+    assert.equal(row.props.children[1].props.children[0].props.children,'Codex')
+    api.saveWidgetName(a.id,'','parrot')
+  }
+  console.log('PASS title baseline: Codex aliases, 3 sources and both fonts; centered icon and trailing RE unchanged; NOT native pixel proof')
   // Exactly three FINAL selected accounts: shared SmallStats in top-left, original Quads in the other slots.
   scripting.Widget.family='systemMedium'
   const findCells=tree=>{
