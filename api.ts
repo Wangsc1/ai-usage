@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "1.97"
+export const VERSION = "1.98"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -761,26 +761,18 @@ export function fmtPct(v: number | null): string {
   return v == null ? "--" : Math.round(v) + "%"
 }
 
-// 7d 额度倒计时：满 1 天显示“Nd HH:MM”，不足 1 天按 HH:MM
-export function fmtResetDays(iso: string | null): string {
-  if (!iso) return "--"
-  const ms = new Date(iso).getTime() - Date.now()
-  if (!(ms > 0)) return "--"
-  return fmtReset(iso)
-}
-
-// 重置倒计时：01:36 / 3d 04:48；未知或已过期显示 --:--
+// 额度重置倒计时：36m / 1h05m / 3d 4h48m。具体时刻仍由 fmtTime 等格式化。
 export function fmtReset(iso: string | null): string {
-  if (!iso) return "--:--"
-  const ms = new Date(iso).getTime() - Date.now()
-  if (!(ms > 0)) return "--:--"
+  const ms = iso ? Date.parse(iso) - Date.now() : NaN
+  if (!(ms > 0)) return "--"
   const totalMin = Math.floor(ms / 60000)
   const d = Math.floor(totalMin / 1440)
   const h = Math.floor((totalMin % 1440) / 60)
   const m = totalMin % 60
-  const p = (x: number) => String(x).padStart(2, "0")
-  return d > 0 ? `${d}d ${p(h)}:${p(m)}` : `${p(h)}:${p(m)}`
+  if (totalMin < 60) return `${m}m`
+  return `${d ? `${d}d ` : ""}${h}h${String(m).padStart(2, "0")}m`
 }
+export const fmtResetDays = fmtReset
 
 export function fmtTime(ts: number): string {
   if (typeof ts !== "number" || !Number.isFinite(ts) || ts <= 0) return "--:--"

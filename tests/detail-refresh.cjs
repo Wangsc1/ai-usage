@@ -393,7 +393,7 @@ async function codexDiagnosticCases(){
  screen=await refresh({plan_type:'prolite',rate_limit:{primary_window:weekly,secondary_window:null}})
  assert.equal(cached().fiveHour.remainingPercent,null);assert.equal(cached().sevenDay.remainingPercent,98)
  assert.equal(cached().sevenDay.resetsAt,new Date(weekly.reset_at*1000).toISOString())
- assert.doesNotMatch(screen,/5 h/);assert.match(screen,/7 d 剩余额度 98% 2d 07:32 已用额度 2%/)
+ assert.doesNotMatch(screen,/5 h/);assert.match(screen,/7 d 剩余额度 98% 2d 7h32m 已用额度 2%/)
  const claude=runtime('official','claude')
  claude.setHandler(()=>claude.response(200,{five_hour:null,seven_day:{utilization:30},cedar_ember:{eligible:true,grants:[]}}))
  await claude.button().props.action();assert.doesNotMatch(text(claude),/5 h/);assert.match(text(claude),/7 d 剩余额度 70%/)

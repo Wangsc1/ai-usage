@@ -182,7 +182,7 @@ function ProviderMark({ provider, size = ICON_SIZE }: { provider: string; size?:
 }
 function MiniQuotaBlock({ label, remaining, resetsAt, fmt, muted = false }: { label: string; remaining: number | null; resetsAt: string | null; fmt: (iso: string | null) => string; muted?: boolean }) {
   const countdown = fmt(resetsAt)
-  const showReset = countdown !== "--" && countdown !== "--:--"
+  const showReset = countdown !== "--"
   return <VStack alignment="leading" spacing={4} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
     <HStack spacing={3}>
       <Text font={11} fontWeight="semibold" monospaced foregroundStyle={SUB} lineLimit={1}>{label}</Text>
@@ -648,7 +648,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
       {([["5 h", account.fiveHour, fmtReset], ["7 d", account.sevenDay, fmtResetDays]] as const).slice(isWeeklyOnly(account) ? 1 : 0).map(([label, w, fmtCountdown]) => {
         const remaining = typeof w?.remainingPercent === "number" && Number.isFinite(w.remainingPercent) ? w.remainingPercent : null
         const countdown = fmtCountdown(w?.resetsAt ?? null)
-        const showCountdown = countdown !== "--" && countdown !== "--:--"
+        const showCountdown = countdown !== "--"
         return <VStack key={label} alignment="leading" spacing={6} padding={{ vertical: 4 }}>
           <HStack spacing={8}>
             <Pill text={label} color={FG} bg={MUTED_PILL_BG} />
