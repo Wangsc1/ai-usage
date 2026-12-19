@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '2.00')
+assert.equal(api.VERSION, '2.01')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -204,7 +204,14 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   // (3) Cached Sub2API Antigravity account without 5h/7d windows shows model quota summary instead of "暂未读取缓存"
   const agNoWin = { ...account, provider: 'antigravity', fiveHour: { usedPercent: null, remainingPercent: null, resetsAt: null }, sevenDay: { usedPercent: null, remainingPercent: null, resetsAt: null }, antigravity: { tier: 'Pro', creditAmount: 100, minimumCreditAmount: 1, groups: [{ name: 'Model A', buckets: [] }] } }
   const agMeta = current.snapshot(app.AccountDashboardMeta({ acc: agNoWin }))
-  assert.ok(agMeta.includes('套餐 Pro') && agMeta.includes('Credits 100') && agMeta.includes('1 组模型配额') && !agMeta.includes('暂未读取缓存'))
+  assert.ok(detailText(agNoWin).includes('套餐 Google AI Pro'))
+  for(const [code,label] of [['FREE','Individual'],['PRO','Google AI Pro'],['ULTRA','Google AI Ultra'],['UNKNOWN','']]){
+    const map=raw=>api.mapSub2APIAccount({id:42,name:'Google',platform:'antigravity'},{subscription_tier:code,subscription_tier_raw:raw},null)
+    assert.equal(api.accountPlan(map(null)),label);assert.equal(api.accountPlan(map('Google AI Plus')),'Google AI Plus')
+  }
+  assert.equal(api.accountPlan({...account,provider:'workbuddy',credits:{remaining:100,packages:[{name:'Pro'}]}}),'')
+  assert.equal(api.accountPlan({...account,provider:'deepseek',balance:{available:true}}),'')
+  assert.ok(agMeta.includes('套餐 Google AI Pro') && agMeta.includes('Credits 100') && agMeta.includes('1 组模型配额') && !agMeta.includes('暂未读取缓存'))
 
   // (4) DashboardHeroCard passes hasAccounts -> zero Keychain reads even when official cache has accounts
   let kcReads = 0
@@ -285,7 +292,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 2.00 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 2.01 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')

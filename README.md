@@ -197,7 +197,10 @@ Parrot／Sub2API 左滑点“隐藏”只在本机隐藏账号，不删除服务
 
 小组件标题优先显示**自定义用户名 → 套餐名 → 原账号简称**。App 账号列表在原名旁显示自定义用户名或套餐名。详情输入框的占位提示显示已识别的套餐，清空并保存可恢复自动显示。套餐和自定义用户名分开保存，更新套餐不会改写别名。
 
-Codex 从额度响应识别套餐（例如 `prolite` 显示为 `Pro 100`，`pro` 仅显示为 `Pro`）。Antigravity 使用接口返回的套餐；Claude 官方直连使用登录时返回的订阅资料，旧登录若没有该信息，重新授权后可获取。Parrot 和 Sub2API 以各自接口提供的套餐信息为准。不会为识别套餐额外联网，也不根据账号名或额度推测套餐。
+- Codex 按[官方状态页](https://github.com/openai/codex/blob/main/codex-rs/tui/src/subscription.rs)显示套餐。`prolite`、`pro`、`promax` 分别显示 Pro 100、Pro 200、Pro 500；`team` 显示 Business，`business` 显示 Enterprise。额度诊断中的接口套餐保留原始代码。
+- Claude 使用[官方套餐名](https://claude.com/pricing)，包括 Max 和 [Ultra（原 Max 20x）](https://support.claude.com/en/articles/17728952-what-is-the-ultra-plan)。Claude Team 保持 Team。官方直连读取登录时返回的订阅资料，旧登录若没有该信息，重新授权后可获取。
+- Antigravity 使用 Google 返回的套餐名，已知等级按[官方名称](https://antigravity.google/pricing)显示，如 Google AI Pro、Google AI Ultra。
+- Parrot 和 Sub2API 以管理端返回的套餐信息为准。不额外联网，不根据余额、积分包、账号名或额度猜测套餐。
 
 在“登录账号”（官方来源）或“目前账号”（Parrot／Sub2API）中点账号进入“账号详情”。所有账号详情顶部统一为“小组件用户名”区块，在“自定义小组件用户名”输入框填写后点“保存”，会重载小组件并自动返回上一页。Antigravity 官方账号可在紧随其后的“小组件额度显示”中选择分组；选择即时保存，无需点击用户名的“保存”。下方展示账号身份卡片与只读本机缓存：WorkBuddy显示积分、资源有效期和签到状态；Codex／Claude在「额度窗口」卡片中展示5 h／7 d额度、重置时间和已有重置卡；Antigravity展示5 h／7 d窗口，以及当前来源实际提供的套餐、AI Credits和分组／模型额度；DeepSeek显示余额、币种、可用状态及已有网页7日消费。缺失字段显示未提供；失败／旧快照保留其标记和采集时间，不补零。进入支持重置卡的账号详情时，会自动查询该账号的重置卡，必要时续期；不会自动使用卡片或签到。右上角与主页相同的刷新图标（`arrow.clockwise`）只读取当前账号，不读取其他账号额度或全站统计；刷新期间不能重复点击，成功后立即更新详情并同步小组件缓存，失败保留此前数据并在详情显示原因。必要的当前账号续期、401重试与服务冷却仍按原规则执行；普通刷新不会兑换重置卡、签到或领取奖励。自定义名称支持 Emoji，仅在本机生效，排序页仍显示原名。
 

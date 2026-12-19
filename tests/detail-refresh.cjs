@@ -419,10 +419,19 @@ async function planCases(){
   const input=()=>r.render().find(n=>n?.type==='TextField').props
   const cached=()=>r.store.get(r.cacheKey).accounts[1]
   await r.button().props.action();assert.equal(cached().planName,'Pro 100');assert.equal(input().value,'alias');assert.equal(input().prompt,'Pro 100')
-  plan='team';await r.button().props.action();assert.equal(input().prompt,'Team');assert.equal(input().value,'alias')
+  plan='team';await r.button().props.action();assert.equal(input().prompt,'Business');assert.equal(input().value,'alias')
   const n=r.calls.length;input().onChanged('   ');await r.render().find(n=>n?.type==='Button'&&n.props.title==='保存').props.action()
-  assert.equal(r.api.getWidgetName(r.id,source),'');assert.equal(cached().planName,'Team');assert.equal(cached().name,r.old.name);assert.equal(r.calls.length,n)
+  assert.equal(r.api.getWidgetName(r.id,source),'');assert.equal(cached().planName,'Business');assert.equal(cached().name,r.old.name);assert.equal(r.calls.length,n)
   assert.deepEqual(r.store.get(r.cacheKey).accounts[0],r.other)
+ }
+ for(const [provider,fields,expected] of [
+  ['openai',{plan:{label:'Business'}},'Business'],['openai',{planType:'business',plan:{label:'Business'}},'Enterprise'],
+  ['openai',{plan:{label:'Pro 200'}},'Pro 200'],['openai',{plan:{label:'Pro 500'}},'Pro 500'],
+  ['claude',{plan:{label:'claude_max (Max 20x)'}},'Ultra'],['claude',{plan:{label:'claude_max (Max 5x)'}},'Max'],
+  ['claude',{plan:{label:'claude_team (Max 20x)'}},'Team'],['antigravity',{plan:{tier:'g1-ultra-tier'}},'Google AI Ultra']]){
+  const r=runtime('parrot',provider)
+  r.setHandler(()=>r.response(200,{data:{...fields,usageWindows:[]}}));await r.button().props.action()
+  assert.equal(r.render().find(n=>n?.type==='TextField').props.prompt,expected);assert.equal(r.calls.length,1)
  }
  console.log('PASS plan refresh: three sources, real input override survives plan change, blank save returns to latest plan without network')
 }

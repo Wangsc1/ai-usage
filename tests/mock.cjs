@@ -816,12 +816,26 @@ async function main() {
   const title=expand(AccountTitle({acc:email,font:12}));assert.ok(title.includes('real'));assert.ok(!title.includes(alias))
   scripting.Widget.parameter='';assert.ok(expand(Root({data:{...data,accounts:[]},stale:false,error:null})).includes('账号未配置'))
   // Auto plans are quota metadata; clearing a manual name exposes the latest plan.
-  for(const [plan_type,label] of [['prolite','Pro 100'],['plus','Plus'],['pro','Pro'],['promax','Pro Max'],['team','Team'],['free','Free'],['SECRET-UNTRUSTED',null],[undefined,null]]){
+  for(const [plan_type,label] of [
+    ['free','Free'],['go','Go'],['plus','Plus'],['prolite','Pro 100'],['pro','Pro 200'],['promax','Pro 500'],
+    ['team','Business'],['business','Enterprise'],['self_serve_business_prolite','Business Premium'],['self_serve_business_usage_based','Business'],
+    ['enterprise_cbp_automation','Enterprise (Automation)'],['enterprise_cbp_usage_based','Enterprise'],['enterprise','Enterprise'],['ent26','Enterprise'],
+    ['hc_consumption','Enterprise'],['law','Enterprise'],['finserv','Enterprise'],['education','Edu'],['edu','Edu'],['edu_plus','Edu Plus'],['edu_pro','Edu Pro'],
+    ['sci','Academic Researchers'],['sci_plus','Academic Researchers Plus'],['free_workspace','Unknown'],['guest','Unknown'],['k12','Unknown'],['quorum','Unknown'],
+    ['SECRET-UNTRUSTED',null],[undefined,null]]){
     const a={...email,...api.mapOfficialUsage({...usage,plan_type})}
     const nickname=()=>checkTitleBaseline(AccountTitle({acc:a,font:12}),12).props.children
     assert.equal(nickname(),label||'real');assert.equal(api.getWidgetName(a.id),'')
     api.saveWidgetName(a.id,'My account');assert.equal(nickname(),'My account');api.saveWidgetName(a.id,'  ')
     assert.equal(nickname(),label||'real');assert.equal(a.name,email.name)
+  }
+  for(const [provider,planName,expected] of [
+    ['openai','Team','Business'],['openai','Business','Business'],['openai','Pro Max','Pro 500'],['openai','Pro','Pro 200'],
+    ['claude','Max 5x','Max'],['claude','Max 20x','Ultra'],['claude','Pro','Pro'],['claude','Team','Team'],
+    ['claude','Enterprise','Enterprise'],['claude','Ultra','Ultra'],['claude','Free','Free'],
+    ['antigravity','g1-ultra-tier','Google AI Ultra'],['antigravity','g1-pro-tier','Google AI Pro'],['antigravity','free-tier','Individual']]){
+    const a={...email,provider,planName},name=()=>checkTitleBaseline(AccountTitle({acc:a,font:12}),12).props.children
+    assert.equal(name(),expected);api.saveWidgetName(a.id,'Team');assert.equal(name(),'Team');api.saveWidgetName(a.id,'');assert.equal(name(),expected)
   }
   console.log('PASS plan display: recognized Codex tiers, untrusted or missing plan fallback, override and clear, original email retained')
   // Real TextField state/edit/save interaction; editing alone does not persist.
@@ -1220,7 +1234,7 @@ async function main() {
     if(u==='https://api.anthropic.com/api/oauth/profile'){
       assert.ok(o.headers.Authorization.startsWith('Bearer mock-claude-'));assert.ok(!o.headers['ChatGPT-Account-ID'])
       if(holdProfile)await new Promise(resolve=>releaseClaudeRequest=resolve)
-      return claudeProfileFailure?resp(503):resp(200,{account:{uuid:claudeAccount,email:claudeEmail},organization:{uuid:claudeOrg,organization_type:"claude_max",rate_limit_tier:"default_claude_max_5x"}})
+      return claudeProfileFailure?resp(503):resp(200,{account:{uuid:claudeAccount,email:claudeEmail},organization:{uuid:claudeOrg,organization_type:"claude_max",rate_limit_tier:claudeAccount==="claude-a"?"default_claude_max_5x":"default_claude_max_20x"}})
     }
     if(u==='https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1'){assert.ok(!o.method||o.method==='GET');return resp(200,{})}
     if(u==='https://api.anthropic.com/api/oauth/usage'){
@@ -1284,7 +1298,7 @@ async function main() {
   // Refresh rotates only Claude key, retains email and omitted refresh token; one retry on 401.
   const codexSnapshot=kc.get('ai_usage_official_oauth_v1')
   const expireClaude=()=>{const rows=JSON.parse(kc.get('ai_usage_claude_oauth_v1'));rows.forEach(a=>a.expiresAt=now);kc.set('ai_usage_claude_oauth_v1',JSON.stringify(rows))}
-  expireClaude();refreshCount=0;let clAccounts=await claudeAPI.loadClaudeAccounts();assert.equal(refreshCount,2);assert.equal(clAccounts[0].name,'claude-a@example.test');assert.equal(clAccounts[0].planName,'Max 5x');assert.equal(kc.get('ai_usage_official_oauth_v1'),codexSnapshot)
+  expireClaude();refreshCount=0;let clAccounts=await claudeAPI.loadClaudeAccounts();assert.equal(refreshCount,2);assert.equal(clAccounts[0].name,'claude-a@example.test');assert.equal(clAccounts[0].planName,'Max');assert.equal(clAccounts[1].planName,'Ultra');assert.equal(kc.get('ai_usage_official_oauth_v1'),codexSnapshot)
   const refreshBefore=JSON.parse(kc.get('ai_usage_claude_oauth_v1')).map(a=>a.refresh);omitRefresh=true;expireClaude();await claudeAPI.loadClaudeAccounts();assert.deepEqual(JSON.parse(kc.get('ai_usage_claude_oauth_v1')).map(a=>a.refresh),refreshBefore);omitRefresh=false
   usage401=true;refreshCount=0;await claudeAPI.loadClaudeAccounts();assert.equal(refreshCount,1)
   expireClaude();claudeRefreshFailure=true;await assert.rejects(()=>claudeAPI.loadClaudeAccounts(),e=>e.message.includes('Claude续期失败')&&!e.message.includes('sensitive-refresh'));claudeRefreshFailure=false

@@ -244,9 +244,9 @@ function AccountDashboardMeta({ acc }: { acc?: Account }) {
     </VStack>
   }
   if (acc?.provider === "antigravity" && acc.antigravity) {
-    const ag = acc.antigravity
+    const ag = acc.antigravity, plan = accountPlan(acc)
     const summary = [
-      ag.tier ? `套餐 ${ag.tier}` : "",
+      plan ? `套餐 ${plan}` : "",
       ag.creditAmount != null ? `Credits ${ag.creditAmount}` : "",
       ag.groups.length ? `${ag.groups.length} 组模型配额` : "所选分组未提供窗口",
     ].filter(Boolean).join(" · ")
@@ -665,7 +665,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
     </Section>
     {account.provider === "antigravity" ? <>
       <Section header={<Text>Antigravity AI Credits</Text>}>
-        <DetailKV label="套餐" value={account.antigravity?.tier || "未提供"} />
+        <DetailKV label="套餐" value={accountPlan(account) || "未提供"} />
         <DetailKV label="剩余" value={account.antigravity?.creditAmount != null ? String(account.antigravity.creditAmount) : "未提供"} mono />
         <DetailKV label="最低可用额度" value={account.antigravity?.minimumCreditAmount != null ? String(account.antigravity.minimumCreditAmount) : "未提供"} mono />
       </Section>
