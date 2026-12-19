@@ -406,7 +406,28 @@ async function codexDiagnosticCases(){
  }
  console.log('PASS 1.94 Codex diagnosis: missing, custom, malformed and extra windows, plan whitelist, no raw strings, offline error retention, recovered zero and no new requests')
 }
+async function planCases(){
+ for(const source of ['official','parrot','sub2api']){
+  const r=runtime(source,'openai'),base=r.handler();let plan='prolite'
+  r.setHandler(async(u,o)=>{
+   const raw=await (await base(u,o)).json()
+   if(source==='official')raw.plan_type=plan
+   if(source==='parrot')raw.data.planType=plan
+   if(source==='sub2api'&&u.endsWith('/quota'))raw.data.plan_type=plan
+   return r.response(200,raw)
+  })
+  const input=()=>r.render().find(n=>n?.type==='TextField').props
+  const cached=()=>r.store.get(r.cacheKey).accounts[1]
+  await r.button().props.action();assert.equal(cached().planName,'Pro 100');assert.equal(input().value,'alias');assert.equal(input().prompt,'Pro 100')
+  plan='team';await r.button().props.action();assert.equal(input().prompt,'Team');assert.equal(input().value,'alias')
+  const n=r.calls.length;input().onChanged('   ');await r.render().find(n=>n?.type==='Button'&&n.props.title==='保存').props.action()
+  assert.equal(r.api.getWidgetName(r.id,source),'');assert.equal(cached().planName,'Team');assert.equal(cached().name,r.old.name);assert.equal(r.calls.length,n)
+  assert.deepEqual(r.store.get(r.cacheKey).accounts[0],r.other)
+ }
+ console.log('PASS plan refresh: three sources, real input override survives plan change, blank save returns to latest plan without network')
+}
 async function main(){
+ await planCases()
  await codexDiagnosticCases()
  await resetCardCases()
  const matrix=[['official','openai'],['official','claude'],['official','antigravity'],['official','deepseek','api'],['official','deepseek','web'],['official','workbuddy'],['parrot','openai'],['parrot','claude'],['parrot','antigravity'],['parrot','workbuddy'],['sub2api','openai'],['sub2api','claude'],['sub2api','claude','setup-token'],['sub2api','deepseek'],['sub2api','antigravity']]

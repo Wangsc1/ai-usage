@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '1.99')
+assert.equal(api.VERSION, '2.00')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -143,6 +143,11 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
     }
   }
   console.log('PASS account list email and brand: 5h/7d exact zero, reliable WorkBuddy zero, unknown/fractional/recovered, normal number and alias')
+  for(const [acc,plan] of [[{...account,provider:'openai',planName:'Pro 100'},'Pro 100'], [{...account,provider:'antigravity',antigravity:{tier:'Google AI Pro',groups:[]}},'Google AI Pro']]){
+    const title = alias => current.snapshot(app.AccountHeaderLine({index:0,provider:acc.provider,name:'fixture@example.test',acc,alias}))
+    assert.ok(title('').includes(plan));assert.ok(title('').includes('fixture@example.test'))
+    assert.ok(title('My name').includes('My name'));assert.ok(!title('My name').includes(plan))
+  }
   const bar = JSON.parse(current.snapshot(app.MiniQuotaBar({ remaining: 70, count: 10, height: 4 })))
   assert.equal(bar.props.children[0].props.fill.light, '#1C1C1E')
   assert.equal(bar.props.children[6].props.fill.light, '#2E9E4F')
@@ -280,7 +285,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 1.99 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 2.00 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')
