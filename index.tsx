@@ -658,7 +658,27 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
   // Sub2API Claude counts redeemable uses, but also lists held, currently blocked grants.
   const showHeld = source === "sub2api" && account.provider === "claude" && !account.resetUnsupported
   const details = cardCount > 0 || showHeld ? account.resetExpiries ?? [] : []
+  const forecast = quotaForecast(account)
+  const weeklyUsage = forecast && forecastDetails(forecast)
   const missing = cardCount - details.reduce((sum, item) => sum + item.count, 0)
+  const quotaRows = ([["5 h", account.fiveHour, fmtReset], ["7 d", account.sevenDay, fmtResetDays]] as const).slice(isWeeklyOnly(account) ? 1 : 0).map(([label, w, fmtCountdown]) => {
+    const remaining = typeof w?.remainingPercent === "number" && Number.isFinite(w.remainingPercent) ? w.remainingPercent : null
+    const countdown = fmtCountdown(w?.resetsAt ?? null)
+    const showCountdown = countdown !== "--"
+    return <VStack key={label} alignment="leading" spacing={6} padding={{ vertical: 4 }}>
+      <HStack spacing={8}>
+        <Pill text={label} color={FG} bg={MUTED_PILL_BG} />
+        <Text font={15} fontWeight="bold" monospacedDigit foregroundStyle={exhausted ? SUB : quotaColor(remaining)}>{`剩余额度 ${percent(w?.remainingPercent)}`}</Text>
+        <Spacer />
+        {showCountdown ? <Pill text={countdown} /> : null}
+      </HStack>
+      <MiniQuotaBar remaining={remaining} count={20} height={5} muted={exhausted} />
+    </VStack>
+  })
+  if (forecast) quotaRows.push(<VStack key="weeklyUsage" alignment="leading" spacing={6} padding={{ vertical: 4 }}>
+    {weeklyUsage ? <Text font={12} foregroundStyle={SUB} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{weeklyUsage}</Text> : null}
+    <Text font={13} fontWeight="medium" foregroundStyle={FG} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{forecastText(forecast)}</Text>
+  </VStack>)
   return <>
     {identityHeader}
     {err ? <Section>{warningRow(err)}</Section> : null}
@@ -672,25 +692,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
       </VStack>)}
     </Section> : null}
     <Section header={<Text>额度窗口</Text>}>
-      {([["5 h", account.fiveHour, fmtReset], ["7 d", account.sevenDay, fmtResetDays]] as const).slice(isWeeklyOnly(account) ? 1 : 0).map(([label, w, fmtCountdown]) => {
-        const remaining = typeof w?.remainingPercent === "number" && Number.isFinite(w.remainingPercent) ? w.remainingPercent : null
-        const forecast = label === "7 d" ? quotaForecast(account) : undefined
-        const details = forecast && forecastDetails(forecast)
-        const countdown = fmtCountdown(w?.resetsAt ?? null)
-        const showCountdown = countdown !== "--"
-        return <VStack key={label} alignment="leading" spacing={6} padding={{ vertical: 4 }}>
-          <HStack spacing={8}>
-            <Pill text={label} color={FG} bg={MUTED_PILL_BG} />
-            <Text font={15} fontWeight="bold" monospacedDigit foregroundStyle={exhausted ? SUB : quotaColor(remaining)}>{`剩余额度 ${percent(w?.remainingPercent)}`}</Text>
-            <Spacer />
-            {showCountdown ? <Pill text={countdown} /> : null}
-          </HStack>
-          <MiniQuotaBar remaining={remaining} count={20} height={5} muted={exhausted} />
-          {forecast ? <Rectangle fill={DIVIDER} frame={{ maxWidth: "infinity", height: 1 }} /> : null}
-          {details ? <Text font={12} foregroundStyle={SUB} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{details}</Text> : null}
-          {forecast ? <Text font={13} fontWeight="medium" foregroundStyle={FG} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{forecastText(forecast)}</Text> : null}
-        </VStack>
-      })}
+      {quotaRows}
     </Section>
     {account.provider === "antigravity" ? <>
       <Section header={<Text>Antigravity AI Credits</Text>}>

@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '2.04')
+assert.equal(api.VERSION, '2.05')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -91,23 +91,25 @@ for (const weekly of [false,true]) {
   assert.equal(predicted.children[1].props.children,'7d 额度预测 931.0M · $833.95')
   assert.equal(row({fiveHour:f}).children[1],null) // old cached projections
   const blocks = forecasts => {
-    const nodes=[]
-    const walk=n=>{if(Array.isArray(n))n.forEach(walk);else if(n?.props){if(['5 h','7 d'].includes(n.key))nodes.push(n);walk(n.props.children)}}
-    walk(JSON.parse(current.snapshot(app.AccountCacheSections({account:{...a,forecasts}}))))
-    return nodes
+    const tree=JSON.parse(current.snapshot(app.AccountCacheSections({account:{...a,forecasts}})))
+    const section=tree.props.children.find(n=>n?.type==='Section' && n.props.header?.props.children==='额度窗口')
+    return section.props.children.flat().filter(Boolean)
   }
   const rows=blocks({fiveHour:f,sevenDay:{...f,prompt:10000,output:1000,cache:8000}})
-  assert.deepEqual(rows.map(n=>n.key),weekly?['7 d']:['5 h','7 d'])
-  const week=rows.at(-1).props.children.filter(Boolean)
-  assert.equal(week[2].type,'Rectangle');assert.equal(week[2].props.frame.height,1)
-  assert.match(week[3].props.children,/↑10.0K.*↓1.0K.*缓存 8.0K/)
-  assert.equal(week[4].props.children,'7d 额度预测 931.0M · $833.95')
+  const keys=weekly?['7 d']:['5 h','7 d']
+  assert.deepEqual(rows.map(n=>n.key),[...keys,'weeklyUsage'])
+  for(const n of rows){
+    assert.equal(n.type,'VStack');assert.equal(n.props.padding.vertical,4);assert.equal(n.props.spacing,6)
+    assert.equal(n.props.children.filter(Boolean).length,2)
+  }
+  const usage=rows.at(-1).props.children
+  assert.match(usage[0].props.children,/↑10.0K.*↓1.0K.*缓存 8.0K/)
+  assert.equal(usage[1].props.children,'7d 额度预测 931.0M · $833.95')
   const noCost={sevenDay:{...f,cost:undefined}}
   assert.equal(row(noCost).children[1].props.children,'7d 额度预测 931.0M')
   assert.equal(blocks(noCost).at(-1).props.children.filter(Boolean).at(-1).props.children,'7d 额度预测 931.0M')
-  if(!weekly)assert.equal(rows[0].props.children.filter(Boolean).length,2)
-  for(const n of blocks({fiveHour:f}))assert.equal(n.props.children.filter(Boolean).length,2)
-
+  assert.deepEqual(blocks({fiveHour:f}).map(n=>n.key),keys)
+  assert.deepEqual(blocks(undefined).map(n=>n.key),keys)
 }
 const countdownAccount = {...account, fiveHour:{...win,resetsAt:new Date(now+65*60000).toISOString()},sevenDay:{...win,resetsAt:new Date(now+4608*60000).toISOString()}}
 for (const screen of [current.snapshot(app.AccountDashboardMeta({acc:countdownAccount})), detailText(countdownAccount)]) {
@@ -322,7 +324,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 2.04 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 2.05 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')
