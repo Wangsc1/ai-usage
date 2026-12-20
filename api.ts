@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "2.01"
+export const VERSION = "2.02"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -21,7 +21,10 @@ const KEY_STAT_SOURCE = "ai_usage_statistics_source_v1"
 const KEY_SUB_URL = "ai_usage_sub2api_url_v1", KEY_SUB_KEY = "ai_usage_sub2api_admin_key_v1", KEY_SUB_TZ = "ai_usage_sub2api_timezone_v1"
 const KEY_SUB_STATS = "ai_usage_sub2api_stats_v1", KEY_SUB_CACHE = "ai_usage_sub2api_quota_v1", KEY_SUB_CARDS = "ai_usage_sub2api_cards_v1"
 export function getStatisticsSource(): StatisticsSource { return Storage.get<string>(KEY_STAT_SOURCE) === "sub2api" ? "sub2api" : "parrot" }
-export function saveStatisticsSource(source: StatisticsSource) { Storage.set(KEY_STAT_SOURCE, source) }
+export function saveStatisticsSource(source: StatisticsSource) {
+  if (source !== getStatisticsSource()) Storage.remove(forecastKey("official"))
+  Storage.set(KEY_STAT_SOURCE, source)
+}
 export function getSub2APIConfig() { return { baseUrl: Keychain.get(KEY_SUB_URL), adminKey: Keychain.get(KEY_SUB_KEY), timezone: Keychain.get(KEY_SUB_TZ) || "Asia/Shanghai" } }
 export function saveSub2APIConfig(baseUrl: string, adminKey: string, timezone: string) {
   const url = baseUrl.trim().replace(/\/+$/, ""), key = adminKey.trim(), tz = timezone.trim()
@@ -161,6 +164,7 @@ type CodexQuotaDiagnostic = {
 }
 
 export type Account = {
+  forecasts?: Forecasts
   planName?: string
   codexDiagnostic?: CodexQuotaDiagnostic
   antigravity?: AntigravityQuota
@@ -192,7 +196,7 @@ export type UsageData = {
 }
 
 type ParrotStats = Pick<UsageData, "today" | "month" | "todayByFamily" | "monthByFamily" | "fetchedAt">
-export type LoadResult = { data: UsageData | null; stale: boolean; error: string | null; statisticsError?: string | null }
+export type LoadResult = { data: UsageData | null; stale: boolean; error: string | null; statisticsError?: string | null; partialRefresh?: boolean }
 
 const KEY_REFRESH = "ai_usage_refresh_minutes_v1"
 export const REFRESH_OPTIONS = [60, 120, 180]
@@ -230,6 +234,8 @@ const scopeKey = (source: DataSource) => `ai_usage_account_scope_${source}_v1`
 export function accountScope(source: DataSource = getSource()): number { return source === "official" ? 0 : Storage.get<number>(scopeKey(source)) ?? 0 }
 function resetRemoteAccountScope(source: "parrot" | "sub2api") {
   Storage.set(scopeKey(source), accountScope(source) + 1) // no configuration or secret copies
+  Storage.remove(forecastKey(source))
+  if (getStatisticsSource() === source) Storage.remove(forecastKey("official"))
   Storage.remove(hiddenKey(source))
   Storage.remove(localWidgetKey(source))
 }
@@ -244,7 +250,7 @@ export function visibleAccounts(accounts: Account[], source: DataSource = getSou
 }
 export function cachedAccounts(): Account[] {
   const source = getSource()
-  return source === "official" ? (officialCached()?.accounts ?? []) : visibleAccounts(rawCachedAccounts(source), source)
+  return withForecasts(source === "official" ? (officialCached()?.accounts ?? []) : visibleAccounts(rawCachedAccounts(source), source), source)
 }
 export function hideAccount(id: string, source: DataSource, scope = accountScope(source)): boolean {
   if (source === "official" || getSource() !== source || accountScope(source) !== scope || !rawCachedAccounts(source).some(a => a.id === id)) return false
@@ -374,6 +380,211 @@ async function apiGet(baseUrl: string, path: string, cred: string): Promise<any>
 
 const KEY_CREDITS = "ai_usage_reset_credits_v1"
 
+// A full-window projection is not a remaining allowance. Never use calendar/month/account totals.
+type Period = "fiveHour" | "sevenDay"
+const periods: Period[] = ["fiveHour", "sevenDay"]
+const duration = (p: Period) => p === "fiveHour" ? 18000000 : 604800000
+export type QuotaForecast = {
+  reset: number; used: number; tokens: number; cost?: number
+  total?: number; prompt?: number; output?: number; cache?: number; tps?: number; spent?: number
+  group?: string
+}
+type Forecasts = Partial<Record<Period, QuotaForecast>>
+function nonnegative(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined
+}
+function countOf(v: unknown) { return Number.isSafeInteger(v) ? nonnegative(v) : undefined }
+function timestamp(v: unknown) { return typeof v === "string" ? Date.parse(v) : NaN }
+function liveWindow(w: QuotaWindow, p: Period) {
+  const reset = timestamp(w?.resetsAt), now = Date.now(), used = w?.usedPercent
+  return reset > now && reset <= now + duration(p) + 5000 && typeof used === "number" && used > 0 && used <= 100 &&
+    typeof w.remainingPercent === "number" && Math.abs(100 - w.remainingPercent - used) < 0.001
+}
+function sameReset(a: number, b: number) { return Math.abs(a - b) <= 5000 }
+function selectedGroup(a: Account, p: Period) {
+  const mode = getAntigravityMode(a.id, "official")
+  const names = a.antigravity?.groups.filter(g => (mode === "summary" || g.name.trim() === AG_GROUP_NAMES[mode]) &&
+    g.buckets.some(b => b.window === (p === "fiveHour" ? "5h" : "weekly") && b.remainingPercent === a[p].remainingPercent && b.resetsAt === a[p].resetsAt))
+  return names?.length === 1 ? names[0].name.trim() : undefined
+}
+export function quotaForecast(a: Account, p: Period): QuotaForecast | undefined {
+  const f = a.forecasts?.[p], w = a[p]
+  if (!f || a.readError || !liveWindow(w, p) || f.used !== w.usedPercent || f.reset !== timestamp(w.resetsAt)) return undefined
+  if (f.group && f.group !== selectedGroup(a, p)) return undefined
+  return f
+}
+function projection(w: QuotaWindow, facts: Partial<QuotaForecast>, weekly?: any): QuotaForecast | undefined {
+  const used = w.usedPercent!, total = facts.total, serverTokens = countOf(weekly?.tokens)
+  const tokens = serverTokens ?? (total ? Math.round(total * 100 / used) : 0)
+  if (!Number.isSafeInteger(tokens) || tokens <= 0 || (total != null && tokens < total)) return undefined
+  const ticks = countOf(weekly?.costTicks)
+  const cost = ticks != null ? ticks / TICKS_PER_USD : facts.spent != null ? nonnegative(facts.spent * 100 / used) : undefined
+  return { ...facts, used, reset: timestamp(w.resetsAt), tokens, cost }
+}
+function parrotForecasts(a: Account, d: any, cross = false): Forecasts {
+  if (!["openai", "codex", "claude", "antigravity"].includes(a.provider)) return {}
+  const out: Forecasts = {}, ag = a.provider === "antigravity"
+  const card = d?.account?.card ?? d?.card
+  const sections = d?.usageSections ?? card?.usageSections
+  const windows = d?.windowStats ?? card?.windowStats
+  for (const p of periods) {
+    const w = a[p]
+    if (!liveWindow(w, p)) continue
+    const group = ag && cross ? selectedGroup(a, p) : undefined
+    if (ag && cross && !group) continue
+    const label = p === "fiveHour" ? "5 小时" : "7 天"
+    const matches = (Array.isArray(sections) ? sections : []).flatMap((s: any) => {
+      if (!(ag ? /^antigravityGroup\d+$/.test(s?.id) && (!group || s.title === group) : s?.id === "windows") || !Array.isArray(s.items)) return []
+      return s.items.filter((i: any) => i?.label === label && sameReset(timestamp(i.resetsAt), timestamp(w.resetsAt)))
+        .map((item: any) => ({ item, key: ag ? `${s.id}:${label}` : p }))
+    })
+    if (matches.length > 1 || (ag && !matches.length)) continue
+    const entry = matches[0], window = windows?.[entry?.key ?? p]
+    if (!entry && Array.isArray(sections) && sections.some(s => s?.id === "windows" && Array.isArray(s.items) && s.items.some((i: any) => i?.label === label))) continue
+    const remote = entry?.item ?? (Array.isArray(d?.usageWindows) ? d.usageWindows.find((i: any) => i?.name === p) : undefined)
+    if (window?.statsLoading || (remote && !sameReset(timestamp(remote.resetsAt), timestamp(w.resetsAt)))) continue
+    if (window?.since != null && !sameReset(timestamp(window.since) + duration(p), timestamp(w.resetsAt))) continue
+    if (cross && !remote && !window?.since) continue
+    if (ag && !cross && Math.abs(entry.item.usedPercent - w.usedPercent!) > 0.001) continue
+    const stats = window?.stats ?? entry?.item.local
+    const input = countOf(stats?.inputTokens), cache = countOf(stats?.cacheReadTokens), create = countOf(stats?.cacheCreationTokens)
+    const prompt = countOf(stats?.promptTokens) ?? (input != null && cache != null && create != null ? input + cache + create : undefined)
+    const output = countOf(stats?.outputTokens), total = prompt != null && output != null ? countOf(prompt + output) : undefined
+    const ticks = countOf(stats?.costTicks)
+    const spent = ticks != null && (ticks > 0 || (countOf(stats?.costedSuccess) ?? 0) > 0) ? ticks / TICKS_PER_USD : undefined
+    // Parrot's global AG weekly projection may belong to another group. For direct accounts
+    // with more recent upstream percentages use the aligned window's raw local totals instead.
+    const weekly = p === "sevenDay" && !ag && (!cross || remote?.usedPercent === w.usedPercent) ? d?.weeklyProjection ?? card?.weeklyProjection : undefined
+    const result = projection(w, { group, total, prompt, output, cache, spent, tps: nonnegative(stats?.averageTokensPerSecond) }, weekly)
+    if (result) out[p] = result
+  }
+  return out
+}
+function subForecasts(a: Account, usage: any): Forecasts {
+  const out: Forecasts = {}
+  if (usage?.error || usage?.error_code || usage?.needs_reauth || usage?.is_forbidden) return out
+  for (const p of periods) {
+    const w = a[p], remote = p === "fiveHour" ? usage?.five_hour : usage?.seven_day
+    if (!liveWindow(w, p) || !sameReset(timestamp(w.resetsAt), timestamp(remote?.resets_at))) continue
+    const stats = remote?.window_stats
+    const result = projection(w, { total: countOf(stats?.tokens), spent: nonnegative(stats?.cost) })
+    if (result) out[p] = result
+  }
+  return out
+}
+
+// Only the app requests extra lookup data. Keep it separate from widget quota snapshots,
+// with no external account names, directory rows, credentials or URLs in local storage.
+const forecastKey = (source: DataSource) => `ai_usage_forecast_${source}_v1`
+type ForecastCache = { backend: StatisticsSource; scope: number; entries: { id: string; provider: string; data: Forecasts }[] }
+function forecastCache(source: DataSource, backend: StatisticsSource) {
+  const c = Storage.get<ForecastCache>(forecastKey(source))
+  return c?.backend === backend && c.scope === accountScope(backend) ? c.entries : []
+}
+function withForecasts(accounts: Account[], source: DataSource) {
+  if (source === "parrot") return accounts
+  const entries = new Map(forecastCache(source, source === "official" ? getStatisticsSource() : source).map(e => [e.id, e]))
+  return accounts.map(a => {
+    const e = entries.get(a.id)
+    return e && e.provider === a.provider && !a.forecasts ? { ...a, forecasts: e.data } : a
+  })
+}
+function emailKey(provider: string, value: unknown) {
+  if (typeof value !== "string" || !/^[^\s@*<>]+@[^\s@*<>]+$/.test(value.trim())) return ""
+  return `${provider === "codex" ? "openai" : provider}:${value.trim().toLowerCase()}`
+}
+function directoryKey(backend: StatisticsSource, row: any) {
+  if (backend === "parrot") return emailKey(row?.provider, row?.identity)
+  if (row?.parent_account_id || !["oauth", "setup-token"].includes(row?.type)) return ""
+  return emailKey(row?.platform === "anthropic" ? "claude" : row?.platform, row?.credentials?.email || row?.extra?.email)
+}
+function uniqueIndex<T>(items: T[], keyOf: (item: T) => string) {
+  const map = new Map<string, T | null>()
+  for (const item of items) {
+    const key = keyOf(item)
+    if (key) map.set(key, map.has(key) ? null : item)
+  }
+  return map
+}
+async function forecastDirectory(backend: StatisticsSource, read: (path: string) => Promise<any>, valid: () => boolean) {
+  const rows: any[] = [], ids = new Set<string | number>()
+  const parrot = backend === "parrot"
+  for (let page = 1; page <= 100 && valid(); page++) {
+    const data = await read(parrot ? `/oauth/accounts?pageSize=50${page === 1 ? "" : `&page=${page}`}` : `/accounts?lite=true&page=${page}&page_size=100`)
+    if (!Array.isArray(data?.items)) return []
+    for (const row of data.items) {
+      const id = parrot ? row?.accountId : row?.id
+      if (ids.has(id) || (parrot ? typeof id !== "string" || !id : !Number.isSafeInteger(id) || id <= 0)) return []
+      ids.add(id)
+      rows.push(row)
+    }
+    if (parrot ? data.items.length < 50 : data.pages === page) return rows
+    if (!parrot && (!Number.isSafeInteger(data.pages) || data.pages < page)) return []
+  }
+  return [] // An incomplete directory cannot prove a unique match.
+}
+export async function refreshAppForecasts(accounts: Account[], source: DataSource, active: () => boolean, single = false) {
+  if (source === "parrot" || !active()) return
+  const official = source === "official", backend = official ? getStatisticsSource() : "sub2api"
+  const scope = accountScope(backend), rev = officialIdentityRevision, sourceRev = officialRenewalScope
+  const valid = () => active() && source === getSource() && sourceRev === officialRenewalScope && scope === accountScope(backend) &&
+    (!official || (backend === getStatisticsSource() && rev === officialIdentityRevision))
+  const targets = accounts.filter(a => !a.readError && !a.forecasts && (a.provider === "openai" || official && (a.provider === "claude" || backend === "parrot" && a.provider === "antigravity")) && periods.some(p => liveWindow(a[p], p)))
+  const entries: ForecastCache["entries"] = []
+  try {
+    if (!targets.length || !valid()) return
+    const pc = getConfig(), sc = getSub2APIConfig(), parrot = backend === "parrot"
+    if (parrot ? !pc.baseUrl || !pc.managementKey : !sc.baseUrl || !sc.adminKey) return
+    const read = async (path: string) => {
+      if (!valid()) throw Error()
+      if (!parrot) return sub2Get(sc, path)
+      let cred = Keychain.get(KEY_SESSION) || await login(pc.baseUrl!, pc.managementKey!)
+      if (!valid()) throw Error()
+      try { return await apiGet(pc.baseUrl!, path, cred) }
+      catch (e) {
+        if (!(e instanceof HttpError) || e.status !== 401 || !valid()) throw e
+        cred = await login(pc.baseUrl!, pc.managementKey!)
+        if (!valid()) throw Error()
+        return apiGet(pc.baseUrl!, path, cred)
+      }
+    }
+    const local = official ? uniqueIndex(officialAccounts(), a => emailKey(a.provider, a.email)) : null
+    if (local && !targets.some(a => local.get(emailKey(a.provider, a.name))?.id === a.id)) return
+    const directory = official ? uniqueIndex(await forecastDirectory(backend, read, valid), r => directoryKey(backend, r)) : null
+    let cursor = 0
+    const worker = async () => {
+      while (valid() && cursor < targets.length) {
+        const a = targets[cursor++], key = emailKey(a.provider, a.name), row = directory?.get(key)
+        if (official && (!key || !row || local?.get(key)?.id !== a.id)) continue
+        try {
+          let data: Forecasts
+          if (parrot) {
+            data = parrotForecasts(a, row, true)
+            if (periods.some(p => liveWindow(a[p], p) && !data[p])) {
+              const detail = await read(`/oauth/accounts/${encodeURIComponent(row.accountId)}`).catch(() => null)
+              if (detail && (detail?.account?.accountId !== row.accountId || directoryKey(backend, detail.account) !== key)) continue
+              if (detail) data = { ...data, ...parrotForecasts(a, detail, true) }
+            }
+          } else {
+            const id = official ? row.id : Number(a.id.slice(8))
+            if (!Number.isSafeInteger(id) || id <= 0 || (!official && a.id !== `sub2api:${id}`)) continue
+            const usage = await read(`/accounts/${id}/usage`)
+            data = subForecasts(a, usage)
+          }
+          if (Object.keys(data).length) entries.push({ id: a.id, provider: a.provider, data })
+        } catch { /* Optional data: failed statistics never invalidate the quota itself. */ }
+      }
+    }
+    await Promise.all([worker(), worker()])
+  } catch { /* Unsupported directory or missing permission: no cross-account fallback. */ }
+  finally {
+    if (valid()) {
+      const kept = single ? forecastCache(source, backend).filter(e => !accounts.some(a => a.id === e.id)) : []
+      Storage.set(forecastKey(source), { backend, scope, entries: [...kept, ...entries] })
+    }
+  }
+}
+
 // ---------- 解析 ----------
 function toMetric(m: any): Metric {
   const n = (v: any) => (typeof v === "number" ? v : 0)
@@ -427,7 +638,7 @@ async function fetchAll(baseUrl: string, cred: string): Promise<UsageData> {
         return { ...(old ?? { fiveHour: emptyWindow(), sevenDay: emptyWindow(), resetCredits: null }), id: a.accountId, enabled: !!a.enabled, available: !!a.available, provider: a.provider, name: String(a.displayName ?? a.identity ?? a.accountId), fiveHour: emptyWindow(), sevenDay: emptyWindow(), resetCredits: null, credits: { ...(old?.credits ?? WorkBuddyCN.unknown()), checkin: workBuddyCheckin(null, null, "Parrot详情读取失败"), error: "Parrot WorkBuddy详情读取失败，显示此前快照" }, readError: "Parrot WorkBuddy详情读取失败" }
       }
       const rc = d?.plan?.resetCreditCount ?? d?.resetCreditCount ?? d?.openai?.resetCreditCount
-      return {
+      const account: Account = {
         id: a.accountId,
         enabled: !!a.enabled,
         resetCredits: a.provider === "workbuddy" ? null : typeof rc === "number" ? rc : null,
@@ -438,6 +649,8 @@ async function fetchAll(baseUrl: string, cred: string): Promise<UsageData> {
         sevenDay: a.provider === "workbuddy" ? emptyWindow() : toWindow(d?.usageWindows, "sevenDay"),
         ...(a.provider === "workbuddy" ? { credits: WorkBuddyCN.parrot(d?.workbuddy, prevById.get(a.accountId)?.credits) } : {}),
       }
+      account.forecasts = parrotForecasts(account, d)
+      return account
     })
   )
   // Claude 在前，其余按名称
@@ -590,13 +803,15 @@ export function mapSub2APIAccount(row: any, usage: any, credits: any): Account {
     const w = rateWindow(seconds)
     return sub2Window({ utilization: w?.used_percent, resets_at: typeof w?.reset_at === "number" && Number.isFinite(w.reset_at) ? (Number.isFinite(new Date(w.reset_at * 1000).getTime()) ? new Date(w.reset_at * 1000).toISOString() : null) : null })
   }
-  return { id: `sub2api:${row.id}`, name: String(row.name ?? row.id), provider: codex ? "openai" : "claude",
+  const account: Account = { id: `sub2api:${row.id}`, name: String(row.name ?? row.id), provider: codex ? "openai" : "claude",
     enabled: row.status !== "disabled", available: row.status === "active" && row.schedulable !== false && usage?.is_forbidden !== true,
     planName: codex ? codexPlan(usage?.plan_type) : claudePlan(usage?.subscription_type),
     fiveHour: codex ? codexWindow(18000) : sub2Window(usage?.five_hour), sevenDay: codex ? codexWindow(604800) : sub2Window(usage?.seven_day),
     resetCredits: sub2Count(codex ? usage?.rate_limit_reset_credits?.available_count : credits?.available_count),
     resetUnsupported: row.type === "setup-token",
     resetExpiries: resetExpiries(cardInventory(codex ? usage?.rate_limit_reset_credits : credits, "sub2api", !codex)) }
+  if (!codex) account.forecasts = subForecasts(account, usage)
+  return account
 }
 async function loadSub2APIQuota(): Promise<LoadResult> {
   const scope = accountScope("sub2api")
@@ -633,6 +848,8 @@ async function loadSub2APIQuota(): Promise<LoadResult> {
       }
       const account = mapSub2APIAccount(row, usage, credits)
       if (row.platform === "antigravity" && (quotaFailed || usage?.error_code || usage?.error || usage?.needs_reauth)) { account.readError = "Sub2API Antigravity额度读取失败，可重试"; if (old) account.antigravity = old.antigravity; if (!quotaFailed) errors.push(`${id}额度：Antigravity管理接口返回降级状态`) }
+      // Mark reused quota windows as ineligible for a new projection.
+      if (quotaFailed && row.platform === "openai") account.forecasts = {}
       if (quotaFailed && old) { account.planName = old.planName; account.fiveHour = old.fiveHour; account.sevenDay = old.sevenDay; if (row.platform === "openai") { account.resetCredits = old.resetCredits; account.resetExpiries = old.resetExpiries } }
       keepResetDates(account, old)
       accounts.push(account)
@@ -640,13 +857,13 @@ async function loadSub2APIQuota(): Promise<LoadResult> {
     if (accountScope("sub2api") !== scope || !sameSub2Config(cfg)) return { data: null, stale: false, error: "Sub2API额度配置已改变" }
     const data: UsageData = { today: null, month: null, todayByFamily: {}, monthByFamily: {}, accounts: syncAccountOrder(accounts, "sub2api"), fetchedAt: errors.length && cached ? cached.fetchedAt : Date.now() }
     Storage.set(KEY_SUB_CACHE, data); Storage.set(KEY_SUB_CARDS, cards)
-    return { data, stale: errors.length > 0, error: errors.length ? errors.join("；") : null }
+    return { data, stale: errors.length > 0, error: errors.length ? errors.join("；") : null, ...(errors.length ? { partialRefresh: true } : {}) }
   } catch (e: any) {
     return { data: accountScope("sub2api") === scope && sameSub2Config(cfg) ? fallback : null, stale: accountScope("sub2api") === scope && sameSub2Config(cfg) && !!fallback,
       error: typeof e?.message === "string" && e.message.startsWith("Sub2API") ? e.message : "Sub2API账号列表网络或解析失败" }
   }
 }
-// Detail refresh never calls a list/full-source loader or statistics endpoint.
+// The quota read is target-only. Optional app-side forecast matching happens after it succeeds.
 export type AccountRefreshResult = { account: Account | null; error: string | null }
 class DetailRefreshError extends Error {}
 function officialDetailCredential(account: Account): unknown {
@@ -709,6 +926,7 @@ export async function refreshAccount(id: string, source: DataSource, scope = acc
         sevenDay: old.provider === "workbuddy" ? emptyWindow() : toWindow(detail?.usageWindows, "sevenDay"), resetCredits: old.provider === "workbuddy" ? null : typeof rc === "number" ? rc : null,
         ...(old.provider === "workbuddy" ? { credits: WorkBuddyCN.parrot(detail?.workbuddy, old.credits) } : {}) }
       delete account.readError
+      account.forecasts = parrotForecasts(account, detail)
     } else {
       if (!sc.baseUrl || !sc.adminKey) throw new DetailRefreshError("Sub2API额度未配置")
       const n = Number(id.replace(/^sub2api:/, ""))
@@ -746,7 +964,7 @@ export async function refreshAccount(id: string, source: DataSource, scope = acc
     // Merge into the LATEST snapshot synchronously, never the pre-request full snapshot.
     const latest = Storage.get<UsageData>(key)
     if (source !== "official" && !latest?.accounts.some(a => a.id === id)) throw new DetailRefreshError("当前账号已不在本机缓存中")
-    const next = { ...old, ...account }
+    const next = { ...old, ...account, forecasts: account.forecasts }
     if (account.resetCredits !== old.resetCredits && !account.resetExpiries) delete next.resetExpiries
     keepResetDates(next, old)
     if (!nonFatalAntigravity) delete next.readError
@@ -904,7 +1122,7 @@ export function managementAccounts(knownOfficial?: ReturnType<typeof officialAcc
     fiveHour: { usedPercent: null, remainingPercent: null, resetsAt: null },
     sevenDay: { usedPercent: null, remainingPercent: null, resetsAt: null }, resetCredits: null,
   })
-  return sort ? sortAccounts(list, "official") : list
+  return withForecasts(sort ? sortAccounts(list, "official") : list, "official")
 }
 function officialSnapshot(accounts = officialAccounts(), sort = true): UsageData | null {
   const cache = Storage.get<UsageData>(CACHE)
@@ -927,6 +1145,8 @@ export function logoutOfficial(id: string) {
   else if (id.startsWith("deepseek:")) { if (!Keychain.set(DS_KEY, JSON.stringify(dsCredentials().filter(x => x.id !== id)))) throw new Error("DeepSeek钥匙串保存失败"); changeDetailIdentity(id) }
   else if (id.startsWith("claude:")) { logoutClaude(id); forgetRenewalCooldown("Claude", id) }
   else { persist(credentials().filter(x => x.id !== id)); forgetCodexRenewal(id); forgetRenewalCooldown("Codex", id) }
+  const forecasts = Storage.get<ForecastCache>(forecastKey("official"))
+  if (forecasts) Storage.set(forecastKey("official"), { ...forecasts, entries: forecasts.entries.filter(e => e.id !== id) })
   saveWidgetName(id, "", "official")
   const cache = officialSnapshot()
   if (cache) Storage.set(CACHE, { ...cache, accounts: cache.accounts.filter(a => a.id !== id) })

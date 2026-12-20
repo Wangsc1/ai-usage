@@ -22,7 +22,7 @@ function runtime(source,provider,mode='oauth'){
   Keychain:{get:k=>kc.get(k)||null,set:(k,v)=>{if(saveFailure&&k===key){if(saveFailure==='throw')throw Error('SECRET-keychain');return false}kc.set(k,v);return true},remove:k=>kc.delete(k)},
   fetch:async(u,o={})=>{calls.push({u,o});if(hold){const pending=hold;hold=null;await pending}if(fail)throw Error('SECRET-fixture-transport');return handler(u,o)}
  })
- function load(name){if(modules[name])return modules[name].exports;let source=fs.readFileSync(path.join(root,name),'utf8');if(name==='index.tsx')source=source.replace(/\nrun\(\)\s*$/,'\nexport { WidgetNamePage }');if(name==='widget.tsx')source=source.replace(/\nrun\(\)\s*$/,'\nexport { run as runWidget }');const out=ts.transpileModule(source,{fileName:name,compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,jsxImportSource:'scripting'},reportDiagnostics:true});assert.equal(out.diagnostics.filter(d=>d.category===ts.DiagnosticCategory.Error).length,0);const m=modules[name]={exports:{}},jsx=(type,props,key)=>({type,props,key});vm.runInContext(`(function(require,module,exports){${out.outputText}\n})`,context)(n=>n==='scripting'?scripting:n==='scripting/jsx-runtime'?{jsx,jsxs:jsx,Fragment:'Fragment'}:load(n.slice(2)+(fs.existsSync(path.join(root,n.slice(2)+'.tsx'))?'.tsx':'.ts')),m,m.exports);return m.exports}
+ function load(name){if(modules[name])return modules[name].exports;let source=fs.readFileSync(path.join(root,name),'utf8');if(name==='index.tsx')source=source.replace(/\nrun\(\)\s*$/,'\nexport { WidgetNamePage, AccountDashboardMeta }');if(name==='widget.tsx')source=source.replace(/\nrun\(\)\s*$/,'\nexport { run as runWidget }');const out=ts.transpileModule(source,{fileName:name,compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,jsxImportSource:'scripting'},reportDiagnostics:true});assert.equal(out.diagnostics.filter(d=>d.category===ts.DiagnosticCategory.Error).length,0);const m=modules[name]={exports:{}},jsx=(type,props,key)=>({type,props,key});vm.runInContext(`(function(require,module,exports){${out.outputText}\n})`,context)(n=>n==='scripting'?scripting:n==='scripting/jsx-runtime'?{jsx,jsxs:jsx,Fragment:'Fragment'}:load(n.slice(2)+(fs.existsSync(path.join(root,n.slice(2)+'.tsx'))?'.tsx':'.ts')),m,m.exports);return m.exports}
  const api=load('api.ts'),app=load('index.tsx'),widget=load('widget.tsx')
  api.saveConfig('https://parrot.fixture.invalid','FIXTURE-MGMT');kc.set('parrot_session_credential','FIXTURE-SESSION');api.saveSub2APIConfig('https://sub.fixture.invalid','FIXTURE-ADMIN','Asia/Shanghai');api.saveSource(source)
  const key=provider==='openai'?'ai_usage_official_oauth_v1':provider==='claude'?'ai_usage_claude_oauth_v1':provider==='deepseek'?'ai_usage_deepseek_credentials_v1':provider==='workbuddy'?'ai_usage_workbuddy_cn_cli_v1':'ai_usage_antigravity_oauth_v1'
@@ -80,7 +80,8 @@ function runtime(source,provider,mode='oauth'){
  const props={account:old,source,expectedScope:api.accountScope(source),onSaved:()=>saved++}
  const render=()=>{hook=0;return walk(app.WidgetNamePage(props))}
  const button=()=>render().find(n=>n?.type==='Form').props.toolbar.primaryAction
- return {api,store,kc,key,cacheKey,id,old,other,snapshot,calls,credential,groups,render,button,props,context,response,handler:()=>handler,setHandler:f=>{handler=f},fail:v=>{fail=v},saveFailure:v=>{saveFailure=v},hold:()=>{hold=new Promise(r=>release=r);return()=>release()},counts:()=>({reloads,saved,dismissed}),flush:async()=>{for(let i=0;i<40;i++)await Promise.resolve()},advance:ms=>{now+=ms},unmount:()=>{effects.map(f=>f()).filter(f=>typeof f==='function').forEach(f=>f())},widget,families}
+ const meta=acc=>walk(app.AccountDashboardMeta({acc})).filter(n=>typeof n==='string').join(' ')
+ return {api,meta,store,kc,key,cacheKey,id,old,other,snapshot,calls,credential,groups,render,button,props,context,response,handler:()=>handler,setHandler:f=>{handler=f},fail:v=>{fail=v},saveFailure:v=>{saveFailure=v},hold:()=>{hold=new Promise(r=>release=r);return()=>release()},counts:()=>({reloads,saved,dismissed}),flush:async()=>{for(let i=0;i<40;i++)await Promise.resolve()},advance:ms=>{now+=ms},unmount:()=>{effects.map(f=>f()).filter(f=>typeof f==='function').forEach(f=>f())},widget,families}
 }
 const clone=x=>JSON.parse(JSON.stringify(x)),text=r=>r.render().filter(n=>typeof n==='string').join(' ')
 async function successful(r){
@@ -363,6 +364,8 @@ async function resetCardCases(){
 async function codexDiagnosticCases(){
  const r=runtime('official','openai'),main=(seconds,used)=>({limit_window_seconds:seconds,used_percent:used}),
   extra={limit_name:'SECRET-LABEL',metered_feature:'SECRET-ID',rate_limit:{primary_window:main(900,42),secondary_window:main(604800,0)}}
+ // Isolate upstream diagnostics from optional manager forecasts.
+ r.api.clearConfig()
  const cached=()=>r.store.get(r.cacheKey).accounts[1]
  async function refresh(raw){
   const n=r.calls.length
@@ -435,7 +438,86 @@ async function planCases(){
  }
  console.log('PASS plan refresh: three sources, real input override survives plan change, blank save returns to latest plan without network')
 }
+async function forecastCases(){
+ const now=1800000000000,iso=t=>new Date(t).toISOString(),five=iso(now+3600000),week=iso(now+604800000-5100000)
+ const stats={promptTokens:92300000,cacheReadTokens:92000000,cacheCreationTokens:0,inputTokens:300000,outputTokens:78900,costTicks:827640000000,averageTokensPerSecond:33.9}
+ const windows=[{name:'fiveHour',usedPercent:20,remainingPercent:80,resetsAt:five},{name:'sevenDay',usedPercent:8,remainingPercent:92,resetsAt:week}]
+ const card={windowStats:{fiveHour:{stats:{...stats,promptTokens:10000,cacheReadTokens:5000,outputTokens:500,costTicks:0}},sevenDay:{since:iso(now-5100000),stats}},
+  usageSections:[{id:'windows',items:windows.map((w,i)=>({...w,label:i?'7 天':'5 小时'}))}],weeklyProjection:{tokens:1154736250,costTicks:10345500000000}}
+ const usage={five_hour:{utilization:20,resets_at:five,window_stats:{tokens:4200,cost:0.36}},seven_day:{utilization:8,resets_at:week,window_stats:{tokens:92378900,cost:82.764,user_cost:999}}}
+ const official={rate_limit:{primary_window:{limit_window_seconds:604800,used_percent:8,reset_at:Date.parse(week)/1000}},rate_limit_reset_credits:{available_count:0}}
+ const bar=r=>r.meta(r.api.managementAccounts().find(a=>a.id===r.id))
+ const sample='7d 额度预测 1.2B（$1,034.55）'
+ const parrotDetails=r=>{
+  assert.ok(bar(r).includes(sample),bar(r));assert.ok(text(r).includes(sample),text(r))
+  assert.doesNotMatch(bar(r),/缓存 |t\/s|↑|↓|82\.76/)
+  for(const field of ['↑92.3M','↓78.9K','缓存 92.0M（99.7%）','均 33.9 t/s','$82.76'])assert.ok(text(r).includes(field),text(r))
+ }
+ {
+  const r=runtime('parrot','claude');r.api.saveStatisticsSource('sub2api')
+  const detail={...clone(card),usageWindows:clone(windows),localStats:{promptTokens:999999999},resetCreditCount:0}
+  r.setHandler(()=>r.response(200,{data:detail}));await r.button().props.action();assert.equal(r.calls.length,1);parrotDetails(r)
+  assert.ok(bar(r).includes('5h 额度预测 52.5K'));assert.doesNotMatch(text(r),/\$0.00/)
+  detail.usageWindows[0].usedPercent=0;detail.usageWindows[0].remainingPercent=100;detail.windowStats.sevenDay.statsLoading=true
+  await r.button().props.action();assert.doesNotMatch(text(r)+bar(r),/额度预测/)
+  detail.windowStats.sevenDay.statsLoading=false;detail.windowStats.sevenDay.since=iso(now-4000000)
+  await r.button().props.action();assert.doesNotMatch(text(r)+bar(r),/额度预测/)
+ }
+ for(const backend of ['parrot','sub2api']){
+  const r=runtime('official','openai');r.api.saveStatisticsSource(backend)
+  const row=backend==='parrot'?{provider:'openai',accountId:'openai:remote',identity:'TARGET@example.test',card:clone(card)}:{platform:'openai',type:'oauth',id:71,credentials:{email:r.old.name,access_token:'SECRET-NO-CACHE'}}
+  let items=[row],fail=false,remote=clone(usage)
+  r.setHandler((u,o)=>{
+   if(u.endsWith('/wham/usage'))return r.response(200,official)
+   if(fail)return r.response(503)
+   if(u.includes('pageSize=50'))return r.response(200,{data:{items}})
+   if(u.includes('lite=true'))return r.response(200,{code:0,data:{items,pages:1}})
+   if(u.endsWith('/accounts/71/usage'))return r.response(200,{code:0,data:remote})
+   throw Error('unmatched URL')
+  })
+  await r.button().props.action();assert.ok(bar(r).includes(sample),bar(r));assert.doesNotMatch(text(r)+bar(r),/5h 额度预测/)
+  assert.equal(r.calls.length,backend==='parrot'?2:3);assert.doesNotMatch(JSON.stringify([...r.store]),/SECRET-NO-CACHE/)
+  assert.doesNotMatch(JSON.stringify(r.calls.slice(1)),/target@|Bearer fixture\.|ChatGPT-Account-ID|FIXTURE-TARGET|FIXTURE-REFRESH/)
+  if(backend==='parrot')parrotDetails(r);else{assert.match(text(r),/已用 92\.4M tokens/);assert.doesNotMatch(text(r),/999\.00|均 |↑|↓/)}
+  const a=r.api.cachedAccounts().find(a=>a.id===r.id);assert.equal(r.api.quotaForecast({...a,sevenDay:{...a.sevenDay,usedPercent:9,remainingPercent:91}},'sevenDay'),undefined)
+  r.api.saveStatisticsSource(backend==='parrot'?'sub2api':'parrot');assert.doesNotMatch(bar(r),/额度预测/);r.api.saveStatisticsSource(backend)
+  items=[row,{...row,accountId:'openai:other',id:72}];const n=r.calls.length;await r.button().props.action();assert.equal(r.calls.length,n+2);assert.doesNotMatch(text(r)+bar(r),/额度预测/)
+  items=[row];if(backend==='parrot'){row.card.usageSections[0].items[1].resetsAt=five;row.card.windowStats.sevenDay.since=iso(now-6000000)}else remote.seven_day.resets_at=five
+  await r.button().props.action();assert.doesNotMatch(text(r)+bar(r),/额度预测/)
+  fail=true;await r.button().props.action();assert.match(text(r),/剩余额度 92%/);assert.doesNotMatch(text(r),/额度预测|读取失败/)
+ }
+ for(const provider of ['openai','claude']){
+  const r=runtime('sub2api',provider),base=r.handler();r.setHandler((u,o)=>u.endsWith('/1/usage')?r.response(200,{code:0,data:usage}):u.endsWith('/1/quota')?r.response(200,{code:0,data:official}):base(u,o))
+  await r.button().props.action();assert.ok(text(r).includes(sample),text(r));assert.ok(bar(r).includes(sample));assert.equal(r.calls.filter(x=>x.u.endsWith('/1/usage')).length,1)
+  if(provider==='claude')assert.ok(bar(r).includes('5h 额度预测 21.0K（$1.80）'))
+  r.advance(604800000);assert.doesNotMatch(bar(r)+text(r),/额度预测/)
+ }
+ // Full app refresh: one directory, same mailbox across providers, no alias matching,
+ // a differing upstream percentage uses the current official window, not a stale projection.
+ {
+  const r=runtime('official','openai'),a={...r.old,sevenDay:{...windows[1],usedPercent:16,remainingPercent:84},fiveHour:{...windows[0]}}
+  r.store.get(r.cacheKey).accounts[1]=a
+  const items=[{accountId:'wrong',provider:'claude',identity:a.name,card},{accountId:'x',identity:'DIFFERENT@example.test',provider:'openai',displayName:a.name,card},{accountId:'right',identity:a.name,provider:'openai',card}]
+  r.setHandler(()=>r.response(200,{data:{items}}))
+  await r.api.refreshAppForecasts([a,r.other],'official',()=>true)
+  assert.equal(r.calls.length,1);assert.match(bar(r),/5h 额度预测 52.5K/);assert.match(bar(r),/7d 额度预测 577.4M（\$517.28）/)
+  const release=r.hold(),pending=r.api.refreshAppForecasts([a],'official',()=>true)
+  r.api.saveConfig('https://new.fixture.invalid','other');release();await pending
+  assert.doesNotMatch(bar(r),/额度预测/);assert.ok(!r.store.has('ai_usage_forecast_official_v1'))
+ }
+ {
+  const r=runtime('official','antigravity'),names=['Gemini Models','Claude and GPT models']
+  const a={...r.old,antigravity:{groups:names.map((name,i)=>({name,buckets:[{window:'weekly',remainingPercent:i?96:92,resetsAt:week}]}))}}
+  const agCard={weeklyProjection:{tokens:9876543210},usageSections:names.map((title,i)=>({id:`antigravityGroup${i}`,title,items:[{...windows[1],label:'7 天',local:stats}]}))}
+  r.store.get(r.cacheKey).accounts[1]=a
+  r.setHandler(()=>r.response(200,{data:{items:[{accountId:'ag',provider:'antigravity',identity:a.name,card:agCard}]}}))
+  await r.api.refreshAppForecasts([r.api.projectAntigravityAccount(a,'official')],'official',()=>true)
+  assert.ok(bar(r).includes(sample),bar(r));r.api.saveAntigravityMode(a.id,'claude_gpt','official');assert.doesNotMatch(bar(r),/额度预测/)
+ }
+ console.log('PASS 2.02: account bar and detail, screenshot amounts, Parrot and Sub2API native + official lookup, no duplicate accounts, rollover, missing stats or credential copies')
+}
 async function main(){
+ await forecastCases()
  await planCases()
  await codexDiagnosticCases()
  await resetCardCases()

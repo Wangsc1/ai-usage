@@ -3,7 +3,7 @@ import {
   SecureField, SVG, Image, Text, TextField, Widget, WebView, VStack, ZStack, useState, useEffect,
   ScrollView, LazyVGrid, ReorderableForEach, Rectangle, RoundedRectangle, modifiers, useObservable,
 } from "scripting"
-import { VERSION, Account, accountPlan, isWeeklyOnly, inspectResetCards, ResetExpiry, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd } from "./api"
+import { VERSION, Account, QuotaForecast, quotaForecast, refreshAppForecasts, accountPlan, isWeeklyOnly, inspectResetCards, ResetExpiry, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd } from "./api"
 import { officialAccounts, logoutOfficial, addDeepSeekAccount, ANTIGRAVITY_MODES, AntigravityMode, getAntigravityMode, saveAntigravityMode, projectAntigravityAccount, antigravityModeHint, requestAntigravityWidgetProjection, AntigravityLogin, beginAntigravityLogin, finishAntigravityLogin, cancelAntigravityLogin, CodexBrowserLogin, beginCodexBrowserLogin, finishCodexBrowserLogin, cancelCodexBrowserLogin, WorkBuddyLogin, beginWorkBuddyLogin, finishWorkBuddyLogin, cancelWorkBuddyLogin, ClaudeLogin, beginClaudeLogin, finishClaudeLogin, cancelClaudeLogin, claudeCooldownUntil, claudeCooldownMessage, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyUsed, fmtWorkBuddyCheckin } from "./api"
 
 // Modern ForEach uses Observable data + builder + editActions="move" (views/for_each).
@@ -180,6 +180,26 @@ function ProviderMark({ provider, size = ICON_SIZE }: { provider: string; size?:
   if (code) return <SVG code={code} resizable frame={{ width: size, height: size }} />
   return <Image systemName="sparkle" font={size * 0.85} foregroundStyle={SUB} frame={{ width: size, height: size }} />
 }
+function forecastTokens(n: number) {
+  const scale = n >= 1e9 ? 1e9 : n >= 1e6 ? 1e6 : n >= 1e3 ? 1e3 : 1
+  return scale === 1 ? String(n) : (n / scale).toFixed(1) + (scale === 1e9 ? "B" : scale === 1e6 ? "M" : "K")
+}
+function forecastMoney(n: number) {
+  return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+function forecastText(f: QuotaForecast, label: string) {
+  return `${label} 额度预测 ${forecastTokens(f.tokens)}${f.cost == null ? "" : `（${forecastMoney(f.cost)}）`}`
+}
+function forecastDetails(f: QuotaForecast) {
+  const metrics = []
+  if (f.prompt != null) metrics.push(`↑${forecastTokens(f.prompt)}`)
+  if (f.output != null) metrics.push(`↓${forecastTokens(f.output)}`)
+  if (f.prompt == null && f.total != null) metrics.push(`已用 ${forecastTokens(f.total)} tokens`)
+  if (f.cache != null) metrics.push(`缓存 ${forecastTokens(f.cache)}${f.prompt && f.cache <= f.prompt ? `（${(100 * f.cache / f.prompt).toFixed(1)}%）` : ""}`)
+  if (f.tps != null) metrics.push(`均 ${f.tps.toFixed(1)} t/s`)
+  if (f.spent != null) metrics.push(forecastMoney(f.spent))
+  return metrics.join(" · ")
+}
 function MiniQuotaBlock({ label, remaining, resetsAt, fmt, muted = false }: { label: string; remaining: number | null; resetsAt: string | null; fmt: (iso: string | null) => string; muted?: boolean }) {
   const countdown = fmt(resetsAt)
   const showReset = countdown !== "--"
@@ -235,11 +255,14 @@ function AccountDashboardMeta({ acc }: { acc?: Account }) {
     </VStack> : <Text font={11} foregroundStyle={b?.error || acc.readError ? ORANGE : SUB} lineLimit={1}>{b?.error || acc.readError || "点此查看详情或设置小组件名"}</Text>
   }
   if (acc && (acc.fiveHour?.remainingPercent != null || acc.sevenDay?.remainingPercent != null)) {
+    const five = quotaForecast(acc, "fiveHour"), seven = quotaForecast(acc, "sevenDay")
+    const prediction = [five && forecastText(five, "5h"), seven && forecastText(seven, "7d")].filter(Boolean).join("\n")
     return <VStack alignment="leading" spacing={4}>
       <HStack spacing={14}>
         {!isWeeklyOnly(acc) ? <MiniQuotaBlock label="5h" remaining={acc.fiveHour?.remainingPercent ?? null} resetsAt={acc.fiveHour?.resetsAt ?? null} fmt={fmtReset} muted={exhausted} /> : null}
         <MiniQuotaBlock label="7d" remaining={acc.sevenDay?.remainingPercent ?? null} resetsAt={acc.sevenDay?.resetsAt ?? null} fmt={fmtResetDays} muted={exhausted} />
       </HStack>
+      {prediction ? <Text font={11} foregroundStyle={SUB} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{prediction}</Text> : null}
       {acc.readError ? <Text font={11} foregroundStyle={ORANGE} lineLimit={1}>{acc.readError}</Text> : null}
     </VStack>
   }
@@ -424,6 +447,9 @@ function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: 
       if (!active()) return
       setRefreshError(result.error ?? "")
       if (result.account) {
+        const current = () => active() && accountIdentityRevision(account.id) === identity && accountScope(source) === scope && getSource() === source
+        await refreshAppForecasts([result.account], source, current, true).catch(() => {})
+        if (!current()) return
         setRefreshed(result.account); onSaved()
         try { await Widget.reloadAll() } catch { if (active()) setRefreshError("账号已更新，小组件同步失败，请稍后重试") }
       }
@@ -648,6 +674,8 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
     <Section header={<Text>额度窗口</Text>}>
       {([["5 h", account.fiveHour, fmtReset], ["7 d", account.sevenDay, fmtResetDays]] as const).slice(isWeeklyOnly(account) ? 1 : 0).map(([label, w, fmtCountdown]) => {
         const remaining = typeof w?.remainingPercent === "number" && Number.isFinite(w.remainingPercent) ? w.remainingPercent : null
+        const forecast = quotaForecast(account, label === "5 h" ? "fiveHour" : "sevenDay")
+        const details = forecast && forecastDetails(forecast)
         const countdown = fmtCountdown(w?.resetsAt ?? null)
         const showCountdown = countdown !== "--"
         return <VStack key={label} alignment="leading" spacing={6} padding={{ vertical: 4 }}>
@@ -658,6 +686,8 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
             {showCountdown ? <Pill text={countdown} /> : null}
           </HStack>
           <MiniQuotaBar remaining={remaining} count={20} height={5} muted={exhausted} />
+          {details ? <Text font={12} foregroundStyle={SUB} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{details}</Text> : null}
+          {forecast ? <Text font={13} fontWeight="medium" foregroundStyle={FG} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{forecastText(forecast, label === "5 h" ? "5h" : "7d")}</Text> : null}
           <DetailKV label="已用额度" value={percent(w?.usedPercent)} mono />
           <DetailKV label="重置时间" value={cnTime(w?.resetsAt)} mono />
         </VStack>
@@ -1027,8 +1057,10 @@ function SettingsView() {
     setBusy(true)
     try {
       const r = await loadUsage()
+      const current = () => auth.alive && getSource() === requestSource && accountScope(requestSource) === requestScope && getStatisticsSource() === requestStats
+      if (r.data && (!r.stale || r.partialRefresh) && current()) await refreshAppForecasts(r.data.accounts, requestSource, current).catch(() => {})
       // A late refresh from the previous source must not replace this source's account list.
-      if (!auth.alive || getSource() !== requestSource || accountScope(requestSource) !== requestScope || getStatisticsSource() !== requestStats) return false
+      if (!current()) return false
       if (testTarget) {
         const quotaErr = requestSource === testTarget ? r.error : null
         const statsErr = requestStats === testTarget ? (r.data?.statistics?.error ?? r.statisticsError ?? null) : null
