@@ -187,8 +187,8 @@ function forecastTokens(n: number) {
 function forecastMoney(n: number) {
   return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
-function forecastText(f: QuotaForecast, label: string) {
-  return `${label} 额度预测 ${forecastTokens(f.tokens)}${f.cost == null ? "" : `（${forecastMoney(f.cost)}）`}`
+function forecastText(f: QuotaForecast) {
+  return `7d 额度预测 ${forecastTokens(f.tokens)}${f.cost == null ? "" : ` · ${forecastMoney(f.cost)}`}`
 }
 function forecastDetails(f: QuotaForecast) {
   const metrics = []
@@ -255,15 +255,14 @@ function AccountDashboardMeta({ acc }: { acc?: Account }) {
     </VStack> : <Text font={11} foregroundStyle={b?.error || acc.readError ? ORANGE : SUB} lineLimit={1}>{b?.error || acc.readError || "点此查看详情或设置小组件名"}</Text>
   }
   if (acc && (acc.fiveHour?.remainingPercent != null || acc.sevenDay?.remainingPercent != null)) {
-    const five = quotaForecast(acc, "fiveHour"), seven = quotaForecast(acc, "sevenDay")
-    const prediction = [five && forecastText(five, "5h"), seven && forecastText(seven, "7d")].filter(Boolean).join("\n")
+    const prediction = quotaForecast(acc)
     // The 11pt prediction has 1pt less visible inset than the quota header above the bar.
     return <VStack alignment="leading" spacing={prediction ? 5 : 4}>
       <HStack spacing={14}>
         {!isWeeklyOnly(acc) ? <MiniQuotaBlock label="5h" remaining={acc.fiveHour?.remainingPercent ?? null} resetsAt={acc.fiveHour?.resetsAt ?? null} fmt={fmtReset} muted={exhausted} /> : null}
         <MiniQuotaBlock label="7d" remaining={acc.sevenDay?.remainingPercent ?? null} resetsAt={acc.sevenDay?.resetsAt ?? null} fmt={fmtResetDays} muted={exhausted} />
       </HStack>
-      {prediction ? <Text font={11} foregroundStyle={SUB} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{prediction}</Text> : null}
+      {prediction ? <Text font={11} foregroundStyle={SUB} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{forecastText(prediction)}</Text> : null}
       {acc.readError ? <Text font={11} foregroundStyle={ORANGE} lineLimit={1}>{acc.readError}</Text> : null}
     </VStack>
   }
@@ -675,7 +674,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
     <Section header={<Text>额度窗口</Text>}>
       {([["5 h", account.fiveHour, fmtReset], ["7 d", account.sevenDay, fmtResetDays]] as const).slice(isWeeklyOnly(account) ? 1 : 0).map(([label, w, fmtCountdown]) => {
         const remaining = typeof w?.remainingPercent === "number" && Number.isFinite(w.remainingPercent) ? w.remainingPercent : null
-        const forecast = quotaForecast(account, label === "5 h" ? "fiveHour" : "sevenDay")
+        const forecast = label === "7 d" ? quotaForecast(account) : undefined
         const details = forecast && forecastDetails(forecast)
         const countdown = fmtCountdown(w?.resetsAt ?? null)
         const showCountdown = countdown !== "--"
@@ -687,8 +686,9 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
             {showCountdown ? <Pill text={countdown} /> : null}
           </HStack>
           <MiniQuotaBar remaining={remaining} count={20} height={5} muted={exhausted} />
+          {forecast ? <Rectangle fill={DIVIDER} frame={{ maxWidth: "infinity", height: 1 }} /> : null}
           {details ? <Text font={12} foregroundStyle={SUB} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{details}</Text> : null}
-          {forecast ? <Text font={13} fontWeight="medium" foregroundStyle={FG} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{forecastText(forecast, label === "5 h" ? "5h" : "7d")}</Text> : null}
+          {forecast ? <Text font={13} fontWeight="medium" foregroundStyle={FG} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{forecastText(forecast)}</Text> : null}
         </VStack>
       })}
     </Section>

@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "2.03"
+export const VERSION = "2.04"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -381,36 +381,34 @@ async function apiGet(baseUrl: string, path: string, cred: string): Promise<any>
 const KEY_CREDITS = "ai_usage_reset_credits_v1"
 
 // A full-window projection is not a remaining allowance. Never use calendar/month/account totals.
-type Period = "fiveHour" | "sevenDay"
-const periods: Period[] = ["fiveHour", "sevenDay"]
-const duration = (p: Period) => p === "fiveHour" ? 18000000 : 604800000
+const WEEK_MS = 7 * 86400000
 export type QuotaForecast = {
   reset: number; used: number; tokens: number; cost?: number
   total?: number; prompt?: number; output?: number; cache?: number; tps?: number; spent?: number
   group?: string
 }
-type Forecasts = Partial<Record<Period, QuotaForecast>>
+type Forecasts = { sevenDay?: QuotaForecast }
 function nonnegative(v: unknown): number | undefined {
   return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined
 }
 function countOf(v: unknown) { return Number.isSafeInteger(v) ? nonnegative(v) : undefined }
 function timestamp(v: unknown) { return typeof v === "string" ? Date.parse(v) : NaN }
-function liveWindow(w: QuotaWindow, p: Period) {
+function liveWeek(w: QuotaWindow) {
   const reset = timestamp(w?.resetsAt), now = Date.now(), used = w?.usedPercent
-  return reset > now && reset <= now + duration(p) + 5000 && typeof used === "number" && used > 0 && used <= 100 &&
+  return reset > now && reset <= now + WEEK_MS + 5000 && typeof used === "number" && used > 0 && used <= 100 &&
     typeof w.remainingPercent === "number" && Math.abs(100 - w.remainingPercent - used) < 0.001
 }
 function sameReset(a: number, b: number) { return Math.abs(a - b) <= 5000 }
-function selectedGroup(a: Account, p: Period) {
+function selectedGroup(a: Account) {
   const mode = getAntigravityMode(a.id, "official")
   const names = a.antigravity?.groups.filter(g => (mode === "summary" || g.name.trim() === AG_GROUP_NAMES[mode]) &&
-    g.buckets.some(b => b.window === (p === "fiveHour" ? "5h" : "weekly") && b.remainingPercent === a[p].remainingPercent && b.resetsAt === a[p].resetsAt))
+    g.buckets.some(b => b.window === "weekly" && b.remainingPercent === a.sevenDay.remainingPercent && b.resetsAt === a.sevenDay.resetsAt))
   return names?.length === 1 ? names[0].name.trim() : undefined
 }
-export function quotaForecast(a: Account, p: Period): QuotaForecast | undefined {
-  const f = a.forecasts?.[p], w = a[p]
-  if (!f || a.readError || !liveWindow(w, p) || f.used !== w.usedPercent || f.reset !== timestamp(w.resetsAt)) return undefined
-  if (f.group && f.group !== selectedGroup(a, p)) return undefined
+export function quotaForecast(a: Account): QuotaForecast | undefined {
+  const f = a.forecasts?.sevenDay, w = a.sevenDay
+  if (!f || a.readError || !liveWeek(w) || f.used !== w.usedPercent || f.reset !== timestamp(w.resetsAt)) return undefined
+  if (f.group && f.group !== selectedGroup(a)) return undefined
   return f
 }
 function projection(w: QuotaWindow, facts: Partial<QuotaForecast>, weekly?: any): QuotaForecast | undefined {
@@ -423,54 +421,47 @@ function projection(w: QuotaWindow, facts: Partial<QuotaForecast>, weekly?: any)
 }
 function parrotForecasts(a: Account, d: any, cross = false): Forecasts {
   if (!["openai", "codex", "claude", "antigravity"].includes(a.provider)) return {}
-  const out: Forecasts = {}, ag = a.provider === "antigravity"
+  const ag = a.provider === "antigravity"
   const card = d?.account?.card ?? d?.card
   const sections = d?.usageSections ?? card?.usageSections
   const windows = d?.windowStats ?? card?.windowStats
-  for (const p of periods) {
-    const w = a[p]
-    if (!liveWindow(w, p)) continue
-    const group = ag && cross ? selectedGroup(a, p) : undefined
-    if (ag && cross && !group) continue
-    const label = p === "fiveHour" ? "5 小时" : "7 天"
-    const matches = (Array.isArray(sections) ? sections : []).flatMap((s: any) => {
-      if (!(ag ? /^antigravityGroup\d+$/.test(s?.id) && (!group || s.title === group) : s?.id === "windows") || !Array.isArray(s.items)) return []
-      return s.items.filter((i: any) => i?.label === label && sameReset(timestamp(i.resetsAt), timestamp(w.resetsAt)))
-        .map((item: any) => ({ item, key: ag ? `${s.id}:${label}` : p }))
-    })
-    if (matches.length > 1 || (ag && !matches.length)) continue
-    const entry = matches[0], window = windows?.[entry?.key ?? p]
-    if (!entry && Array.isArray(sections) && sections.some(s => s?.id === "windows" && Array.isArray(s.items) && s.items.some((i: any) => i?.label === label))) continue
-    const remote = entry?.item ?? (Array.isArray(d?.usageWindows) ? d.usageWindows.find((i: any) => i?.name === p) : undefined)
-    if (window?.statsLoading || (remote && !sameReset(timestamp(remote.resetsAt), timestamp(w.resetsAt)))) continue
-    if (window?.since != null && !sameReset(timestamp(window.since) + duration(p), timestamp(w.resetsAt))) continue
-    if (cross && !remote && !window?.since) continue
-    if (ag && !cross && Math.abs(entry.item.usedPercent - w.usedPercent!) > 0.001) continue
-    const stats = window?.stats ?? entry?.item.local
-    const input = countOf(stats?.inputTokens), cache = countOf(stats?.cacheReadTokens), create = countOf(stats?.cacheCreationTokens)
-    const prompt = countOf(stats?.promptTokens) ?? (input != null && cache != null && create != null ? input + cache + create : undefined)
-    const output = countOf(stats?.outputTokens), total = prompt != null && output != null ? countOf(prompt + output) : undefined
-    const ticks = countOf(stats?.costTicks)
-    const spent = ticks != null && (ticks > 0 || (countOf(stats?.costedSuccess) ?? 0) > 0) ? ticks / TICKS_PER_USD : undefined
-    // Parrot's global AG weekly projection may belong to another group. For direct accounts
-    // with more recent upstream percentages use the aligned window's raw local totals instead.
-    const weekly = p === "sevenDay" && !ag && (!cross || remote?.usedPercent === w.usedPercent) ? d?.weeklyProjection ?? card?.weeklyProjection : undefined
-    const result = projection(w, { group, total, prompt, output, cache, spent, tps: nonnegative(stats?.averageTokensPerSecond) }, weekly)
-    if (result) out[p] = result
-  }
-  return out
+  const w = a.sevenDay
+  if (!liveWeek(w)) return {}
+  const group = ag && cross ? selectedGroup(a) : undefined
+  if (ag && cross && !group) return {}
+  const label = "7 天"
+  const matches = (Array.isArray(sections) ? sections : []).flatMap((s: any) => {
+    if (!(ag ? /^antigravityGroup\d+$/.test(s?.id) && (!group || s.title === group) : s?.id === "windows") || !Array.isArray(s.items)) return []
+    return s.items.filter((i: any) => i?.label === label && sameReset(timestamp(i.resetsAt), timestamp(w.resetsAt)))
+      .map((item: any) => ({ item, key: ag ? `${s.id}:${label}` : "sevenDay" }))
+  })
+  if (matches.length > 1 || (ag && !matches.length)) return {}
+  const entry = matches[0], window = windows?.[entry?.key ?? "sevenDay"]
+  if (!entry && Array.isArray(sections) && sections.some(s => s?.id === "windows" && Array.isArray(s.items) && s.items.some((i: any) => i?.label === label))) return {}
+  const remote = entry?.item ?? (Array.isArray(d?.usageWindows) ? d.usageWindows.find((i: any) => i?.name === "sevenDay") : undefined)
+  if (window?.statsLoading || (remote && !sameReset(timestamp(remote.resetsAt), timestamp(w.resetsAt)))) return {}
+  if (window?.since != null && !sameReset(timestamp(window.since) + WEEK_MS, timestamp(w.resetsAt))) return {}
+  if (cross && !remote && !window?.since) return {}
+  if (ag && !cross && Math.abs(entry.item.usedPercent - w.usedPercent!) > 0.001) return {}
+  const stats = window?.stats ?? entry?.item.local
+  const input = countOf(stats?.inputTokens), cache = countOf(stats?.cacheReadTokens), create = countOf(stats?.cacheCreationTokens)
+  const prompt = countOf(stats?.promptTokens) ?? (input != null && cache != null && create != null ? input + cache + create : undefined)
+  const output = countOf(stats?.outputTokens), total = prompt != null && output != null ? countOf(prompt + output) : undefined
+  const ticks = countOf(stats?.costTicks)
+  const spent = ticks != null && (ticks > 0 || (countOf(stats?.costedSuccess) ?? 0) > 0) ? ticks / TICKS_PER_USD : undefined
+  // Parrot's global AG weekly projection may belong to another group. For direct accounts
+  // with more recent upstream percentages use the aligned window's raw local totals instead.
+  const weekly = !ag && (!cross || remote?.usedPercent === w.usedPercent) ? d?.weeklyProjection ?? card?.weeklyProjection : undefined
+  const result = projection(w, { group, total, prompt, output, cache, spent, tps: nonnegative(stats?.averageTokensPerSecond) }, weekly)
+  return result ? { sevenDay: result } : {}
 }
 function subForecasts(a: Account, usage: any): Forecasts {
-  const out: Forecasts = {}
-  if (usage?.error || usage?.error_code || usage?.needs_reauth || usage?.is_forbidden) return out
-  for (const p of periods) {
-    const w = a[p], remote = p === "fiveHour" ? usage?.five_hour : usage?.seven_day
-    if (!liveWindow(w, p) || !sameReset(timestamp(w.resetsAt), timestamp(remote?.resets_at))) continue
-    const stats = remote?.window_stats
-    const result = projection(w, { total: countOf(stats?.tokens), spent: nonnegative(stats?.cost) })
-    if (result) out[p] = result
-  }
-  return out
+  if (usage?.error || usage?.error_code || usage?.needs_reauth || usage?.is_forbidden) return {}
+  const w = a.sevenDay, remote = usage?.seven_day
+  if (!liveWeek(w) || !sameReset(timestamp(w.resetsAt), timestamp(remote?.resets_at))) return {}
+  const stats = remote?.window_stats
+  const result = projection(w, { total: countOf(stats?.tokens), spent: nonnegative(stats?.cost) })
+  return result ? { sevenDay: result } : {}
 }
 
 // Only the app requests extra lookup data. Keep it separate from widget quota snapshots,
@@ -529,7 +520,7 @@ export async function refreshAppForecasts(accounts: Account[], source: DataSourc
   const scope = accountScope(backend), rev = officialIdentityRevision, sourceRev = officialRenewalScope
   const valid = () => active() && source === getSource() && sourceRev === officialRenewalScope && scope === accountScope(backend) &&
     (!official || (backend === getStatisticsSource() && rev === officialIdentityRevision))
-  const targets = accounts.filter(a => !a.readError && !a.forecasts && (a.provider === "openai" || official && (a.provider === "claude" || backend === "parrot" && a.provider === "antigravity")) && periods.some(p => liveWindow(a[p], p)))
+  const targets = accounts.filter(a => !a.readError && !a.forecasts && (a.provider === "openai" || official && (a.provider === "claude" || backend === "parrot" && a.provider === "antigravity")) && liveWeek(a.sevenDay))
   const entries: ForecastCache["entries"] = []
   try {
     if (!targets.length || !valid()) return
@@ -560,7 +551,7 @@ export async function refreshAppForecasts(accounts: Account[], source: DataSourc
           let data: Forecasts
           if (parrot) {
             data = parrotForecasts(a, row, true)
-            if (periods.some(p => liveWindow(a[p], p) && !data[p])) {
+            if (!data.sevenDay) {
               const detail = await read(`/oauth/accounts/${encodeURIComponent(row.accountId)}`).catch(() => null)
               if (detail && (detail?.account?.accountId !== row.accountId || directoryKey(backend, detail.account) !== key)) continue
               if (detail) data = { ...data, ...parrotForecasts(a, detail, true) }

@@ -447,7 +447,7 @@ async function forecastCases(){
  const usage={five_hour:{utilization:20,resets_at:five,window_stats:{tokens:4200,cost:0.36}},seven_day:{utilization:8,resets_at:week,window_stats:{tokens:92378900,cost:82.764,user_cost:999}}}
  const official={rate_limit:{primary_window:{limit_window_seconds:604800,used_percent:8,reset_at:Date.parse(week)/1000}},rate_limit_reset_credits:{available_count:0}}
  const bar=r=>r.meta(r.api.managementAccounts().find(a=>a.id===r.id))
- const sample='7d 额度预测 1.2B（$1,034.55）'
+ const sample='7d 额度预测 1.2B · $1,034.55'
  const parrotDetails=r=>{
   assert.ok(bar(r).includes(sample),bar(r));assert.ok(text(r).includes(sample),text(r))
   assert.doesNotMatch(bar(r),/缓存 |t\/s|↑|↓|82\.76/)
@@ -457,7 +457,7 @@ async function forecastCases(){
   const r=runtime('parrot','claude');r.api.saveStatisticsSource('sub2api')
   const detail={...clone(card),usageWindows:clone(windows),localStats:{promptTokens:999999999},resetCreditCount:0}
   r.setHandler(()=>r.response(200,{data:detail}));await r.button().props.action();assert.equal(r.calls.length,1);parrotDetails(r)
-  assert.ok(bar(r).includes('5h 额度预测 52.5K'));assert.doesNotMatch(text(r),/\$0.00/)
+  assert.doesNotMatch(bar(r)+text(r),/5h 额度预测|52.5K|↑10.0K|\$0.00/);assert.match(text(r),/5 h 剩余额度 80%/)
   detail.usageWindows[0].usedPercent=0;detail.usageWindows[0].remainingPercent=100;detail.windowStats.sevenDay.statsLoading=true
   await r.button().props.action();assert.doesNotMatch(text(r)+bar(r),/额度预测/)
   detail.windowStats.sevenDay.statsLoading=false;detail.windowStats.sevenDay.since=iso(now-4000000)
@@ -479,7 +479,7 @@ async function forecastCases(){
   assert.equal(r.calls.length,backend==='parrot'?2:3);assert.doesNotMatch(JSON.stringify([...r.store]),/SECRET-NO-CACHE/)
   assert.doesNotMatch(JSON.stringify(r.calls.slice(1)),/target@|Bearer fixture\.|ChatGPT-Account-ID|FIXTURE-TARGET|FIXTURE-REFRESH/)
   if(backend==='parrot')parrotDetails(r);else{assert.match(text(r),/已用 92\.4M tokens/);assert.doesNotMatch(text(r),/999\.00|均 |↑|↓/)}
-  const a=r.api.cachedAccounts().find(a=>a.id===r.id);assert.equal(r.api.quotaForecast({...a,sevenDay:{...a.sevenDay,usedPercent:9,remainingPercent:91}},'sevenDay'),undefined)
+  const a=r.api.cachedAccounts().find(a=>a.id===r.id);assert.equal(r.api.quotaForecast({...a,sevenDay:{...a.sevenDay,usedPercent:9,remainingPercent:91}}),undefined)
   r.api.saveStatisticsSource(backend==='parrot'?'sub2api':'parrot');assert.doesNotMatch(bar(r),/额度预测/);r.api.saveStatisticsSource(backend)
   items=[row,{...row,accountId:'openai:other',id:72}];const n=r.calls.length;await r.button().props.action();assert.equal(r.calls.length,n+2);assert.doesNotMatch(text(r)+bar(r),/额度预测/)
   items=[row];if(backend==='parrot'){row.card.usageSections[0].items[1].resetsAt=five;row.card.windowStats.sevenDay.since=iso(now-6000000)}else remote.seven_day.resets_at=five
@@ -489,7 +489,7 @@ async function forecastCases(){
  for(const provider of ['openai','claude']){
   const r=runtime('sub2api',provider),base=r.handler();r.setHandler((u,o)=>u.endsWith('/1/usage')?r.response(200,{code:0,data:usage}):u.endsWith('/1/quota')?r.response(200,{code:0,data:official}):base(u,o))
   await r.button().props.action();assert.ok(text(r).includes(sample),text(r));assert.ok(bar(r).includes(sample));assert.equal(r.calls.filter(x=>x.u.endsWith('/1/usage')).length,1)
-  if(provider==='claude')assert.ok(bar(r).includes('5h 额度预测 21.0K（$1.80）'))
+  if(provider==='claude')assert.doesNotMatch(bar(r)+text(r),/5h 额度预测|21.0K|4.2K tokens/)
   r.advance(604800000);assert.doesNotMatch(bar(r)+text(r),/额度预测/)
  }
  // Full app refresh: one directory, same mailbox across providers, no alias matching,
@@ -499,8 +499,10 @@ async function forecastCases(){
   r.store.get(r.cacheKey).accounts[1]=a
   const items=[{accountId:'wrong',provider:'claude',identity:a.name,card},{accountId:'x',identity:'DIFFERENT@example.test',provider:'openai',displayName:a.name,card},{accountId:'right',identity:a.name,provider:'openai',card}]
   r.setHandler(()=>r.response(200,{data:{items}}))
+  await r.api.refreshAppForecasts([{...a,sevenDay:{usedPercent:0,remainingPercent:100,resetsAt:week}}],'official',()=>true)
+  assert.equal(r.calls.length,0,'5h alone must not trigger forecast queries')
   await r.api.refreshAppForecasts([a,r.other],'official',()=>true)
-  assert.equal(r.calls.length,1);assert.match(bar(r),/5h 额度预测 52.5K/);assert.match(bar(r),/7d 额度预测 577.4M（\$517.28）/)
+  assert.equal(r.calls.length,1);assert.doesNotMatch(bar(r),/5h 额度预测/);assert.match(bar(r),/7d 额度预测 577.4M · \$517.28/)
   const release=r.hold(),pending=r.api.refreshAppForecasts([a],'official',()=>true)
   r.api.saveConfig('https://new.fixture.invalid','other');release();await pending
   assert.doesNotMatch(bar(r),/额度预测/);assert.ok(!r.store.has('ai_usage_forecast_official_v1'))
