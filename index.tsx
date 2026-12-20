@@ -677,7 +677,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
   })
   if (forecast) quotaRows.push(<VStack key="weeklyUsage" alignment="leading" spacing={6} padding={{ vertical: 4 }}>
     {weeklyUsage ? <Text font={12} foregroundStyle={SUB} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{weeklyUsage}</Text> : null}
-    <Text font={13} fontWeight="medium" foregroundStyle={FG} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{forecastText(forecast)}</Text>
+    <Text font={13} foregroundStyle={FG} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{forecastText(forecast)}</Text>
   </VStack>)
   return <>
     {identityHeader}
