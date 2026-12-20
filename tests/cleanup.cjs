@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '2.02')
+assert.equal(api.VERSION, '2.03')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -78,7 +78,18 @@ const detailText = a => {
   collect(JSON.parse(current.snapshot(app.AccountCacheSections({ account: a }))))
   return out.join(' ')
 }
-assert.ok(detailText(account).includes('重置时间 2027-01-01 08:00:00'))
+assert.doesNotMatch(detailText(account), /已用额度|重置时间|2027-01-01 08:00:00/)
+assert.doesNotMatch(detailText({...account,provider:'antigravity',antigravity:{groups:[{name:'Gemini Models',buckets:[{...win,name:'test',window:'weekly'}]}]}}), /已用额度|重置时间/)
+for (const weekly of [false,true]) {
+  const reset = now + 3600000, w = {...win,resetsAt:new Date(reset).toISOString()}
+  const a = {...account, fiveHour:weekly ? {remainingPercent:null,usedPercent:null,resetsAt:null} : w,sevenDay:w}
+  const f = {reset,used:w.usedPercent,tokens:931000000,cost:833.95}
+  const row = forecasts => JSON.parse(current.snapshot(app.AccountDashboardMeta({acc:{...a,forecasts}}))).props
+  const predicted = row({fiveHour:f,sevenDay:f})
+  assert.equal(row().spacing,4); assert.equal(predicted.spacing,5)
+  for(const block of predicted.children[0].props.children.filter(Boolean)) assert.equal(block.props.spacing,4)
+  assert.equal(predicted.children[1].props.children.split('\n').length, weekly ? 1 : 2)
+}
 const countdownAccount = {...account, fiveHour:{...win,resetsAt:new Date(now+65*60000).toISOString()},sevenDay:{...win,resetsAt:new Date(now+4608*60000).toISOString()}}
 for (const screen of [current.snapshot(app.AccountDashboardMeta({acc:countdownAccount})), detailText(countdownAccount)]) {
   assert.ok(screen.includes('1h 05m') && screen.includes('3d 4h 48m'))
@@ -86,7 +97,7 @@ for (const screen of [current.snapshot(app.AccountDashboardMeta({acc:countdownAc
 console.log('PASS duration: minutes, hours, days, unknown/expired, App list and detail; timestamps retain colons')
 for (const v of [null, undefined, '', 'invalid', '1970-01-01T00:00:00Z', '1969-12-31T16:00:00Z', '2027-01-01T09:02:03+09:00']) {
   const expected = !v ? '未提供' : v === 'invalid' ? v : v.startsWith('2027') ? '2027-01-01 08:02:03' : v.startsWith('1969') ? '1970-01-01 00:00:00' : '1970-01-01 08:00:00'
-  assert.ok(detailText({ ...account, fiveHour: { ...win, resetsAt: v } }).includes('重置时间 ' + expected))
+  assert.ok(detailText({ ...account, provider:'workbuddy', credits:{packages:[{name:'fixture',expiresAt:v}]} }).includes('资源到期 ' + expected))
 }
 for (const at of [null, undefined, NaN, Infinity, -1, 0, 8640000000000001]) {
   assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: at, money: [] } }).includes('余额采集时间 未提供'))
@@ -292,7 +303,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 2.02 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 2.03 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')

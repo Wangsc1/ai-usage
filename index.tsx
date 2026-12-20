@@ -257,7 +257,8 @@ function AccountDashboardMeta({ acc }: { acc?: Account }) {
   if (acc && (acc.fiveHour?.remainingPercent != null || acc.sevenDay?.remainingPercent != null)) {
     const five = quotaForecast(acc, "fiveHour"), seven = quotaForecast(acc, "sevenDay")
     const prediction = [five && forecastText(five, "5h"), seven && forecastText(seven, "7d")].filter(Boolean).join("\n")
-    return <VStack alignment="leading" spacing={4}>
+    // The 11pt prediction has 1pt less visible inset than the quota header above the bar.
+    return <VStack alignment="leading" spacing={prediction ? 5 : 4}>
       <HStack spacing={14}>
         {!isWeeklyOnly(acc) ? <MiniQuotaBlock label="5h" remaining={acc.fiveHour?.remainingPercent ?? null} resetsAt={acc.fiveHour?.resetsAt ?? null} fmt={fmtReset} muted={exhausted} /> : null}
         <MiniQuotaBlock label="7d" remaining={acc.sevenDay?.remainingPercent ?? null} resetsAt={acc.sevenDay?.resetsAt ?? null} fmt={fmtResetDays} muted={exhausted} />
@@ -688,8 +689,6 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
           <MiniQuotaBar remaining={remaining} count={20} height={5} muted={exhausted} />
           {details ? <Text font={12} foregroundStyle={SUB} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{details}</Text> : null}
           {forecast ? <Text font={13} fontWeight="medium" foregroundStyle={FG} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{forecastText(forecast, label === "5 h" ? "5h" : "7d")}</Text> : null}
-          <DetailKV label="已用额度" value={percent(w?.usedPercent)} mono />
-          <DetailKV label="重置时间" value={cnTime(w?.resetsAt)} mono />
         </VStack>
       })}
     </Section>
@@ -712,11 +711,6 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
               </Text>
             </HStack>
             <MiniQuotaBar remaining={pct} count={16} height={4} muted={pct === 0} />
-            <HStack spacing={6}>
-              <Text font={11} foregroundStyle={SUB}>重置时间</Text>
-              <Spacer />
-              <Text font={11} monospacedDigit foregroundStyle={SUB}>{cnTime(b.resetsAt)}</Text>
-            </HStack>
           </VStack>
         })}
       </Section>)}
