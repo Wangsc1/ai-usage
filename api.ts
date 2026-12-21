@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "2.10"
+export const VERSION = "2.11"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -276,7 +276,8 @@ export function saveVisibleAccountOrder(ids: string[], source: DataSource, scope
 }
 export function widgetAccounts(accounts: Account[], parameter = ""): Account[] {
   // 参数序号与 App 账号列表从上到下一致，1 起算；支持英文/中文逗号或空格。
-  accounts = visibleAccounts(accounts)
+  const source = getSource()
+  accounts = visibleAccounts(accounts, source)
   const numbers = parameter.split(/[,，\s]+/).filter(Boolean)
   if (numbers.length) {
     const picked: Account[] = []
@@ -286,11 +287,13 @@ export function widgetAccounts(accounts: Account[], parameter = ""): Account[] {
       if (acc && !picked.some(a => a.id === acc.id)) picked.push(acc)
       if (picked.length === 4) break
     }
-    return picked
+    accounts = picked
+  } else {
+    // Default follows the complete ordered list, including disabled accounts.
+    accounts = accounts.slice(0, 4)
   }
-  // Default follows the complete ordered list, including disabled accounts.
-  // Legacy selected-ID keys are intentionally ignored; rendering takes 2 or 4.
-  return accounts.slice(0, 4)
+  // App-only manager lookups are never repeated by the widget. Attach a matching local snapshot after selection.
+  return accounts.some(a => isWeeklyOnly(a) && !a.forecasts) ? withForecasts(accounts, source) : accounts
 }
 
 // ---------- 配置 ----------
@@ -410,6 +413,16 @@ export function quotaForecast(a: Account): QuotaForecast | undefined {
   if (!f || a.readError || !liveWeek(w) || f.used !== w.usedPercent || f.reset !== timestamp(w.resetsAt)) return undefined
   if (f.group && f.group !== selectedGroup(a)) return undefined
   return f
+}
+export function forecastTokens(n: number) {
+  const scale = n >= 1e9 ? 1e9 : n >= 1e6 ? 1e6 : n >= 1e3 ? 1e3 : 1
+  return scale === 1 ? String(n) : (n / scale).toFixed(1) + (scale === 1e9 ? "B" : scale === 1e6 ? "M" : "K")
+}
+export function forecastMoney(n: number) {
+  return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+export function forecastText(f: QuotaForecast) {
+  return `7d 额度预测 ${forecastTokens(f.tokens)}${f.cost == null ? "" : ` · ${forecastMoney(f.cost)}`}`
 }
 function projection(w: QuotaWindow, facts: Partial<QuotaForecast>, weekly?: any): QuotaForecast | undefined {
   const used = w.usedPercent!, total = facts.total, serverTokens = countOf(weekly?.tokens)

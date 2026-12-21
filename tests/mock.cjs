@@ -614,15 +614,27 @@ async function main() {
       assert.ok(!expand(absent.upper).some(x=>x.type==='GeometryReader'))
     }
   }
-  // A weekly-only account occupies the middle of its own slot, even opposite stats or two windows.
+  // Weekly-only widgets add a single forecast below the bar, with the original slot alignment.
+  const weekReset=now+3600000, forecast={used:28,reset:weekReset,tokens:1154736250,cost:1034.55}
+  const prediction='7d 额度预测 1.2B · $1,034.55'
+  const beforePredictions=calls.length
+  const checkPredictionGap=tree=>{
+    const stacks=tree.filter(n=>n.type==='VStack'&&n.props.children?.[2]?.props?.children===prediction)
+    assert.ok(stacks.length>0)
+    for(const n of stacks){
+      const [time,bar,line]=n.props.children
+      assert.equal(n.props.spacing,2);assert.equal(time.type,'HStack');assert.ok(expand(time).includes('7d'))
+      assert.ok(['SegBar','LargeSegBar'].includes(bar.type.name));assert.equal(line.type,'Text');assert.equal(line.props.lineLimit,1)
+    }
+  }
   for(const provider of ['openai','claude','antigravity']){
-    const weekly=a=>({...a,provider,fiveHour:{usedPercent:null,remainingPercent:null,resetsAt:null},sevenDay:{...a.sevenDay,remainingPercent:72,usedPercent:28}})
+    const weekly=a=>({...a,provider,fiveHour:{usedPercent:null,remainingPercent:null,resetsAt:null},sevenDay:{resetsAt:new Date(weekReset).toISOString(),remainingPercent:72,usedPercent:28},forecasts:{sevenDay:forecast}})
     const render=list=>expand(Root({data:{...singleData,accounts:list},error:null}))
     scripting.Widget.parameter='';scripting.Widget.family='systemSmall'
     for(const list of [[weekly(accounts[0])],[weekly(accounts[0]),weekly(accounts[1])]]){
       const [top,divider,bottom]=render(list).find(x=>x.type==='VStack'&&x.props.frame?.width===130&&x.props.frame?.height===134).props.children
-      assert.equal(top.props.frame.alignment,list.length===1?'topLeading':'leading')
-      assert.equal(divider.props.frame.height,1);assert.equal(bottom.props.padding.top,0);assert.equal(bottom.props.frame.alignment,'leading')
+      assert.equal(top.props.frame.alignment,'topLeading');assert.equal(render(list).filter(x=>x===prediction).length,list.length);checkPredictionGap(render(list))
+      assert.equal(divider.props.frame.height,1);assert.equal(bottom.props.padding.top,4);assert.equal(bottom.props.frame.alignment,'topLeading')
     }
     scripting.Widget.family='systemMedium'
     for(const count of [1,2,3,4]){
@@ -632,17 +644,47 @@ async function main() {
       for(let i=0;i<count;i++){
         const after=cells(render(list.map((a,j)=>i===j?weekly(a):a)))
         const slot=count===3?i+1:i, cell=after[slot].props
-        assert.equal(cell.frame.alignment,'leading');assert.equal(cell.frame.maxHeight,'infinity')
-        assert.equal(cell.padding.top??0,cell.padding.bottom??0)
-        for(const side of ['leading','trailing'])assert.equal(cell.padding[side],before[slot].props.padding[side])
-        assert.equal(cell.children.props.intrinsic,true);assert.ok(expand(cell.children).includes('7d'));assert.ok(!expand(cell.children).includes('5h'))
+        assert.deepEqual(cell.frame,before[slot].props.frame);assert.deepEqual(cell.padding,before[slot].props.padding)
+        assert.equal(cell.children.props.intrinsic,before[slot].props.children.props.intrinsic)
+        const block=expand(cell.children)
+        assert.ok(block.includes('7d'));assert.ok(!block.includes('5h'));assert.equal(block.at(-1),prediction)
+        assert.equal(block.filter(n=>n===prediction).length,1);checkPredictionGap(block)
         // SmallStats receives the whole data object, so compare its rendered output, not the changed account input.
         const rendered=n=>JSON.stringify({...n.props,children:expand(n.props.children)})
         for(let j=0;j<before.length;j++)if(j!==slot)assert.equal(rendered(after[j]),rendered(before[j]))
       }
     }
+    const a=weekly(accounts[0])
+    for(const family of ['systemLarge','systemExtraLarge','accessoryRectangular','accessoryInline','accessoryCircular']){
+      scripting.Widget.family=family
+      const tree=render([a]);assert.equal(tree.includes(prediction),!['accessoryInline','accessoryCircular'].includes(family))
+      if(tree.includes(prediction))checkPredictionGap(tree)
+    }
+    scripting.Widget.family='systemMedium'
+    const dual={...a,fiveHour:{usedPercent:100,remainingPercent:0,resetsAt:a.sevenDay.resetsAt}}
+    assert.ok(!render([dual]).includes(prediction));assert.ok(render([dual]).includes('5h'))
+    assert.ok(render([{...a,forecasts:{sevenDay:{...forecast,cost:undefined}}}]).includes('7d 额度预测 1.2B'))
+    for(const change of [{forecasts:undefined},{readError:'error'},{forecasts:{sevenDay:{...forecast,reset:weekReset-60000}}},{forecasts:{sevenDay:{...forecast,used:25}}}]){
+      const block=expand(findCells(render([{...a,...change}])).cells[0].props.children)
+      assert.ok(!block.some(n=>typeof n==='string'&&n.includes('额度预测')));assert.ok(block.includes('7d'))
+    }
   }
-  console.log('PASS weekly-only vertical alignment: Small and Medium all slots, stats and neighboring cells preserved')
+  const forecastStorage=new Map(storage)
+  try {
+    for(const source of ['official','sub2api']){
+      const backend=source==='official'?'parrot':source
+      storage.set('ai_usage_source_v1',source);storage.set('ai_usage_statistics_source_v1',backend)
+      const a={...accounts[0],id:source+':week',provider:'openai',fiveHour:{},sevenDay:{usedPercent:28,remainingPercent:72,resetsAt:new Date(weekReset).toISOString()}}
+      const cache={backend,scope:api.accountScope(backend),entries:[{id:a.id,provider:a.provider,data:{sevenDay:forecast}}]}
+      storage.set(`ai_usage_forecast_${source}_v1`,cache)
+      const view=()=>expand(Root({data:{...singleData,accounts:[a]},error:null}))
+      assert.ok(view().includes(prediction));assert.equal(a.forecasts,undefined)
+      cache.scope++;assert.ok(!view().includes(prediction));cache.scope--
+      cache.entries[0].id='other';assert.ok(!view().includes(prediction))
+    }
+  } finally { storage.clear();for(const [k,v] of forecastStorage)storage.set(k,v) }
+  assert.equal(calls.length,beforePredictions)
+  console.log('PASS 2.11: weekly-only forecast below bar; original alignment, all slots, local matches, no added requests')
   for(const height of [162,170,180]){
     const budget=mediumTwoLayout(height)
     assert.equal(budget.half,(height-24-14)/2)
