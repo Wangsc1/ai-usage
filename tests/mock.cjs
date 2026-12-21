@@ -614,6 +614,35 @@ async function main() {
       assert.ok(!expand(absent.upper).some(x=>x.type==='GeometryReader'))
     }
   }
+  // A weekly-only account occupies the middle of its own slot, even opposite stats or two windows.
+  for(const provider of ['openai','claude','antigravity']){
+    const weekly=a=>({...a,provider,fiveHour:{usedPercent:null,remainingPercent:null,resetsAt:null},sevenDay:{...a.sevenDay,remainingPercent:72,usedPercent:28}})
+    const render=list=>expand(Root({data:{...singleData,accounts:list},error:null}))
+    scripting.Widget.parameter='';scripting.Widget.family='systemSmall'
+    for(const list of [[weekly(accounts[0])],[weekly(accounts[0]),weekly(accounts[1])]]){
+      const [top,divider,bottom]=render(list).find(x=>x.type==='VStack'&&x.props.frame?.width===130&&x.props.frame?.height===134).props.children
+      assert.equal(top.props.frame.alignment,list.length===1?'topLeading':'leading')
+      assert.equal(divider.props.frame.height,1);assert.equal(bottom.props.padding.top,0);assert.equal(bottom.props.frame.alignment,'leading')
+    }
+    scripting.Widget.family='systemMedium'
+    for(const count of [1,2,3,4]){
+      const list=accounts.slice(0,count)
+      const cells=tree=>count===2?findTwo(tree).lower.props.children:findCells(tree).cells
+      const before=cells(render(list))
+      for(let i=0;i<count;i++){
+        const after=cells(render(list.map((a,j)=>i===j?weekly(a):a)))
+        const slot=count===3?i+1:i, cell=after[slot].props
+        assert.equal(cell.frame.alignment,'leading');assert.equal(cell.frame.maxHeight,'infinity')
+        assert.equal(cell.padding.top??0,cell.padding.bottom??0)
+        for(const side of ['leading','trailing'])assert.equal(cell.padding[side],before[slot].props.padding[side])
+        assert.equal(cell.children.props.intrinsic,true);assert.ok(expand(cell.children).includes('7d'));assert.ok(!expand(cell.children).includes('5h'))
+        // SmallStats receives the whole data object, so compare its rendered output, not the changed account input.
+        const rendered=n=>JSON.stringify({...n.props,children:expand(n.props.children)})
+        for(let j=0;j<before.length;j++)if(j!==slot)assert.equal(rendered(after[j]),rendered(before[j]))
+      }
+    }
+  }
+  console.log('PASS weekly-only vertical alignment: Small and Medium all slots, stats and neighboring cells preserved')
   for(const height of [162,170,180]){
     const budget=mediumTwoLayout(height)
     assert.equal(budget.half,(height-24-14)/2)

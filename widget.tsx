@@ -320,6 +320,8 @@ function smallRegionLayout(height: number) {
 function Small({ data }: { data: UsageData }) {
   const s: Scale = { title: 11, label: 8, lcd: 10, bar: 3, segs: 10, gap: 1 }
   const accounts = data.accounts.slice(0, 2), single = accounts.length === 1
+  const lower = single ? accounts[0] : accounts[1]
+  const centerUpper = !single && isWeeklyOnly(accounts[0]), centerLower = isWeeklyOnly(lower)
   const account = (acc: Account) => <VStack alignment="leading" spacing={acc.provider === "deepseek" ? 6 : 3}>
     <AccountTitle acc={acc} font={s.title} />
     {acc.provider === "workbuddy" ? <CreditsRows acc={acc} font={7} compact alignExpiryBottom /> : acc.provider === "deepseek" ? <BalanceRows acc={acc} font={8} /> : windowsOf(acc).map(x => <QuadWindow label={x.label} w={x.w} fmt={x.fmt} muted={x.muted} s={s} rowToBarGap={MEDIUM_SCALE.gap} />)}
@@ -329,13 +331,13 @@ function Small({ data }: { data: UsageData }) {
       const region = smallRegionLayout(proxy.size.height)
       return <VStack alignment="leading" spacing={0} frame={{ width: proxy.size.width, height: proxy.size.height }}>
         <VStack alignment="leading" spacing={0}
-          frame={{ height: region.dividerY, maxWidth: "infinity", alignment: "topLeading" as any }}>
+          frame={{ height: region.dividerY, maxWidth: "infinity", alignment: centerUpper ? "leading" as any : "topLeading" as any }}>
           {single ? <SmallStats data={data} /> : account(accounts[0])}
         </VStack>
         <Rectangle fill={DIVIDER} frame={{ maxWidth: "infinity", height: 1 }} />
-        <VStack alignment="leading" spacing={0} padding={{ top: 4 }}
-          frame={{ height: region.lowerHeight, maxWidth: "infinity", alignment: "topLeading" as any }}>
-          {account(single ? accounts[0] : accounts[1])}
+        <VStack alignment="leading" spacing={0} padding={{ top: centerLower ? 0 : 4 }}
+          frame={{ height: region.lowerHeight, maxWidth: "infinity", alignment: centerLower ? "leading" as any : "topLeading" as any }}>
+          {account(lower)}
         </VStack>
       </VStack>
     }}
@@ -372,12 +374,20 @@ function Quad({ acc, s, fixedLcd = false, intrinsic = false, alignCreditsBottom 
   </VStack>
 }
 
+// Center the natural-height title and 7d row together, without the dual-window divider inset.
+function weeklyCell(acc: Account, s: Scale, fixedLcd: boolean, left: boolean) {
+  return <VStack padding={{ leading: left ? 0 : 10, trailing: left ? 10 : 0 }}
+    frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "leading" as any }}>
+    <Quad acc={acc} s={s} fixedLcd={fixedLcd} intrinsic />
+  </VStack>
+}
+
 // 十字分隔线画在底层，竖线贯穿整个高度、横线贯穿整个宽度
 function QuadGrid({ accounts, s, fixedLcd = false, statsData }: { accounts: Account[]; s: Scale; fixedLcd?: boolean; statsData?: UsageData }) {
   const a = accounts.slice(0, 4)
   const pad = s.gap * 2 + 3
   const cell = (acc?: Account, top = false, left = false, statistics = false) =>
-    <VStack
+    acc && isWeeklyOnly(acc) ? weeklyCell(acc, s, fixedLcd, left) : <VStack
       padding={{ top: top ? 0 : pad, bottom: top ? pad : 0, leading: left ? 0 : 10, trailing: left ? 10 : 0 }}
       frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: statsData && top ? "bottomLeading" as any : "topLeading" as any }}
     >
@@ -430,7 +440,7 @@ function MediumTwo({ data }: { data: UsageData }) {
           : <Text font={7} foregroundStyle={SUB}>今日/本月统计未提供</Text>}
       </VStack>
       <HStack spacing={0} modifiers={modifiers().frame({ height: half }).frame({ maxWidth: "infinity" })}>
-        {data.accounts.map((acc, i) => <VStack
+        {data.accounts.map((acc, i) => isWeeklyOnly(acc) ? weeklyCell(acc, MEDIUM_SCALE, true, i === 0) : <VStack
           padding={{ top: 7, bottom: 0, leading: i === 0 ? 0 : 10, trailing: i === 0 ? 10 : 0 }}
           frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" as any }}>
           <Quad acc={acc} s={MEDIUM_SCALE} fixedLcd alignCreditsBottom />
