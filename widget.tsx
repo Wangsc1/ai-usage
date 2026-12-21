@@ -216,22 +216,30 @@ function RefreshTime({ data }: { data: UsageData }) {
   </Button>
 }
 
-type Win = { muted?: boolean; label: string; w: QuotaWindow; fmt: (iso: string | null) => string; prediction?: string }
+type Win = { muted?: boolean; label: string; w: QuotaWindow; fmt: (iso: string | null) => string; prediction?: { text: string; height: number } }
 // Reserve the same two-window height even when the week has no forecast. Keep the title fixed.
 function quotaRows(a: Account, render: (w: Win) => VirtualNode, rowHeight: number, gap: number, alignForecast = false) {
   const muted = isQuotaExhausted(a)
   const week: Win = { label: "7d", w: a.sevenDay, muted, fmt: fmtResetDays }
   if (!isWeeklyOnly(a)) return [render({ label: "5h", w: a.fiveHour, muted, fmt: fmtReset }), render(week)]
+  const height = 2 * rowHeight + gap
   const forecast = quotaForecast(a)
-  if (forecast) week.prediction = forecastText(forecast)
-  // Medium-3 @3x: forecast digits end 5px above month digits. Compensate below the title only.
-  const offset = alignForecast && forecast ? { x: 0, y: 5 / 3 } : undefined
-  return <VStack spacing={0} offset={offset} frame={{ height: 2 * rowHeight + gap, alignment: "bottomLeading" as any }}>
+  // Extend only the forecast baseline to match the month digits (5px at 3x), never the countdown.
+  if (forecast) week.prediction = { text: forecastText(forecast), height: height + (alignForecast ? 5 / 3 : 0) }
+  return <VStack spacing={0} frame={{ height, alignment: "topLeading" as any }}>
     {render(week)}
   </VStack>
 }
-function predictionLine(text: string, font: number) {
-  return <Text font={font} monospacedDigit foregroundStyle={SUB} lineLimit={1} minScaleFactor={0.65}>{text}</Text>
+
+// Keep the first row at the same top anchor as 5h. Share spare height on both sides of the bar.
+function forecastStack(time: VirtualNode, bar: VirtualNode, prediction: NonNullable<Win["prediction"]>, font: number) {
+  return <VStack alignment="leading" spacing={0} frame={{ height: prediction.height }}>
+    {time}
+    <Spacer minLength={MEDIUM_SCALE.gap} />
+    {bar}
+    <Spacer minLength={MEDIUM_SCALE.gap} />
+    <Text font={font} monospacedDigit foregroundStyle={SUB} lineLimit={1} minScaleFactor={0.65}>{prediction.text}</Text>
+  </VStack>
 }
 
 // Each intrinsic column owns BOTH periods: no Grid flexible-column compression or spanning headings.
@@ -368,15 +376,17 @@ function quadRows(acc: Account, s: Scale, gap: number, fixedLcd = false, alignFo
 }
 function QuadWindow({ label, w, fmt, prediction, s, muted = false, fixedLcd = false }: Win & { s: Scale; fixedLcd?: boolean }) {
   const lcd = <Lcd value={w.remainingPercent} height={s.lcd} muted={muted} />
+  const time = <HStack alignment="bottom" spacing={0}>
+    <Text font={QUOTA_TEXT_FONT} monospaced foregroundStyle={SUB} lineLimit={1}>{label}</Text>
+    <Text font={QUOTA_TEXT_FONT} monospaced monospacedDigit foregroundStyle={SUB} lineLimit={1}>{` · ${fmt(w.resetsAt)}`}</Text>
+    <Spacer />
+    {fixedLcd ? <HStack spacing={0} fixedSize={{ horizontal: true, vertical: false }}>{lcd}</HStack> : lcd}
+  </HStack>
+  const bar = <SegBar remaining={w.remainingPercent} count={s.segs} height={s.bar} muted={muted} />
+  if (prediction) return forecastStack(time, bar, prediction, QUOTA_TEXT_FONT)
   return <VStack alignment="leading" spacing={MEDIUM_SCALE.gap}>
-    <HStack alignment="bottom" spacing={0}>
-      <Text font={QUOTA_TEXT_FONT} monospaced foregroundStyle={SUB} lineLimit={1}>{label}</Text>
-      <Text font={QUOTA_TEXT_FONT} monospaced monospacedDigit foregroundStyle={SUB} lineLimit={1}>{` · ${fmt(w.resetsAt)}`}</Text>
-      <Spacer />
-      {fixedLcd ? <HStack spacing={0} fixedSize={{ horizontal: true, vertical: false }}>{lcd}</HStack> : lcd}
-    </HStack>
-    <SegBar remaining={w.remainingPercent} count={s.segs} height={s.bar} muted={muted} />
-    {prediction ? predictionLine(prediction, QUOTA_TEXT_FONT) : null}
+    {time}
+    {bar}
   </VStack>
 }
 
@@ -469,18 +479,20 @@ function Medium({ data }: { data: UsageData }) {
 // ---------- 大号：顶部今日统计 + 从上到下四个账号 ----------
 const LARGE_ROW_HEIGHT = 12 + MEDIUM_SCALE.gap + 5
 function LargeQuota({ label, w, fmt, prediction, muted = false }: Win) {
+  const time = <HStack alignment="bottom" spacing={5} frame={{ maxWidth: "infinity" }}>
+    <HStack spacing={0}>
+      <Text font={9} monospaced foregroundStyle={SUB} lineLimit={1}>{label}</Text>
+      <Text font={9} monospaced monospacedDigit foregroundStyle={SUB} lineLimit={1}>{` · ${fmt(w.resetsAt)}`}</Text>
+    </HStack>
+    <Spacer />
+    <Lcd value={w.remainingPercent} height={12} muted={muted} />
+  </HStack>
+  const bar = <LargeSegBar remaining={w.remainingPercent} muted={muted} />
+  if (prediction) return forecastStack(time, bar, prediction, 9)
   return <VStack alignment="leading" spacing={MEDIUM_SCALE.gap}
     modifiers={modifiers().fixedSize({ horizontal: false, vertical: true }).frame({ minHeight: LARGE_ROW_HEIGHT, maxWidth: "infinity" })}>
-    <HStack alignment="bottom" spacing={5} frame={{ maxWidth: "infinity" }}>
-      <HStack spacing={0}>
-        <Text font={9} monospaced foregroundStyle={SUB} lineLimit={1}>{label}</Text>
-        <Text font={9} monospaced monospacedDigit foregroundStyle={SUB} lineLimit={1}>{` · ${fmt(w.resetsAt)}`}</Text>
-      </HStack>
-      <Spacer />
-      <Lcd value={w.remainingPercent} height={12} muted={muted} />
-    </HStack>
-    <LargeSegBar remaining={w.remainingPercent} muted={muted} />
-    {prediction ? predictionLine(prediction, 9) : null}
+    {time}
+    {bar}
   </VStack>
 }
 

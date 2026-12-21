@@ -618,16 +618,19 @@ async function main() {
   const weekReset=now+3600000, forecast={used:28,reset:weekReset,tokens:1154736250,cost:1034.55}
   const prediction='7d 额度预测 1.2B · $1,034.55'
   const beforePredictions=calls.length
-  const weeklyFrame=tree=>tree.find(n=>n?.type==='VStack' && n.props.children?.props?.label==='7d' && n.props.frame?.alignment==='bottomLeading')
+  const weeklyFrame=tree=>tree.find(n=>n?.type==='VStack' && n.props.children?.props?.label==='7d' && n.props.frame?.alignment==='topLeading')
   const checkPredictionGap=tree=>{
-    const stacks=tree.filter(n=>n.type==='VStack'&&n.props.children?.[2]?.props?.children===prediction)
+    const stacks=tree.filter(n=>n.type==='VStack'&&n.props.children?.[4]?.props?.children===prediction)
     assert.ok(stacks.length>0)
     const heights={systemSmall:35,systemMedium:37,systemLarge:41,systemExtraLarge:41,accessoryRectangular:34}
-    assert.equal(weeklyFrame(tree).props.frame.height,heights[scripting.Widget.family])
+    const height=heights[scripting.Widget.family]
+    assert.equal(weeklyFrame(tree).props.frame.height,height)
     for(const n of stacks){
-      const [time,bar,line]=n.props.children
-      assert.equal(n.props.spacing,2);assert.equal(time.type,'HStack');assert.ok(expand(time).includes('7d'))
+      const [time,upper,bar,lower,line]=n.props.children
+      assert.equal(n.props.spacing,0);assert.equal(time.type,'HStack');assert.ok(expand(time).includes('7d'))
+      assert.equal(upper.type,'Spacer');assert.equal(upper.props.minLength,2);assert.deepEqual(upper,lower)
       assert.ok(['SegBar','LargeSegBar'].includes(bar.type.name));assert.equal(line.type,'Text');assert.equal(line.props.lineLimit,1)
+      assert.ok(n.props.frame.height===height || (height===37&&n.props.frame.height===height+5/3))
     }
   }
   for(const provider of ['openai','claude','antigravity']){
@@ -652,14 +655,15 @@ async function main() {
         const block=expand(cell.children)
         const align=count===3&&slot===1
         assert.equal(block[0].props.offset,undefined) // title stays fixed
-        assert.equal(weeklyFrame(block).props.offset?.y,align?5/3:undefined)
+        assert.equal(weeklyFrame(block).props.offset,undefined)
+        assert.equal(weeklyFrame(block).props.children.props.prediction.height,align?37+5/3:37)
         assert.equal(expand(before[slot].props.children)[0].props.offset,undefined)
         if(align){
           const topRight=data=>weeklyFrame(expand(cells(expand(Root({data,error:null})))[1].props.children))
           const items=[weekly(list[0]),...list.slice(1)]
-          assert.equal(weeklyFrame(block).props.offset.x,0);assert.equal(cell.padding.bottom,7)
-          assert.equal(topRight({...singleData,accounts:items,month:null}).props.offset,undefined)
-          assert.equal(topRight({...singleData,accounts:[{...items[0],forecasts:undefined},...items.slice(1)]}).props.offset,undefined)
+          assert.equal(cell.padding.bottom,7)
+          assert.equal(topRight({...singleData,accounts:items,month:null}).props.children.props.prediction.height,37)
+          assert.equal(topRight({...singleData,accounts:[{...items[0],forecasts:undefined},...items.slice(1)]}).props.children.props.prediction,undefined)
         }
         assert.ok(block.includes('7d'));assert.ok(!block.includes('5h'));assert.equal(block.at(-1),prediction)
         assert.equal(block.filter(n=>n===prediction).length,1);checkPredictionGap(block)
