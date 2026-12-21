@@ -217,13 +217,18 @@ function RefreshTime({ data }: { data: UsageData }) {
 }
 
 type Win = { muted?: boolean; label: string; w: QuotaWindow; fmt: (iso: string | null) => string; prediction?: string }
-function windowsOf(a: Account): Win[] {
+// Reserve the same two-window height even when the week has no forecast. Keep the title fixed.
+function quotaRows(a: Account, render: (w: Win) => VirtualNode, rowHeight: number, gap: number, alignForecast = false) {
   const muted = isQuotaExhausted(a)
   const week: Win = { label: "7d", w: a.sevenDay, muted, fmt: fmtResetDays }
-  if (!isWeeklyOnly(a)) return [{ label: "5h", w: a.fiveHour, muted, fmt: fmtReset }, week]
+  if (!isWeeklyOnly(a)) return [render({ label: "5h", w: a.fiveHour, muted, fmt: fmtReset }), render(week)]
   const forecast = quotaForecast(a)
   if (forecast) week.prediction = forecastText(forecast)
-  return [week]
+  // Medium-3 @3x: forecast digits end 5px above month digits. Compensate below the title only.
+  const offset = alignForecast && forecast ? { x: 0, y: 5 / 3 } : undefined
+  return <VStack spacing={0} offset={offset} frame={{ height: 2 * rowHeight + gap, alignment: "bottomLeading" as any }}>
+    {render(week)}
+  </VStack>
 }
 function predictionLine(text: string, font: number) {
   return <Text font={font} monospacedDigit foregroundStyle={SUB} lineLimit={1} minScaleFactor={0.65}>{text}</Text>
@@ -329,7 +334,7 @@ function Small({ data }: { data: UsageData }) {
   const accounts = data.accounts.slice(0, 2), single = accounts.length === 1
   const account = (acc: Account) => <VStack alignment="leading" spacing={acc.provider === "deepseek" ? 6 : 3}>
     <AccountTitle acc={acc} font={s.title} />
-    {acc.provider === "workbuddy" ? <CreditsRows acc={acc} font={7} compact alignExpiryBottom /> : acc.provider === "deepseek" ? <BalanceRows acc={acc} font={8} /> : windowsOf(acc).map(x => <QuadWindow {...x} s={s} rowToBarGap={MEDIUM_SCALE.gap} />)}
+    {acc.provider === "workbuddy" ? <CreditsRows acc={acc} font={7} compact alignExpiryBottom /> : acc.provider === "deepseek" ? <BalanceRows acc={acc} font={8} /> : quadRows(acc, s, 3)}
   </VStack>
   return <GeometryReader>
     {(proxy: { size: { width: number; height: number } }) => {
@@ -356,9 +361,14 @@ const MEDIUM_SCALE: Scale = { title: 12, label: 9, lcd: 11, bar: 4, segs: 10, ga
 // "5h/7d" label and countdown use the Small two-account baseline in Small and Medium:
 // 8pt monospaced text, zero layout gap; the separator supplies exactly one space on either side.
 const QUOTA_TEXT_FONT = 8
-function QuadWindow({ label, w, fmt, prediction, s, muted = false, fixedLcd = false, rowToBarGap = s.gap }: Win & { s: Scale; fixedLcd?: boolean; rowToBarGap?: number }) {
+function quadRows(acc: Account, s: Scale, gap: number, fixedLcd = false, alignForecast = false) {
+  // The 9pt percent sign sets an 11pt minimum for the LCD row on the compact layouts.
+  const rowHeight = Math.max(s.lcd, 11) + MEDIUM_SCALE.gap + s.bar
+  return quotaRows(acc, x => <QuadWindow {...x} s={s} fixedLcd={fixedLcd} />, rowHeight, gap, alignForecast)
+}
+function QuadWindow({ label, w, fmt, prediction, s, muted = false, fixedLcd = false }: Win & { s: Scale; fixedLcd?: boolean }) {
   const lcd = <Lcd value={w.remainingPercent} height={s.lcd} muted={muted} />
-  return <VStack alignment="leading" spacing={rowToBarGap}>
+  return <VStack alignment="leading" spacing={MEDIUM_SCALE.gap}>
     <HStack alignment="bottom" spacing={0}>
       <Text font={QUOTA_TEXT_FONT} monospaced foregroundStyle={SUB} lineLimit={1}>{label}</Text>
       <Text font={QUOTA_TEXT_FONT} monospaced monospacedDigit foregroundStyle={SUB} lineLimit={1}>{` · ${fmt(w.resetsAt)}`}</Text>
@@ -370,13 +380,14 @@ function QuadWindow({ label, w, fmt, prediction, s, muted = false, fixedLcd = fa
   </VStack>
 }
 
-function Quad({ acc, s, fixedLcd = false, intrinsic = false, alignCreditsBottom = false }: { acc?: Account; s: Scale; fixedLcd?: boolean; intrinsic?: boolean; alignCreditsBottom?: boolean }) {
+function Quad({ acc, s, fixedLcd = false, intrinsic = false, alignForecast = false, alignCreditsBottom = false }: { acc?: Account; s: Scale; fixedLcd?: boolean; intrinsic?: boolean; alignForecast?: boolean; alignCreditsBottom?: boolean }) {
   if (!acc) return <VStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }}><Spacer /></VStack>
-  return <VStack alignment="leading" spacing={s.gap + (acc.provider === "deepseek" ? 4 : 1)}
+  const gap = s.gap + (acc.provider === "deepseek" ? 4 : 1)
+  return <VStack alignment="leading" spacing={gap}
     fixedSize={intrinsic ? { horizontal: false, vertical: true } : undefined}
     frame={intrinsic ? { maxWidth: "infinity", alignment: "leading" as any } : { maxWidth: "infinity", maxHeight: "infinity", alignment: "leading" as any }}>
     <AccountTitle acc={acc} font={s.title} />
-    {acc.provider === "workbuddy" ? <CreditsRows acc={acc} font={7} compact alignExpiryBottom={alignCreditsBottom} /> : acc.provider === "deepseek" ? <BalanceRows acc={acc} font={8} /> : windowsOf(acc).map(x => <QuadWindow {...x} s={s} fixedLcd={fixedLcd} />)}
+    {acc.provider === "workbuddy" ? <CreditsRows acc={acc} font={7} compact alignExpiryBottom={alignCreditsBottom} /> : acc.provider === "deepseek" ? <BalanceRows acc={acc} font={8} /> : quadRows(acc, s, gap, fixedLcd, alignForecast)}
   </VStack>
 }
 
@@ -390,7 +401,7 @@ function QuadGrid({ accounts, s, fixedLcd = false, statsData }: { accounts: Acco
       frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: statsData && top ? "bottomLeading" as any : "topLeading" as any }}
     >
       {statistics && statsData ? <SmallStats data={statsData} medium />
-        : statsData && top ? <Quad acc={acc} s={s} fixedLcd={fixedLcd} intrinsic alignCreditsBottom /> : <Quad acc={acc} s={s} fixedLcd={fixedLcd} alignCreditsBottom />}
+        : statsData && top ? <Quad acc={acc} s={s} fixedLcd={fixedLcd} intrinsic alignForecast={!!statsData.today && !!statsData.month} alignCreditsBottom /> : <Quad acc={acc} s={s} fixedLcd={fixedLcd} alignCreditsBottom />}
     </VStack>
   return <ZStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
     <Rectangle fill={DIVIDER} frame={{ width: 1, maxHeight: "infinity" }} />
@@ -456,9 +467,10 @@ function Medium({ data }: { data: UsageData }) {
 }
 
 // ---------- 大号：顶部今日统计 + 从上到下四个账号 ----------
+const LARGE_ROW_HEIGHT = 12 + MEDIUM_SCALE.gap + 5
 function LargeQuota({ label, w, fmt, prediction, muted = false }: Win) {
   return <VStack alignment="leading" spacing={MEDIUM_SCALE.gap}
-    modifiers={modifiers().fixedSize({ horizontal: false, vertical: true }).frame({ minHeight: 19, maxWidth: "infinity" })}>
+    modifiers={modifiers().fixedSize({ horizontal: false, vertical: true }).frame({ minHeight: LARGE_ROW_HEIGHT, maxWidth: "infinity" })}>
     <HStack alignment="bottom" spacing={5} frame={{ maxWidth: "infinity" }}>
       <HStack spacing={0}>
         <Text font={9} monospaced foregroundStyle={SUB} lineLimit={1}>{label}</Text>
@@ -494,7 +506,7 @@ function Large({ data }: { data: UsageData }) {
           modifiers={modifiers().frame({ height: 1 }).frame({ maxWidth: "infinity" }).padding({ top: 1 })} /> : null}
         <VStack spacing={0} fixedSize={{ horizontal: false, vertical: true }}><AccountTitle acc={acc} font={12} /></VStack>
         <VStack alignment="leading" spacing={3} padding={acc.provider === "deepseek" ? { top: 3 } : undefined} fixedSize={{ horizontal: false, vertical: true }} frame={{ maxWidth: "infinity" }}>
-          {acc.provider === "workbuddy" ? <CreditsRows acc={acc} compact fullWidth /> : acc.provider === "deepseek" ? <BalanceRows acc={acc} font={8} /> : windowsOf(acc).map(x => <LargeQuota {...x} />)}
+          {acc.provider === "workbuddy" ? <CreditsRows acc={acc} compact fullWidth /> : acc.provider === "deepseek" ? <BalanceRows acc={acc} font={8} /> : quotaRows(acc, x => <LargeQuota {...x} />, LARGE_ROW_HEIGHT, 3)}
         </VStack>
       </VStack>)}
     </VStack>
@@ -523,7 +535,7 @@ function AccessoryRectangular({ acc }: { acc: Account }) {
   const s: Scale = { title: 11, label: 8, lcd: 10, bar: 3, segs: 10, gap: 1 }
   return <VStack alignment="leading" spacing={2} frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "leading" as any }}>
     <AccountTitle acc={acc} font={s.title} />
-    {acc.provider === "workbuddy" ? <CreditsRows acc={acc} font={7} compact /> : acc.provider === "deepseek" ? <BalanceRows acc={acc} font={8} compact /> : windowsOf(acc).map(x => <QuadWindow {...x} s={s} fixedLcd rowToBarGap={MEDIUM_SCALE.gap} />)}
+    {acc.provider === "workbuddy" ? <CreditsRows acc={acc} font={7} compact /> : acc.provider === "deepseek" ? <BalanceRows acc={acc} font={8} compact /> : quadRows(acc, s, 2, true)}
   </VStack>
 }
 function AccessoryCircular({ acc }: { acc: Account }) {

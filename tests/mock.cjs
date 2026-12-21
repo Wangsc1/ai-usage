@@ -618,9 +618,12 @@ async function main() {
   const weekReset=now+3600000, forecast={used:28,reset:weekReset,tokens:1154736250,cost:1034.55}
   const prediction='7d 额度预测 1.2B · $1,034.55'
   const beforePredictions=calls.length
+  const weeklyFrame=tree=>tree.find(n=>n?.type==='VStack' && n.props.children?.props?.label==='7d' && n.props.frame?.alignment==='bottomLeading')
   const checkPredictionGap=tree=>{
     const stacks=tree.filter(n=>n.type==='VStack'&&n.props.children?.[2]?.props?.children===prediction)
     assert.ok(stacks.length>0)
+    const heights={systemSmall:35,systemMedium:37,systemLarge:41,systemExtraLarge:41,accessoryRectangular:34}
+    assert.equal(weeklyFrame(tree).props.frame.height,heights[scripting.Widget.family])
     for(const n of stacks){
       const [time,bar,line]=n.props.children
       assert.equal(n.props.spacing,2);assert.equal(time.type,'HStack');assert.ok(expand(time).includes('7d'))
@@ -647,6 +650,17 @@ async function main() {
         assert.deepEqual(cell.frame,before[slot].props.frame);assert.deepEqual(cell.padding,before[slot].props.padding)
         assert.equal(cell.children.props.intrinsic,before[slot].props.children.props.intrinsic)
         const block=expand(cell.children)
+        const align=count===3&&slot===1
+        assert.equal(block[0].props.offset,undefined) // title stays fixed
+        assert.equal(weeklyFrame(block).props.offset?.y,align?5/3:undefined)
+        assert.equal(expand(before[slot].props.children)[0].props.offset,undefined)
+        if(align){
+          const topRight=data=>weeklyFrame(expand(cells(expand(Root({data,error:null})))[1].props.children))
+          const items=[weekly(list[0]),...list.slice(1)]
+          assert.equal(weeklyFrame(block).props.offset.x,0);assert.equal(cell.padding.bottom,7)
+          assert.equal(topRight({...singleData,accounts:items,month:null}).props.offset,undefined)
+          assert.equal(topRight({...singleData,accounts:[{...items[0],forecasts:undefined},...items.slice(1)]}).props.offset,undefined)
+        }
         assert.ok(block.includes('7d'));assert.ok(!block.includes('5h'));assert.equal(block.at(-1),prediction)
         assert.equal(block.filter(n=>n===prediction).length,1);checkPredictionGap(block)
         // SmallStats receives the whole data object, so compare its rendered output, not the changed account input.
@@ -659,6 +673,12 @@ async function main() {
       scripting.Widget.family=family
       const tree=render([a]);assert.equal(tree.includes(prediction),!['accessoryInline','accessoryCircular'].includes(family))
       if(tree.includes(prediction))checkPredictionGap(tree)
+    }
+    for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge','accessoryRectangular']){
+      scripting.Widget.family=family
+      const without=render([{...a,forecasts:undefined}])
+      assert.deepEqual(weeklyFrame(without).props.frame,weeklyFrame(render([a])).props.frame)
+      assert.ok(!without.includes('5h')&&!without.includes(prediction))
     }
     scripting.Widget.family='systemMedium'
     const dual={...a,fiveHour:{usedPercent:100,remainingPercent:0,resetsAt:a.sevenDay.resetsAt}}
