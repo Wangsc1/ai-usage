@@ -172,9 +172,9 @@ async function main() {
   function expand(n) { if(n==null)return [];if(Array.isArray(n))return n.flatMap(expand);if(typeof n!=='object')return [n];if(typeof n.type==='function')return expand(n.type(n.props));if(n.type==='ForEach')return [n,...expand(modern.rows(n.props))];if(n.type==='GeometryReader')return [n,...expand(n.props.children({size:{width:n.props.frame?.height===5?330:proposedStatsWidth??(scripting.Widget.family==='systemSmall'?130:330),height:n.props.frame?.height??134}}))];return [n,...expand(n.props?.children),...expand(n.props?.toolbar?.topBarTrailing?.props?.destination)] }
   const accounts=Array.from({length:4},(_,i)=>({id:'p'+i,name:'匿名'+i,provider:'openai',enabled:i!==0,available:true,...mapped}))
   const data={today:null,month:null,accounts,fetchedAt:now,todayByFamily:{},monthByFamily:{}}
-  const expectedLight={gradient:[{color:'#FFFFFF',location:0},{color:'#F5FAFB',location:1}],startPoint:{x:0,y:0},endPoint:{x:1,y:1}}
-  const expectedDark={gradient:[{color:'#1D2D36',location:0},{color:'#13212B',location:1}],startPoint:{x:0,y:0},endPoint:{x:1,y:1}}
-  for(const family of ['systemSmall','systemMedium','systemLarge']){
+  const expectedLight={gradient:[{color:'#DFECDD',location:0},{color:'#9EBBAE',location:1}],startPoint:{x:0,y:0},endPoint:{x:1,y:1}}
+  const expectedDark={gradient:[{color:'#14466A',location:0},{color:'#09675A',location:1}],startPoint:{x:0,y:0},endPoint:{x:1,y:1}}
+  for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge']){
     scripting.Widget.family=family
     const background=Root({data,stale:false,error:null}).props.widgetBackground
     assert.equal(JSON.stringify(background.light),JSON.stringify(expectedLight))
@@ -185,12 +185,12 @@ async function main() {
     for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge'])for(const parameter of ['1','1,2','3,1,4','4,2,3,1']){
       scripting.Widget.family=family;scripting.Widget.parameter=parameter
       const previous=baseline({data,stale:false,error:null}),current=Root({data,stale:false,error:null})
-      assert.equal(JSON.stringify(current.props.widgetBackground.dark),JSON.stringify(previous.props.widgetBackground.dark))
+      assert.equal(JSON.stringify(current.props.widgetBackground),JSON.stringify({light:expectedLight,dark:expectedDark}))
       current.props.widgetBackground=previous.props.widgetBackground
-      assert.equal(JSON.stringify(expand(current)),JSON.stringify(expand(previous)),family+' '+parameter+' only light BG changed')
+      assert.equal(JSON.stringify(expand(current)),JSON.stringify(expand(previous)),family+' '+parameter+' only widget BG changed')
     }
     scripting.Widget.parameter=''
-    console.log('PASS: gradient stop checks and 16 no-alias layout trees equal supplied pre-change baseline; dark background unchanged')
+    console.log('PASS: gradient stop checks and 16 no-alias layout trees equal supplied pre-change baseline; G17 light and G41 dark')
   }
   for (const family of ['systemSmall','systemMedium','systemLarge']) {
     scripting.Widget.family=family
