@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '2.20')
+assert.equal(api.VERSION, '2.21')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -160,6 +160,13 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   const hero = current.snapshot(app.DashboardHeroCard({ source: 'official', statisticsSource: 'parrot', accountCount: 2, hiddenCount: 0 }))
   assert.ok(hero.includes('官方直连') && hero.includes('2 账号') && hero.includes('$1.25') && hero.includes('$24.5') && hero.includes('输入') && hero.includes('输出') && hero.includes('75.0%') && hero.includes('4 次请求') && !hero.includes('#EAF4FC'))
   const emptyHero = current.snapshot(app.DashboardHeroCard({ source: 'sub2api', statisticsSource: 'sub2api', accountCount: 0, hiddenCount: 0 }))
+  for (const screen of [hero, emptyHero]) {
+    const bg = JSON.parse(screen).props.children[0].props.background
+    assert.equal(bg.type, 'Image'); assert.equal(bg.props.resizable, true); assert.equal(bg.props.renderingMode, 'original')
+    const png = Buffer.from(bg.props.image.base64, 'base64')
+    assert.equal(png.readUInt32BE(16), 1110); assert.equal(png.readUInt32BE(20), 402)
+    assert.equal(require('node:crypto').createHash('sha256').update(png).digest('hex'), 'ec9e4b450db2c856fea4fdea297683f3bb417e5242b803c5fba217415da2dcd5')
+  }
   assert.ok(emptyHero.includes('暂未缓存') && !emptyHero.includes('$0.0'))
   const headerLine = current.snapshot(app.AccountHeaderLine({ index: 0, provider: 'claude', name: 'u@example.test', alias: '主号', acc: { ...account, resetCredits: 3 } }))
   assert.ok(headerLine.includes('u@example.test') && headerLine.includes('主号') && headerLine.includes('重置卡 3 张'))
@@ -340,7 +347,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 2.20 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 2.21 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')
