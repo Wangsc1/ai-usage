@@ -535,16 +535,25 @@ async function main() {
     const small=expand(Root({data:input,stale:false,error:null})).find(x=>x.props?.children?.type?.name==='SmallStats')?.props.children
     assert.ok(small)
     assert.deepEqual(rows,checkStatsLayout(expand(small),4))
+    const [day,month]=statsTree[0].props.children
+    const gap=statsTree[0].props.spacing
+    assert.equal(day.props.spacing,gap);assert.equal(month.props.spacing,gap)
+    assert.equal(day.props.children.length,2);assert.equal(month.props.children.length,2)
+    const extra=3*gap-(1+6+1), bottomShift=7-cells[0].props.padding.bottom
+    assert.ok(Math.abs((extra-bottomShift)*3-8)<1e-6);assert.ok(Math.abs(bottomShift*3-8)<1e-6)
+    assert.equal(expand(small)[0].props.spacing,6)
+    assert.ok(expand(small)[0].props.children.every(period=>period.props.spacing===1))
     for(const section of [statsTree,expand(small)]){
       const costs=section.filter(n=>n.type==='Text'&&String(n.props.children).startsWith('$'))
       assert.equal(costs.length,2);assert.ok(costs.every(n=>n.props.font===10&&n.props.fontWeight==='bold'))
     }
     assert.ok(!statsTree.some(x=>x.type==='GeometryReader'))
-    assert.equal(cells[0].props.padding.bottom,7)
+    assert.equal(cells[1].props.padding.bottom,7)
     assert.equal(statsTree[0].type,'VStack');assert.equal(statsTree[0].props.frame.maxWidth,'infinity')
     scripting.Widget.family='systemMedium';scripting.Widget.parameter=parameter
     for(const missing of [{...input,today:null},{...input,month:null},{...input,today:null,month:null}]){
       const missingTree=expand(Root({data:missing,stale:false,error:null})),missingCells=findCells(missingTree).cells
+      assert.equal(missingCells[0].props.padding.bottom,7)
       const blank=expand(missingCells[0].props.children)
       assert.ok(blank.includes('今日/本月统计未提供'));assert.ok(!blank.some(x=>x.type==='GeometryReader'))
       assert.ok(!blank.some(x=>typeof x==='string'&&(x.includes('$0')||x==='--')))
@@ -701,13 +710,14 @@ async function main() {
     const layout=mediumTwoLayout(height)
     scripting.Widget.displaySize={width:358,height};scripting.Widget.family='systemMedium';scripting.Widget.parameter='3,1,4'
     const {grid,cells}=findCells(expand(Root({data:singleData,stale:false,error:null})))
-    assert.ok(2*(14+1+10)+6<=layout.half-6)
     const stats=expand(cells[0].props.children)
     assert.equal(checkStatsLayout(stats,4).length,2)
     assert.equal(grid.props.children[2].props.children[0].props.alignment,'bottom')
-    for(const cell of cells.slice(0,2)){
-      assert.equal(cell.props.padding.bottom,7);assert.equal(cell.props.frame.alignment,'bottomLeading')
-    }
+    for(const cell of cells.slice(0,2))assert.equal(cell.props.frame.alignment,'bottomLeading')
+    // Measured at 3×: old period pitch was 84px, including the former 1pt + 6pt gaps.
+    const rowPair=84/3-1-6, gap=stats[0].props.spacing
+    assert.equal(cells[0].props.padding.bottom,7-8/3)
+    assert.ok(2*rowPair+3*gap+cells[0].props.padding.bottom<=layout.half)
     const upperQuad=cells[1].props.children.type(cells[1].props.children.props)
     assert.equal(upperQuad.props.frame.maxHeight,undefined)
     assert.equal(upperQuad.props.fixedSize.vertical,true) // no expanded center-aligned Quad between bar and shared bottom anchor

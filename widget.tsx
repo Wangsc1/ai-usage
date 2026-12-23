@@ -195,12 +195,16 @@ function PeriodStats({ columns, compact = false }: { columns: StatColumn[]; comp
   </HStack>
 }
 
+// In the three-account grid both edges of the stats text were 8 px inside
+// the adjacent text at 3×. Share that extra space across all three row gaps.
+const STATS_EDGE = 8 / 3
+const STATS_GAP = (1 + 6 + 1 + 2 * STATS_EDGE) / 3
 function SmallStats({ data, medium = false }: { data: UsageData; medium?: boolean }) {
   const columns = summaryColumns(data)
   if (!columns) return <Text font={7} foregroundStyle={SUB} lineLimit={2}>今日/本月统计未提供</Text>
   const width = medium ? (Widget.displaySize.width - 28) / 2 - 10 : Widget.displaySize.width - 28
   const scale = Math.min(1, Math.max(0.84, width / 145))
-  const period = (key: "today" | "month") => <VStack spacing={1}>
+  const period = (key: "today" | "month") => <VStack spacing={medium ? STATS_GAP : 1}>
     <HStack spacing={4}>
       <Rectangle fill={key === "today" ? tide.high : SUB} frame={{ width: 2.5, height: 8 }} />
       <Text font={9} fontWeight="semibold" foregroundStyle={FG}>{key === "today" ? "今日" : "本月"}</Text>
@@ -214,7 +218,7 @@ function SmallStats({ data, medium = false }: { data: UsageData; medium?: boolea
       </HStack>)}
     </HStack>
   </VStack>
-  return <VStack spacing={6} frame={{ maxWidth: "infinity" }}>{period("today")}{period("month")}</VStack>
+  return <VStack spacing={medium ? STATS_GAP : 6} frame={{ maxWidth: "infinity" }}>{period("today")}{period("month")}</VStack>
 }
 
 // ---------- 小号：上下两个账号，各自5h在上、7d在下 ----------
@@ -291,9 +295,10 @@ function Quad({ acc, s, fixedDigits = false, intrinsic = false, alignForecast = 
 function QuadGrid({ accounts, s, fixedDigits = false, statsData }: { accounts: Account[]; s: Scale; fixedDigits?: boolean; statsData?: UsageData }) {
   const a = accounts.slice(0, 4)
   const pad = s.gap * 2 + 3
+  const statsBottom = statsData?.today && statsData.month ? pad - STATS_EDGE : pad
   const cell = (acc?: Account, top = false, left = false, statistics = false) =>
     <VStack
-      padding={{ top: top ? 0 : pad, bottom: top ? pad : 0, leading: left ? 0 : 10, trailing: left ? 10 : 0 }}
+      padding={{ top: top ? 0 : pad, bottom: statistics ? statsBottom : top ? pad : 0, leading: left ? 0 : 10, trailing: left ? 10 : 0 }}
       frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: statsData && top ? "bottomLeading" as any : "topLeading" as any }}
     >
       {statistics && statsData ? <SmallStats data={statsData} medium />
