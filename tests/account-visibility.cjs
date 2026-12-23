@@ -90,7 +90,7 @@ async function main(){
  console.log('PASS 3-source capability fallback keeps swipe/detail and long-press ordering; post-removal offsets and late-source guard')
  for(const s of ['parrot','sub2api']){
   const accounts=seed(s);localReloads();api.hideAccount(accounts[3].id,s);let release;const base=network(s);handler=async(u,o)=>{const result=await base(u,o);if((u.includes('/accounts?lite')||u.includes('/oauth/accounts?'))&&!release)await new Promise(resolve=>release=resolve);return result}
-  const started=button(render(),'刷新').props.action();await flush();assert.ok(release);const busyTree=render(),before=JSON.stringify([...store]);modern.move(find(busyTree,'ForEach').props,[0],3);const hide=swipes(busyTree)[0].props.trailingSwipeActions.actions[0],restore=button(busyTree,'恢复全部隐藏账号（1）');assert.equal(hide.props.disabled,true);assert.equal(restore.props.disabled,true);await hide.props.action();await restore.props.action();assert.equal(JSON.stringify([...store]),before);release();await started
+  const started=find(render(),'Form').props.refreshable();await flush();assert.ok(release);const busyTree=render(),before=JSON.stringify([...store]);modern.move(find(busyTree,'ForEach').props,[0],3);const hide=swipes(busyTree)[0].props.trailingSwipeActions.actions[0],restore=button(busyTree,'恢复全部隐藏账号（1）');assert.equal(hide.props.disabled,true);assert.equal(restore.props.disabled,true);await hide.props.action();await restore.props.action();assert.equal(JSON.stringify([...store]),before);release();await started
   const staleTree=render(),staleRow=swipes(staleTree)[0],staleRestore=button(staleTree,'恢复全部隐藏账号（1）'),staleMove=find(staleTree,'ForEach');api.saveSource(s==='parrot'?'sub2api':'parrot');const snap=JSON.stringify([...store]);await staleRow.props.trailingSwipeActions.actions[0].props.action();await staleRestore.props.action();modern.move(staleMove.props,[0],3);assert.equal(JSON.stringify([...store]),snap)
  }
  console.log('PASS native editing metadata retained; active refresh disables local swipe/restore/move; old source callbacks cannot mutate either source')
@@ -207,7 +207,7 @@ async function main(){
    const snapshot=store.get(cacheKey(source));store.set(cacheKey(source),usage([...snapshot.accounts.map((a,i)=>({...a,name:i===0?'Renamed source row':a.name})),account(source+'-new',9)]))
   }
   const savedBeforeSync=saves,notifyBefore=modern.notifications()
-  await button(render(),'刷新').props.action();tree=render()
+  await find(render(),'Form').props.refreshable();tree=render()
   assert.equal(find(tree,'ForEach').props.data,binding);assert.ok(binding.value.some(a=>a.id.includes('new')))
   assert.equal(saves,savedBeforeSync,'App addition/refresh sync does not persist an order')
   assert.ok(modern.notifications()>notifyBefore,'changed rows were synchronized with setValue AFTER render')

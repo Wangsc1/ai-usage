@@ -78,7 +78,12 @@ async function main() {
     assert.ok(!r.api.officialAccounts().some(a => a.id === 'official-0'))
   }
   const r = runtime(2)
-  for (let i = 0; i < 2; i++) await r.render().find(n => n?.type === 'Form').props.toolbar.primaryAction.props.action()
+  const pull = () => r.render().find(n => n?.type === 'Form').props.refreshable
+  const first = pull()
+  await Promise.all([first(), first(), pull()()])
+  assert.equal(r.counts().requests, 2, 'overlapping pulls share one quota batch')
+  assert.equal(r.counts().reloads, 1, 'overlapping pulls reload widgets once')
+  await pull()()
   assert.equal(r.counts().requests, 4, 'two explicit refreshes each read both accounts; no TTL swallows manual refresh')
   assert.equal(r.counts().reloads, 2)
   console.log('PASS App source/deletion success+failure each requests exactly one reload; repeated explicit refreshes not suppressed. Widget/intent scheduling, batch concurrency and cache handoff unchanged.')

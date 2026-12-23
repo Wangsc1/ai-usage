@@ -324,7 +324,7 @@ function DashboardHeroCard({ source, statisticsSource, accountCount, hiddenCount
       </HStack>
       {today && month ? <HStack spacing={14}>
         {total("今日",today)}<Rectangle fill="rgba(200, 255, 255, 0.22)" frame={{ width: 1, height: 61 }} />{total("本月",month)}
-      </HStack> : <Text font={13} foregroundStyle="#D0EEEB">{`今日/本月统计暂未缓存（${statsLabel}），点击右上角刷新获取`}</Text>}
+      </HStack> : <Text font={13} foregroundStyle="#D0EEEB">{`今日/本月统计暂未缓存（${statsLabel}），下拉首页刷新获取`}</Text>}
     </VStack>
     {today && month ? <VStack spacing={7} padding={{ horizontal: 14, vertical: 12 }}>
       {row("", ["输入", "输出", "缓存", "缓存率", "Token"])}{row("今日",values(today))}{row("本月",values(month))}
@@ -1259,6 +1259,18 @@ function SettingsView() {
       <Section listRowBackground={rowPaper()}><Text font={12} foregroundStyle={SUB}>{`AI Usage  ${VERSION}`}</Text></Section>
   </Form>
 
+  // Keep the native refresh control mounted until the entire refresh (including
+  // forecast matching and widget reload) completes. Repeated pulls share that work.
+  const [pull] = useState<{ pending?: Promise<boolean> }>({})
+  const loginBusy = (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || wbPreparing || !!agBrowser
+  async function refreshHome() {
+    if (!auth.alive || auth.running || (auth.claude && !auth.claude.manual) || auth.codex || auth.workbuddy || auth.antigravity) return
+    if (pull.pending) { await pull.pending; return }
+    if (busy || officialRemoval.pending || source !== getSource() || statisticsSource !== getStatisticsSource()) return
+    pull.pending = test()
+    try { await pull.pending } finally { pull.pending = undefined }
+  }
+
   return <NavigationStack>
     <Form scrollContentBackground="hidden" background={tide.paper} tint={ACCENT}
       // The editing list owner must receive the binding, not only its child Section.
@@ -1273,14 +1285,14 @@ function SettingsView() {
           navigationBarTitleDisplayMode="inline"
         /> : <Text />,
       }}
+      refreshable={loginBusy || auth.running ? undefined : refreshHome}
       navigationTitle={"AI 用量"}
       navigationBarTitleDisplayMode={"inline"}
       toolbar={{
         topBarTrailing: <NavigationLink destination={preferences} accessibilityLabel="设置">
-          <Image systemName="gearshape" font={18} foregroundStyle={FG} />
+          <Image systemName="ellipsis" font={18} foregroundStyle={FG} />
         </NavigationLink>,
         cancellationAction: <Button title={"完成"} systemImage="xmark" action={dismiss} />,
-        primaryAction: <Button title={busy ? "刷新中…" : "刷新"} systemImage="arrow.clockwise" disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || !!agBrowser} action={async () => { if (busy || auth.running || (auth.claude && !auth.claude.manual) || auth.codex || auth.workbuddy || auth.antigravity) return; await test() }} />,
       }}
     >
       <Section listRowBackground={rowPaper()} listRowInsets={0}>

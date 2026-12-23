@@ -734,7 +734,7 @@ async function main() {
   const render=()=>{hook=0;return expand(modern.render(()=>{settingsRender=true;try{return SettingsView()}finally{settingsRender=false}}))}
   const pickerTitle=x=>x?.props?.title??x?.props?.label?.props?.title
   const buttonTitle=x=>x?.props?.title??x?.props?.children?.props?.title
-  const manualRefresh=ui=>{const p=ui.find(x=>x.type==='Picker'&&pickerTitle(x)==='统计来源');assert.ok(p,'statistics Picker present');return p.props.onChanged(p.props.value)}
+  const manualRefresh=ui=>ui.find(n=>n?.type==='Form'&&n.props.navigationTitle==='AI 用量').props.refreshable()
   let ui=render()
   assert.ok(!ui.some(x=>x.type==='Toggle'))
   assert.ok(ui.some(x=>x.type==='Section'&&expand(x.props.header).includes('目前账号')))
@@ -1701,7 +1701,7 @@ async function main() {
   assert.deepEqual(orderedStages,['收到Claude回调，已通过本次校验','正在交换Claude令牌（不重复提交）','正在读取Claude账号资料','正在保存Claude账号到本机','Claude stage-order@example.test'])
   // Browser close WITHOUT callback cancels the unconsumed attempt and unlocks homepage refresh; late signals cannot save.
   authUI=await startClaudeUI();const emptyAttempt=uiAttempt(),emptyServer=claudeServers.at(-1);const emptyBrowser=authUI.find(x=>x.type==='Button'&&x.props.title==='点击登录').props.action()
-  closeClaudeModal();await emptyBrowser;assert.ok(!render().includes('等待Claude回调（尚未收到）'));assert.equal(uiAttempt(),undefined);assert.equal(emptyAttempt.cancelled,true);assert.equal(emptyServer.stops,1);assert.equal(render().find(x=>x.type==='Form').props.toolbar.primaryAction.props.disabled,false)
+  closeClaudeModal();await emptyBrowser;assert.ok(!render().includes('等待Claude回调（尚未收到）'));assert.equal(uiAttempt(),undefined);assert.equal(emptyAttempt.cancelled,true);assert.equal(emptyServer.stops,1);assert.equal(typeof render().find(x=>x.type==='Form').props.refreshable,'function')
   assert.ok(render().some(x=>x.type==='Button'&&x.props.title==='添加账号'))
   for(const stop of ['cancel','source']){
     authUI=await startClaudeUI();stageAttempt=uiAttempt();stageServer=claudeServers.at(-1);holdToken=true;releaseClaudeRequest=null
@@ -1935,7 +1935,9 @@ async function main() {
       assert.ok(!ui.some(x=>x.type==='LabeledContent'&&x.props.title==='当前版本'))
       const home=ui.find(n=>n.type==='Form'&&n.props.navigationTitle==='AI 用量')
       const settings=home.props.toolbar.topBarTrailing
-      assert.equal(settings.type,'NavigationLink');assert.equal(settings.props.children.props.systemName,'gearshape')
+      assert.equal(settings.type,'NavigationLink');assert.equal(settings.props.children.props.systemName,'ellipsis')
+      assert.equal(settings.props.accessibilityLabel,'设置');assert.equal(home.props.toolbar.primaryAction,undefined)
+      assert.equal(typeof home.props.refreshable,'function');assert.equal(settings.props.destination.props.refreshable,undefined)
       assert.equal(settings.props.destination.props.navigationTitle,'设置')
       assert.ok(!expand(home.props.children).some(n=>n?.type==='Picker'&&pickerTitle(n)==='账号来源'))
       assert.ok(expand(settings.props.destination).some(n=>typeof n==='string'&&n.includes(api.VERSION)))
@@ -2916,7 +2918,7 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
     // Real App: default prepares locally; close-before-callback cancels and unlocks refresh/new login.
     api.saveSource('official');states.length=0;const n=calls.length,ns=servers.length
     await render().find(x=>x.type==='Button'&&x.props.title==='添加账号').props.action();assert.equal(calls.length,n);assert.equal(servers.length,ns+1);assert.ok(!render().some(x=>x?.type==='Text'&&x.props.contextMenu));assert.ok(!render().some(x=>x.type==='Button'&&x.props.title==='验证码登录'))
-    await render().find(x=>x.type==='Button'&&x.props.title==='点击登录').props.action();assert.equal(views.at(-1).disposed,1);assert.ok(render().some(x=>x.type==='Button'&&x.props.title==='添加账号'));assert.equal(render().find(x=>x.type==='Form').props.toolbar.primaryAction.props.disabled,false);assert.equal(servers.at(-1).stops,1);assert.equal(calls.length,n)
+    await render().find(x=>x.type==='Button'&&x.props.title==='点击登录').props.action();assert.equal(views.at(-1).disposed,1);assert.ok(render().some(x=>x.type==='Button'&&x.props.title==='添加账号'));assert.equal(typeof render().find(x=>x.type==='Form').props.refreshable,'function');assert.equal(servers.at(-1).stops,1);assert.equal(calls.length,n)
     await render().find(x=>x.type==='Button'&&x.props.title==='添加账号').props.action()
     // Browser closes while exchange is in flight: busy remains locked until completion, then saved/refreshed.
     holdView=true;exchangeMode='hold';const open=render().find(x=>x.type==='Button'&&x.props.title==='点击登录').props.action();await Promise.resolve();const server=servers.at(-1),u=new URL(views.at(-1).url);server.handlers['/auth/callback']({method:'GET',queryParams:[{key:'state',value:u.searchParams.get('state')},{key:'code',value:'UI-CODE'}]});for(let i=0;i<30&&!releaseExchange;i++)await Promise.resolve();assert.ok(releaseExchange);assert.equal(views.at(-1).dismissed,0);assert.equal(views.at(-1).disposed,0);closeView();await open;assert.ok(render().find(x=>x.type==='Button'&&x.props.title==='点击登录').props.disabled);releaseExchange();for(let i=0;i<100&&render().some(x=>x.type==='Button'&&x.props.title==='取消登录');i++)await Promise.resolve();assert.ok(!render().some(x=>x.type==='Button'&&x.props.title==='取消登录'));assert.equal(server.stops,1);assert.equal(views.at(-1).disposed,1);assert.equal(views.at(-1).dismissed,1);holdView=false;exchangeMode='ok'
@@ -2970,7 +2972,7 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
     scripting.Widget.family='systemMedium';scripting.Widget.parameter='';scripting.Widget.displaySize={width:350,height:165}
     scripting.Widget.reloadAll=async()=>{await load('widget.tsx').runWidget();widgetTree=expand(presented.tree)}
     const amount='930.0M · $500.00',shows=tree=>tree.some(n=>typeof n==='string'&&n.includes(amount))
-    const refresh=async()=>render().find(n=>n?.type==='Form').props.toolbar.primaryAction.props.action()
+    const refresh=()=>manualRefresh(render())
     const settings=render();assert.ok(!settings.some(n=>typeof n==='string'&&n.includes('后台刷新时间由 iOS 调度')))
     const start=calls.length
     await settings.find(n=>n?.type==='Button'&&buttonTitle(n)==='保存并测试').props.action()

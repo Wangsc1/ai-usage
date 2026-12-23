@@ -15,10 +15,11 @@ const out=ts.transpileModule(code,{fileName:'index.tsx',compilerOptions:{target:
 const m={exports:{}};vm.runInContext(`(function(require,module,exports){${out.outputText}\n})`,context)(n=>n==='scripting'?scripting:n==='scripting/jsx-runtime'?{jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),Fragment:'Fragment'}:api,m,m.exports)
 function walk(v,out=[]){if(v==null||v===false)return out;if(Array.isArray(v)){v.forEach(x=>walk(x,out));return out}if(typeof v!=='object'){out.push(v);return out}if(typeof v.type==='function')return walk(v.type(v.props),out);out.push(v);walk(v.props?.children,out);walk(v.props?.toolbar?.topBarTrailing?.props?.destination,out);return out}
 function render(){hook=0;return walk(m.exports.SettingsView())}
-const refreshButton=()=>render().find(n=>n?.type==='Form').props.toolbar.primaryAction
+const homePull=()=>render().find(n=>n?.type==='Form').props.refreshable
+let previousPull
 const button=title=>{const b=render().find(n=>n?.type==='Button'&&n.props.title===title);assert.ok(b,title);return b},dest=()=>render().find(n=>n?.type==='Form').props.navigationDestination,flush=async(n=40)=>{while(n--)await Promise.resolve()}
 function reset(){states=[];effects=[];source='official';flows=[];accounts=[];instances=[];timers.clear();mode='pending';holdExchange=false;finishExchange=null;loginError=false;rejectLoad=null;resolveLoad=null;refreshes=0;holdPreparation=false;finishPreparation=null}
-async function prepare(provider){reset();render().find(n=>n?.type==='Picker'&&n.props.title==='').props.onChanged(provider);await button('添加账号').props.action();if(provider==='workbuddy')assert.ok(!render().some(n=>typeof n==='string'&&n.includes('国内个人账号 · 客户端私有协议')));return flows.at(-1)}
+async function prepare(provider){reset();previousPull=homePull();render().find(n=>n?.type==='Picker'&&n.props.title==='').props.onChanged(provider);await button('添加账号').props.action();if(provider==='workbuddy')assert.ok(!render().some(n=>typeof n==='string'&&n.includes('国内个人账号 · 客户端私有协议')));return flows.at(-1)}
 async function main(){
  for(const provider of ['codex','claude','antigravity','workbuddy'])for(const action of ['back','success','false','throw','timeout','loaded','cancel','source','unmount','late-exchange','back-exchange']){
   const flow=await prepare(provider);mode=action==='false'?'false':action==='throw'?'throw':'pending';holdExchange=['late-exchange','back-exchange'].includes(action)||(provider==='workbuddy'&&action!=='success');
@@ -27,9 +28,9 @@ async function main(){
   else if(action==='timeout'){assert.equal([...timers.values()][0].ms,20000);[...timers.values()][0].fn();await task;assert.ok(render().some(n=>typeof n==='string'&&n.includes('加载超时')))}
   else if(action==='loaded'){resolveLoad(true);await flush();assert.equal(dest().isPresented,true,'load completion is not authorization');assert.equal(timers.size,0);binding.onChanged(false);await task}
   else if(action==='success'){if(provider!=='workbuddy')flow.callback();await flush();await task;assert.equal(accounts.length,1);assert.equal(dest().isPresented,false,'save automatically pops')}
-  else if(action==='back-exchange'){if(provider!=='workbuddy')flow.callback();await flush();assert.ok(finishExchange);binding.onChanged(false);await flush();if(provider!=='workbuddy'){assert.equal(refreshButton().props.disabled,true);const before=refreshes;await refreshButton().props.action();assert.equal(refreshes,before,'exchange blocks actual homepage action')}if(['codex','claude','antigravity'].includes(provider))assert.equal(button('点击登录').props.disabled,true,'back must not unlock an exchange in progress');finishExchange();await task;await flush();assert.equal(accounts.length,['codex','claude','antigravity'].includes(provider)?1:0)}
+  else if(action==='back-exchange'){if(provider!=='workbuddy')flow.callback();await flush();assert.ok(finishExchange);binding.onChanged(false);await flush();if(provider!=='workbuddy'){assert.equal(homePull(),undefined);const before=refreshes;await previousPull();assert.equal(refreshes,before,'exchange blocks actual homepage action')}if(['codex','claude','antigravity'].includes(provider))assert.equal(button('点击登录').props.disabled,true,'back must not unlock an exchange in progress');finishExchange();await task;await flush();assert.equal(accounts.length,['codex','claude','antigravity'].includes(provider)?1:0)}
   else if(action==='late-exchange'){if(provider!=='workbuddy')flow.callback();await flush();assert.ok(finishExchange);button('取消登录').props.action();finishExchange();await task;await flush();assert.equal(accounts.length,0)}
-  else {if(action==='back')binding.onChanged(false);if(action==='cancel')button('取消登录').props.action();if(action==='source')await render().find(n=>(n?.type==='Picker'&&(n.props.title==='账号来源'||n.props.label?.props?.title==='账号来源'))).props.onChanged('sub2api');if(action==='unmount')effects.map(f=>f()).filter(f=>typeof f==='function').forEach(f=>f());if(provider==='workbuddy'){await flush();finishExchange?.()}await task;const count=accounts.length;if(provider!=='workbuddy')flow.callback();await flush();assert.equal(accounts.length,count,'cancelled callback cannot revive authorization');if(action==='back') { assert.equal(render().find(n=>n?.type==='Form').props.toolbar.primaryAction.props.disabled,false,'homepage refresh unlocked after '+provider+' back'); assert.equal(button('添加账号').props.disabled,false) }}
+  else {if(action==='back')binding.onChanged(false);if(action==='cancel')button('取消登录').props.action();if(action==='source')await render().find(n=>(n?.type==='Picker'&&(n.props.title==='账号来源'||n.props.label?.props?.title==='账号来源'))).props.onChanged('sub2api');if(action==='unmount')effects.map(f=>f()).filter(f=>typeof f==='function').forEach(f=>f());if(provider==='workbuddy'){await flush();finishExchange?.()}await task;const count=accounts.length;if(provider!=='workbuddy')flow.callback();await flush();assert.equal(accounts.length,count,'cancelled callback cannot revive authorization');if(action==='back') { assert.equal(typeof homePull(),'function','homepage refresh unlocked after '+provider+' back'); assert.equal(button('添加账号').props.disabled,false) }}
   if(provider==='workbuddy'&&['back','cancel','loaded','back-exchange','late-exchange'].includes(action)){
     assert.equal(flow.cancelled,true,'normal cancellation still terminates poll flow '+action);assert.equal(accounts.length,0)
     assert.ok(!render().some(n=>typeof n==='string'&&n.includes('WorkBuddy登录已取消，请重新登录')))
@@ -38,62 +39,62 @@ async function main(){
     finishExchange?.();await flush();assert.equal(accounts.length,0,'late poll cannot save after return')
   }
   if(!['source','unmount'].includes(action)){
-    assert.equal(refreshButton().props.disabled,false,provider+' '+action+' homepage refresh enabled')
-    const before=refreshes;await refreshButton().props.action();assert.equal(refreshes,before+1,provider+' '+action+' actual refresh action runs')
+    assert.equal(typeof homePull(),'function',provider+' '+action+' homepage refresh enabled')
+    const before=refreshes;await homePull()();assert.equal(refreshes,before+1,provider+' '+action+' actual refresh action runs')
     assert.equal(button('添加账号').props.disabled,false)
-    await button('添加账号').props.action();assert.notEqual(flows.at(-1),flow,'a fresh attempt is possible');button('取消登录').props.action();assert.equal(refreshButton().props.disabled,false)
+    await button('添加账号').props.action();assert.notEqual(flows.at(-1),flow,'a fresh attempt is possible');button('取消登录').props.action();assert.equal(typeof homePull(),'function')
   }
   assert.equal(view.disposed,1,provider+' '+action);assert.equal(timers.size,0);binding.onChanged(false);assert.equal(view.disposed,1,'back notification after release is idempotent');if(rejectLoad)rejectLoad(Error('late load rejection'));await flush()
  }
  // Cancel at prepared screen, without opening WebView, releases every blocking flow ref.
  for(const provider of ['codex','claude','antigravity','workbuddy']){
-  const flow=await prepare(provider);assert.equal(refreshButton().props.disabled,true)
-  button('取消登录').props.action();assert.equal(flow.cancelled,true);assert.equal(refreshButton().props.disabled,false)
-  const count=refreshes;await refreshButton().props.action();assert.equal(refreshes,count+1)
+  const flow=await prepare(provider);assert.equal(homePull(),undefined)
+  button('取消登录').props.action();assert.equal(flow.cancelled,true);assert.equal(typeof homePull(),'function')
+  const count=refreshes;await homePull()();assert.equal(refreshes,count+1)
   if(provider!=='workbuddy')flow.callback();await flush();assert.equal(accounts.length,0)
   await button('添加账号').props.action();assert.notEqual(flows.at(-1),flow);button('取消登录').props.action()
  }
  // WorkBuddy preparation is async: cancel/source/unmount before its response cannot revive it.
  for(const action of ['cancel','source','unmount']){
   reset();render().find(n=>n?.type==='Picker'&&n.props.title==='').props.onChanged('workbuddy');holdPreparation=true
-  const first=button('添加账号').props.action();await flush();assert.equal(refreshButton().props.disabled,true)
+  const first=button('添加账号').props.action();await flush();assert.equal(homePull(),undefined)
   if(action==='cancel')button('取消登录').props.action()
   if(action==='source')await render().find(n=>(n?.type==='Picker'&&(n.props.title==='账号来源'||n.props.label?.props?.title==='账号来源'))).props.onChanged('sub2api')
   if(action==='unmount')effects.map(f=>f()).filter(f=>typeof f==='function').forEach(f=>f())
   finishPreparation();await first;assert.equal(flows[0].cancelled,true);assert.equal(accounts.length,0)
-  if(action!=='unmount'){assert.equal(refreshButton().props.disabled,false);const count=refreshes;await refreshButton().props.action();assert.equal(refreshes,count+1)}
+  if(action!=='unmount'){assert.equal(typeof homePull(),'function');const count=refreshes;await homePull()();assert.equal(refreshes,count+1)}
  }
  // Old completion/browser finally must not unlock or clear a subsequent attempt's exchange/release.
  for(const provider of ['codex','claude','antigravity','workbuddy']){
   const oldFlow=await prepare(provider);holdExchange=true;const oldTask=button('点击登录').props.action();await flush();if(provider!=='workbuddy')oldFlow.callback();await flush();const finishOld=finishExchange
   button('取消登录').props.action();await button('添加账号').props.action();const nextFlow=flows.at(-1);const nextTask=button('点击登录').props.action();await flush();if(provider!=='workbuddy')nextFlow.callback();await flush();const finishNew=finishExchange
-  finishOld();await oldTask;await flush();assert.equal(refreshButton().props.disabled,true,provider+' old finally does not clear new busy');const count=refreshes;await refreshButton().props.action();assert.equal(refreshes,count)
-  finishNew();await nextTask;await flush();assert.equal(accounts.length,1);assert.equal(nextFlow.cancelled,false);assert.equal(refreshButton().props.disabled,false);assert.ok(instances.every(b=>b.disposed===1))
+  finishOld();await oldTask;await flush();assert.equal(homePull(),undefined,provider+' old finally does not clear new busy');const count=refreshes;await previousPull();assert.equal(refreshes,count)
+  finishNew();await nextTask;await flush();assert.equal(accounts.length,1);assert.equal(nextFlow.cancelled,false);assert.equal(typeof homePull(),'function');assert.ok(instances.every(b=>b.disposed===1))
  }
  // Token-exchange failure retains the page until native back, then permits refresh/new authorization.
  for(const provider of ['codex','claude','antigravity']){
   const flow=await prepare(provider);loginError=true;const task=button('点击登录').props.action();flow.callback();await flush();assert.equal(dest().isPresented,true);dest().onChanged(false);await task
-  assert.equal(dest().isPresented,false);assert.equal(instances[0].disposed,1);assert.equal(refreshButton().props.disabled,false);assert.ok(render().includes('fixture login network error'))
-  const count=refreshes;await refreshButton().props.action();assert.equal(refreshes,count+1);loginError=false;await button('添加账号').props.action();button('取消登录').props.action()
+  assert.equal(dest().isPresented,false);assert.equal(instances[0].disposed,1);assert.equal(typeof homePull(),'function');assert.ok(render().includes('fixture login network error'))
+  const count=refreshes;await homePull()();assert.equal(refreshes,count+1);loginError=false;await button('添加账号').props.action();button('取消登录').props.action()
  }
  // Claude manual fallback has no callback listener: browser return keeps code/state for paste,
  // but no I/O is running. Refresh/new attempt are allowed; consuming that code locks again.
  {
   const flow=await prepare('claude');flow.manual=true;const task=button('点击登录').props.action();dest().onChanged(false);await task
-  assert.equal(flow.cancelled,false);assert.equal(refreshButton().props.disabled,false);let count=refreshes;await refreshButton().props.action();assert.equal(refreshes,count+1)
+  assert.equal(flow.cancelled,false);assert.equal(typeof homePull(),'function');let count=refreshes;await homePull()();assert.equal(refreshes,count+1)
   render().find(n=>n?.type==='SecureField'&&n.props.title==='本次完整授权码').props.onChanged('fixture#state');holdExchange=true
-  const exchange=button('完成Claude授权').props.action();await flush();assert.equal(refreshButton().props.disabled,true);count=refreshes;await refreshButton().props.action();assert.equal(refreshes,count)
-  finishExchange();await exchange;assert.equal(accounts.length,1);assert.equal(refreshButton().props.disabled,false)
+  const exchange=button('完成Claude授权').props.action();await flush();assert.equal(homePull(),undefined);count=refreshes;await previousPull();assert.equal(refreshes,count)
+  finishExchange();await exchange;assert.equal(accounts.length,1);assert.equal(typeof homePull(),'function')
  }
  {
   const flow=await prepare('claude');flow.manual=true;const task=button('点击登录').props.action();dest().onChanged(false);await task
-  await button('添加账号').props.action();assert.equal(flow.cancelled,true);assert.notEqual(flows.at(-1),flow);button('取消登录').props.action();assert.equal(refreshButton().props.disabled,false)
+  await button('添加账号').props.action();assert.equal(flow.cancelled,true);assert.notEqual(flows.at(-1),flow);button('取消登录').props.action();assert.equal(typeof homePull(),'function')
  }
  for(const provider of ['codex','claude','antigravity','workbuddy'])for(const change of ['source','unmount']){
   const flow=await prepare(provider);holdExchange=true;const task=button('点击登录').props.action();await flush();if(provider!=='workbuddy')flow.callback();await flush();const finish=finishExchange
   if(change==='source')await render().find(n=>(n?.type==='Picker'&&(n.props.title==='账号来源'||n.props.label?.props?.title==='账号来源'))).props.onChanged('sub2api')
   else effects.map(f=>f()).filter(f=>typeof f==='function').forEach(f=>f())
-  finish();await task;await flush();assert.equal(accounts.length,0);assert.ok(instances.every(b=>b.disposed===1));if(change==='source'){assert.equal(refreshButton().props.disabled,false);const count=refreshes;await refreshButton().props.action();assert.equal(refreshes,count+1)}
+  finish();await task;await flush();assert.equal(accounts.length,0);assert.ok(instances.every(b=>b.disposed===1));if(change==='source'){assert.equal(typeof homePull(),'function');const count=refreshes;await homePull()();assert.equal(refreshes,count+1)}
  }
  // Real login/poll errors, unlike the internal cancellation sentinel, remain visible.
  await prepare('workbuddy');loginError=true;const failed=button('点击登录').props.action();await failed;assert.ok(render().includes('fixture login network error'));assert.equal(flows[0].cancelled,true);assert.equal(instances[0].disposed,1);assert.equal(button('添加账号').props.disabled,false)
