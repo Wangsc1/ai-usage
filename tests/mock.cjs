@@ -1934,7 +1934,23 @@ async function main() {
       assert.ok(!ui.some(x=>typeof x==='string'&&x.includes('从 GitHub 拉取')))
       assert.ok(!ui.some(x=>x.type==='LabeledContent'&&x.props.title==='当前版本'))
       const home=ui.find(n=>n.type==='Form'&&n.props.navigationTitle==='AI 用量')
+      if(selected==='official'){
+        const add=ui.find(n=>n?.type==='HStack'&&n.props.children?.[0]?.props?.title==='添加账号')
+        assert.ok(add);assert.equal(add.props.listRowSeparator,'hidden')
+        assert.equal(add.props.listRowBackground.type,'RoundedRectangle')
+        assert.equal(add.props.listRowBackground.props.cornerRadius,30)
+        assert.equal(add.props.listRowBackground.props.fill,'secondarySystemGroupedBackground')
+        assert.equal(add.props.children[2].type,'Picker')
+      }
+      const bottom={regions:'container',edges:'bottom'}
+      assert.deepEqual({...home.props.ignoresSafeArea},bottom,'home scroll viewport reaches bottom, not keyboard or top')
+      const paper=home.props.background
+      assert.equal(home.props.scrollContentBackground,'hidden');assert.equal(paper.type,'Rectangle')
+      assert.deepEqual({...paper.props.fill},{light:'#F0F4F6',dark:'#0E161C'})
+      assert.deepEqual({...paper.props.ignoresSafeArea},bottom)
+      for(const k of ['safeAreaInset','overlay','padding'])assert.equal(home.props[k],undefined,'no fixed bottom strip')
       const settings=home.props.toolbar.topBarTrailing
+      assert.equal(settings.props.destination.props.ignoresSafeArea,undefined)
       assert.equal(settings.type,'NavigationLink');assert.equal(settings.props.children.props.systemName,'ellipsis')
       assert.equal(settings.props.accessibilityLabel,'设置');assert.equal(home.props.toolbar.primaryAction,undefined)
       assert.equal(typeof home.props.refreshable,'function');assert.equal(settings.props.destination.props.refreshable,undefined)

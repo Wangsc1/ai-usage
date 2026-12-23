@@ -1271,8 +1271,13 @@ function SettingsView() {
     try { await pull.pending } finally { pull.pending = undefined }
   }
 
+  // Let the list itself scroll through the bottom inset, not just its backdrop.
+  // Keep the Form's normal trailing content margin and the keyboard safe area.
+  const bottomEdge = { regions: "container", edges: "bottom" } as const
+  const showAddAccount = !dsAdding && (!claude || claude.manual && !busy) && !codexBrowser && !workbuddy && !wbPreparing && !agBrowser
   return <NavigationStack>
-    <Form scrollContentBackground="hidden" background={tide.paper} tint={ACCENT}
+    <Form scrollContentBackground="hidden" tint={ACCENT} ignoresSafeArea={bottomEdge}
+      background={<Rectangle fill={tide.paper} ignoresSafeArea={bottomEdge} />}
       // The editing list owner must receive the binding, not only its child Section.
       environments={source === "official" && loginRows && officialEditMode ? { editMode: officialEditMode } : undefined}
       navigationDestination={{
@@ -1308,8 +1313,10 @@ function SettingsView() {
           setSortUI({ editing: next.isEditing, failed: false })
         } catch { setSortUI({ editing: false, failed: true }) }
       }} /> : <EditButton /> : null}</HStack>}>
-        <HStack frame={{ maxWidth: "infinity" }}>
-          {!dsAdding && (!claude || claude.manual && !busy) && !codexBrowser && !workbuddy && !wbPreparing && !agBrowser
+        <HStack frame={{ maxWidth: "infinity" }}
+          listRowSeparator={showAddAccount ? "hidden" : undefined}
+          listRowBackground={showAddAccount ? <RoundedRectangle cornerRadius={30} fill="secondarySystemGroupedBackground" /> : undefined}>
+          {showAddAccount
             ? <Button title={"添加账号"} systemImage="plus.circle.fill" action={addOfficial} disabled={busy || (loginProvider === "claude" && claudeCooling)} />
             : <Text foregroundStyle="secondaryLabel">{loginProvider === "deepseek" ? "API Key" : "授权进行中"}</Text>}
           <Spacer />
