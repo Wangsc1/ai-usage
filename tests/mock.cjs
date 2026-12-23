@@ -1178,7 +1178,7 @@ async function main() {
   storage.delete('ai_usage_parrot_stats_v1');combined=await api.loadUsage();assert.equal(combined.data.today,null);assert.equal(combined.data.month,null);assert.equal(combined.data.statistics.fetchedAt,null)
   assertRefreshFooter(combined.data,false);assertRefreshFooter(combined.data,true)
   statsFailure=false;missingOverall=true;combined=await api.loadUsage();assert.equal(combined.data.today,null);assert.equal(combined.data.statistics.error,'Parrot今日/本月统计未提供');missingOverall=false
-  kc.delete('parrot_base_url');before=calls.length;combined=await api.loadUsage()
+  kc.delete('parrot_base_url');kc.delete('ai_usage_parrot_connection_v2');before=calls.length;combined=await api.loadUsage()
   assert.equal(combined.data.today,null);assert.equal(combined.data.statistics.error,'Parrot统计未配置');assert.equal(combined.data.accounts.length,3)
   assert.equal(calls.slice(before).filter(c=>c.url.startsWith('mock-base')).length,0)
   api.saveConfig('mock-base','mock-management')
@@ -3101,6 +3101,12 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
       const actual=()=>source==='parrot'?api.getConfig().managementKey:api.getSub2APIConfig().adminKey
       const field=()=>render().find(n=>n?.type==='TextField'&&n.props.title===title)
       const saveAction=async()=>{await render().find(n=>n?.type==='Button'&&buttonTitle(n)===saveTitle).props.action()}
+      put('SYNTHETIC-PREVIOUS');states.length=0
+      const beforeEdit=calls.length
+      render().find(n=>n?.type==='TextField'&&n.props.title===(source==='parrot'?'地址':'Sub2API地址')).props.onChanged('https://replacement.invalid')
+      await saveAction()
+      assert.equal(calls.length,beforeEdit,'do not use saved key with a changed deployment')
+      assert.equal(actual(),'SYNTHETIC-PREVIOUS');assert.ok(render().some(n=>typeof n==='string'&&n.includes('部署地址已更改')))
       for(const value of ['SYNTHETIC-KEY-123456','abcd','x','12345']){
         put(value);states.length=0;const before=calls.length;assert.equal(field().props.value,mask(value));assert.equal(field().props.prompt,prompt);assert.equal(calls.length,before)
         assert.ok(!render().some(n=>n?.type==='Button'&&['测试连接','测试Sub2API连接'].includes(buttonTitle(n))))

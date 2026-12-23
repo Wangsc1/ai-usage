@@ -54,7 +54,7 @@ function runtime(source='official', family='systemSmall') {
     return Object.fromEntries(Object.entries(n).map(([k,v])=>[k,typeof v==='function'?'[callback]':expand(v)]))
   }
   const tick=async ms=>{now+=ms;for(const [id,t]of [...timers])if(t.at<=now){timers.delete(id);t.fn()}await flush()}
-  return {api,widget,store,kc,calls,presented,timers,cache,configure,token,expand,tick,now:()=>now,clears:()=>clears,handler:v=>handler=v,breakStorage:()=>{brokenStorage=true}}
+  return {ctx,scripting,api,widget,store,kc,calls,presented,timers,cache,configure,token,expand,tick,now:()=>now,clears:()=>clears,handler:v=>handler=v,breakStorage:()=>{brokenStorage=true}}
 }
 async function main(){
   for(const source of ['official','parrot','sub2api']){
@@ -192,4 +192,5 @@ async function main(){
   }
   console.log('PASS production widget run: 8s total async deadline, current-source timestamp-preserving cache or plain text, sync/rejected reads, immediate success/projection, all 7 families, one present/timer cleanup, source/config/re-login late cache guards, late valid credential rotation retained; offline virtual host only')
 }
+module.exports = { runtime, ok, deferred, flush }
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1})

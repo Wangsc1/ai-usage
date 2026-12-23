@@ -79,7 +79,7 @@ async function main(){
    const savedStates=states;states=[];hook=0;await button(walk(oldDetail),'保存').props.action();states=savedStates;assert.equal(api.getWidgetName(accounts[1].id,s),'');assert.equal(calls.length,0)
    for(const row of swipes(render()))await row.props.trailingSwipeActions.actions[0].props.action();assert.equal(api.cachedAccounts().length,0);tree=render();assert.equal(swipes(tree).length,0);assert.ok(tree.includes('账号已全部在本机隐藏，可恢复；服务器账号未删除。'));assert.equal(find(tree,'EditButton'),undefined);assert.ok(button(tree,'恢复全部隐藏账号（4）'));widgets(accounts);assert.equal(calls.length,0)
    const action=button(tree,'恢复全部隐藏账号（4）').props.action;await action();assert.deepEqual(ids(api.cachedAccounts()),[accounts[2].id,accounts[1].id,accounts[3].id,accounts[0].id]);assert.equal(api.hiddenAccountIds(s).length,0);assert.ok(!render().some(n=>n?.props?.title?.startsWith('恢复全部')));assert.equal(calls.length,0)
-   assert.ok(kc.get(s==='parrot'?'parrot_management_key':'ai_usage_sub2api_admin_key_v1'),'management config retained')
+   assert.ok(s==='parrot'?api.getConfig().managementKey:api.getSub2APIConfig().adminKey,'management config retained')
   }
  }
  console.log('PASS 3-source native EditButton/ForEach+swipe+detail rows; system permutation and multi-row order validation; remote local-only hide/restore-all, multiple/all-hidden empty state, canonical cache/order/config retained; App and 7 widget families x numeric parameters agree, no network')

@@ -1,5 +1,5 @@
 import { Button, Gauge, HStack, VStack, ZStack, Text, Spacer, Image, SVG, RoundedRectangle, Rectangle, GeometryReader, Widget, VirtualNode, modifiers } from "scripting"
-import { tide, tideBanner, quotaTone, accountPlan, isWeeklyOnly, quotaForecast, forecastText, visibleAccounts, cachedLocalWidgetProjection, cachedWidgetUsage, loadUsage, getSource, refreshWidgetForecasts, LoadResult, Account, QuotaWindow, UsageData, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd, widgetAccounts, getRefreshMinutes, getWidgetName, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyCheckin, workBuddyBrandImage, antigravityBrandImage, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG } from "./api"
+import { staleQuotaLabel, cacheTokens, cacheRateText, tide, tideBanner, quotaTone, accountPlan, isWeeklyOnly, quotaForecast, forecastText, visibleAccounts, cachedLocalWidgetProjection, cachedWidgetUsage, loadUsage, getSource, refreshWidgetForecasts, LoadResult, Account, QuotaWindow, UsageData, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd, widgetAccounts, getRefreshMinutes, getWidgetName, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyCheckin, workBuddyBrandImage, antigravityBrandImage, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG } from "./api"
 
 import { RefreshUsageIntent } from "./app_intents"
 
@@ -116,6 +116,7 @@ function AccountTitle({ acc, font }: { acc: Account; font: number }) {
     <HStack alignment="firstTextBaseline" spacing={5}>
       <Text font={font} fontWeight="semibold" foregroundStyle={isQuotaExhausted(acc) ? SUB : FG} lineLimit={1}>{providerName(acc.provider)}</Text>
       <Text font={font - 3} foregroundStyle={SUB} minScaleFactor={0.68} lineLimit={1}>{shortName(acc)}</Text>
+      {acc.quotaStale ? <Text font={font - 4} foregroundStyle={ORANGE} lineLimit={1} minScaleFactor={0.7}>{staleQuotaLabel(acc)}</Text> : null}
     </HStack>
     {acc.enabled && !acc.available ? <Text font={font - 3} foregroundStyle={RED}>不可用</Text> : null}
     {showReset ? <Spacer /> : null}
@@ -318,9 +319,8 @@ function QuadGrid({ accounts, s, fixedDigits = false, statsData }: { accounts: A
 function summaryColumns(data: UsageData): StatColumn[] | null {
   if (!data.today || !data.month) return null
   const values = (m: NonNullable<UsageData["today"]>) => {
-    const inputSide = m.inputTokens + m.cacheReadTokens + m.cacheCreationTokens
-    return [fmtTokens(m.inputTokens), fmtTokens(m.outputTokens), fmtTokens(m.cacheReadTokens + m.cacheCreationTokens),
-      inputSide > 0 ? (m.cacheReadTokens / inputSide * 100).toFixed(1) + "%" : "--", fmtTokens(m.totalTokens), fmtUsd(m.costUsd)]
+    return [fmtTokens(m.inputTokens), fmtTokens(m.outputTokens), fmtTokens(cacheTokens(m)),
+      cacheRateText(m), fmtTokens(m.totalTokens), fmtUsd(m.costUsd)]
   }
   const today = values(data.today), month = values(data.month)
   return ["输入", "输出", "缓存", "缓存率", "Token", "花费"].map((label, i) => ({ label, today: today[i], month: month[i] }))
@@ -438,7 +438,7 @@ function AccessoryCircular({ acc }: { acc: Account }) {
   const v = (weekly ? acc.sevenDay : acc.fiveHour).remainingPercent
   return <Gauge value={v == null ? 0 : Math.max(0, Math.min(100, v)) / 100} min={0} max={1}
     gaugeStyle="accessoryCircularCapacity" foregroundStyle={isQuotaExhausted(acc) ? SUB : undefined}
-    label={<Text font={9}>{weekly ? "7d" : "5h"}</Text>}
+    label={<Text font={9}>{acc.quotaStale ? (acc.quotaAt ? "缓存" : "失败") : weekly ? "7d" : "5h"}</Text>}
     currentValueLabel={<VStack spacing={1}>
       <ProviderIcon provider={acc.provider} size={11} muted={isQuotaExhausted(acc)} />
       <Text font={11} fontWeight="semibold" monospacedDigit>{fmtPct(v)}</Text>
@@ -449,7 +449,7 @@ function AccessoryInline({ acc }: { acc: Account }) {
   if (acc.provider === "deepseek") return <Text lineLimit={1}>{`DeepSeek ${acc.balance?.money.map(m => `账户余额 ${fmtDeepSeekMoney(m.currency, m.total)}`).join(" · ") || "余额未提供"}${acc.balance?.available === false ? " 不可用" : ""}${acc.balance?.error ? " 读取失败" : ""}`}</Text>
   const quota = isWeeklyOnly(acc) ? `7d ${fmtPct(acc.sevenDay.remainingPercent)}`
     : `5h ${fmtPct(acc.fiveHour.remainingPercent)} · 周 ${fmtPct(acc.sevenDay.remainingPercent)}`
-  return <Text lineLimit={1} fontWeight="medium" monospacedDigit foregroundStyle={isQuotaExhausted(acc) ? SUB : undefined}>{`${providerName(acc.provider)} · ${quota}`}</Text>
+  return <Text lineLimit={1} fontWeight="medium" monospacedDigit foregroundStyle={isQuotaExhausted(acc) ? SUB : undefined}>{`${acc.quotaStale ? staleQuotaLabel(acc) + " · " : ""}${providerName(acc.provider)} · ${quota}`}</Text>
 }
 function AccessoryRoot({ data, error, family }: { data: UsageData | null; error: string | null; family: string }) {
   const acc = data ? widgetAccounts(data.accounts, Widget.parameter ?? "")[0] : undefined

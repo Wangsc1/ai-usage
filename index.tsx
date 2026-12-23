@@ -3,7 +3,7 @@ import {
   SecureField, SVG, Image, Text, TextField, Widget, WebView, VStack, ZStack, useState, useEffect,
   ScrollView, LazyVGrid, ReorderableForEach, Rectangle, RoundedRectangle, modifiers, useObservable,
 } from "scripting"
-import { VERSION, tide, quotaTone, Account, QuotaForecast, quotaForecast, forecastTokens, forecastMoney, forecastText, refreshAppForecasts, accountPlan, isWeeklyOnly, inspectResetCards, ResetExpiry, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens } from "./api"
+import { VERSION, formatBeijingDeadline, acknowledgeReset, staleQuotaLabel, cacheTokens, cacheRateText, tide, quotaTone, Account, QuotaForecast, quotaForecast, forecastTokens, forecastMoney, forecastText, refreshAppForecasts, accountPlan, isWeeklyOnly, inspectResetCards, ResetExpiry, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens } from "./api"
 import { officialAccounts, logoutOfficial, addDeepSeekAccount, ANTIGRAVITY_MODES, AntigravityMode, getAntigravityMode, saveAntigravityMode, projectAntigravityAccount, antigravityModeHint, requestAntigravityWidgetProjection, AntigravityLogin, beginAntigravityLogin, finishAntigravityLogin, cancelAntigravityLogin, CodexBrowserLogin, beginCodexBrowserLogin, finishCodexBrowserLogin, cancelCodexBrowserLogin, WorkBuddyLogin, beginWorkBuddyLogin, finishWorkBuddyLogin, cancelWorkBuddyLogin, ClaudeLogin, beginClaudeLogin, finishClaudeLogin, cancelClaudeLogin, claudeCooldownUntil, claudeCooldownMessage, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyUsed, fmtWorkBuddyCheckin } from "./api"
 
 // Modern ForEach uses Observable data + builder + editActions="move" (views/for_each).
@@ -105,10 +105,6 @@ function isAccountExhausted(acc?: Account): boolean {
   if (!acc) return false
   if (acc.provider === "workbuddy") return acc.credits?.reliable === true && acc.credits?.remaining === 0
   return [acc.fiveHour?.remainingPercent, acc.sevenDay?.remainingPercent].some(v => typeof v === "number" && Number.isFinite(v) && v === 0)
-}
-function cacheRateText(m: Metric): string {
-  const inputSide = m.inputTokens + m.cacheReadTokens + m.cacheCreationTokens
-  return inputSide > 0 ? (m.cacheReadTokens / inputSide * 100).toFixed(1) + "%" : "--"
 }
 function Pill({ text, color = SUB, bg = MUTED_PILL_BG }: { text: string; color?: DC; bg?: DC }) {
   return <HStack fixedSize={{ horizontal: true, vertical: true }} background={<RoundedRectangle cornerRadius={5} fill={bg} />}>
@@ -283,7 +279,7 @@ function AccountDashboardMeta({ acc }: { acc?: Account }) {
       </HStack>
       {prediction ? <Text font={11} foregroundStyle={SUB} monospacedDigit lineLimit={1} minScaleFactor={0.7}
         fixedSize={{ horizontal: false, vertical: true }}>{forecastText(prediction)}</Text> : null}
-      {acc.readError ? <Text font={11} foregroundStyle={ORANGE} lineLimit={1}>{acc.readError}</Text> : null}
+      {acc.readError ? <Text font={11} foregroundStyle={ORANGE} lineLimit={1}>{acc.quotaStale && acc.quotaAt ? `${staleQuotaLabel(acc)} · ${acc.readError}` : acc.readError}</Text> : null}
     </VStack>
   }
   if (acc?.provider === "antigravity" && acc.antigravity) {
@@ -344,7 +340,7 @@ function DashboardHeroCard({ source, statisticsSource, accountCount, hiddenCount
       background={metricBackground(period)}>{forecastMoney(m.costUsd)}</Text>
     <Text font={11} foregroundStyle="#BFE4E2" background={metricBackground(period, true)}>{`${fmtTokens(m.requests)} 次请求`}</Text>
   </VStack>
-  const values = (m: Metric) => [fmtTokens(m.inputTokens), fmtTokens(m.outputTokens), fmtTokens(m.cacheReadTokens + m.cacheCreationTokens), cacheRateText(m), fmtTokens(m.totalTokens)]
+  const values = (m: Metric) => [fmtTokens(m.inputTokens), fmtTokens(m.outputTokens), fmtTokens(cacheTokens(m)), cacheRateText(m), fmtTokens(m.totalTokens)]
   const row = (name: string, items: string[]) => <HStack spacing={3}>
     <Text font={11} foregroundStyle={SUB} frame={{ width: 28 }}>{name}</Text>
     {items.map((value,i) => <Text key={String(i)} font={name ? 12 : 11} fontWeight={name ? "semibold" : "regular"} foregroundStyle={name ? FG : SUB}
@@ -522,6 +518,19 @@ function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: 
       }
     } finally { if (active()) { refreshLife.running = false; setLoadingCards(false) } }
   }
+  async function acknowledge() {
+    const stamp = cardNotice?.pendingAt
+    const active = () => refreshLife.alive && refreshLife.visible && refreshLife.visit === renderedVisit
+    if (!stamp || refreshLife.running || !active()) return
+    refreshLife.running = true; setLoadingCards(true)
+    try {
+      const confirmed = await Dialog.confirm({ title: "已核实上次重置结果？",
+        message: `账号：${detailAccount.name}\n提交时间：${formatBeijingDeadline(stamp)}（北京时间）\n请先核对官方用量与卡片记录。这里只关闭本机提示，不会使用重置卡。`,
+        confirmLabel: "已核实，关闭提示", cancelLabel: "取消" })
+      if (confirmed === true && active()) setCardNotice(acknowledgeReset(account.id, source, scope, identity, stamp))
+    } catch { if (active()) setCardNotice({ success:false, message:"未能确认，请重新查询" }) }
+    finally { if (active()) { refreshLife.running = false; setLoadingCards(false) } }
+  }
   async function save() {
     if (loadingCards || getSource() !== source || accountScope(source) !== scope) return
     if (source === "official") {
@@ -579,14 +588,14 @@ function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: 
       {source !== "official" ? <Text>{antigravityModeHint(detailAccount, source)}</Text> : null}
     </Section> : null}
     <AccountCacheSections account={detailAccount} source={source} refreshError={refreshError}
-      cards={{ run: handleCards, disabled: refreshing || loadingCards, notice: cardNotice }} />
+      cards={{ run: handleCards, acknowledge, disabled: refreshing || loadingCards, notice: cardNotice }} />
   </Form>
 }
 
 // Shared detail content consumes only the passed cached account and source-local cache timestamps.
 function AccountCacheSections({ account, source = getSource(), refreshError = "", cards }: {
   account: Account; source?: DataSource; refreshError?: string
-  cards?: { run: (card?: ResetExpiry) => Promise<void>; disabled: boolean; notice: ResetNotice | null }
+  cards?: { run: (card?: ResetExpiry) => Promise<void>; acknowledge: () => Promise<void>; disabled: boolean; notice: ResetNotice | null }
 }) {
   account = projectAntigravityAccount(account, source)
   const exhausted = isAccountExhausted(account)
@@ -684,8 +693,8 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
       </Section>)}
     </>
   }
-  const percent = (v: number | null | undefined) => typeof v === "number" && Number.isFinite(v) ? `${account.provider === "antigravity" ? Math.round(v) : Number(v.toPrecision(12))}%` : "未提供"
-  const err = refreshError || account.readError
+  const percent = (v: number | null | undefined) => typeof v === "number" && Number.isFinite(v) ? (account.provider === "antigravity" ? fmtPct(v) : `${Number(v.toPrecision(12))}%`) : "未提供"
+  const err = refreshError || (account.quotaStale && account.quotaAt ? `${staleQuotaLabel(account)} · ${account.readError}` : account.readError)
   const diagnostic = source === "official" && (account.provider === "openai" || account.provider === "codex") &&
     account.fiveHour?.remainingPercent == null && account.sevenDay?.remainingPercent == null ? account.codexDiagnostic : undefined
   const hasCards = typeof account.resetCredits === "number" && Number.isFinite(account.resetCredits) && account.resetCredits >= 0
@@ -748,7 +757,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
               <Pill text={b.window || "窗口未提供"} />
               <Spacer />
               <Text font={13} fontWeight="semibold" monospacedDigit foregroundStyle={pct === 0 ? SUB : quotaColor(pct)}>
-                {pct != null ? `${Math.round(pct)}%` : "未提供"}
+                {pct != null ? fmtPct(pct) : "未提供"}
               </Text>
             </HStack>
             <MiniQuotaBar remaining={pct} count={16} height={4} muted={pct === 0} />
@@ -795,6 +804,10 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
       {missing > 0 ? <DetailKV label={`重置卡 · ${missing} 次`} value={details.length ? "明细未提供" : "点右上角刷新明细"} /> : null}
       {account.resetUnsupported ? <Text font={12} foregroundStyle={SUB}>SetupToken 不支持重置卡</Text>
         : cards?.notice ? <StatusNotice text={cards.notice.message} icon={cards.notice.success ? "checkmark.circle.fill" : "info.circle"} color={cards.notice.success ? GREEN : ORANGE} /> : null}
+      {cards?.notice?.pendingAt ? <VStack alignment="leading" spacing={6}>
+        <StatusNotice text={`上次重置结果未确认 · ${beijingTime(cards.notice.pendingAt)}（北京时间）\n请核对官方记录，勿重复使用。`} icon="exclamationmark.circle" color={ORANGE} />
+        <Button title="我已核实" buttonStyle="plain" tint={ACCENT} disabled={cards.disabled} action={cards.acknowledge} />
+      </VStack> : null}
     </Section>}
   </>
 }
@@ -1165,11 +1178,16 @@ function SettingsView() {
   </HStack>
 
   async function save() {
-    const finalKey = key.trim() || getConfig().managementKey || ""
+    const previous = getConfig()
+    if (!key.trim() && previous.managementKey && baseUrl.trim().replace(/\/+$/, "") !== previous.baseUrl) {
+      setParrotError("部署地址已更改，请重新输入管理密钥"); return
+    }
+    const finalKey = key.trim() || previous.managementKey || ""
     const err = validateParrotConfig(baseUrl, finalKey)
     if (err) { setParrotError(err); return }
     setParrotError("")
-    saveConfig(baseUrl, finalKey)
+    try { saveConfig(baseUrl, finalKey) }
+    catch { setParrotError("连接保存失败，未测试，请检查钥匙串"); return }
     setKey("")
     setKeyEditing(false)
     await test("parrot")
@@ -1259,12 +1277,16 @@ function SettingsView() {
         </SettingInputRow>
         {subError ? <StatusNotice text={subError} icon="exclamationmark.circle.fill" color="systemRed" /> : null}
         <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy} action={async () => {
-          try { saveSub2APIConfig(subUrl, subKey.trim() || getSub2APIConfig().adminKey || "", subCur.timezone); setSubError(""); setSubKey(""); setSubKeyEditing(false); setHasSubKey(true); setAccounts(cachedAccounts()); await test("sub2api") }
+          const previous = getSub2APIConfig()
+          if (!subKey.trim() && previous.adminKey && subUrl.trim().replace(/\/+$/, "") !== previous.baseUrl) {
+            setSubError("部署地址已更改，请重新输入管理员密钥"); return
+          }
+          try { saveSub2APIConfig(subUrl, subKey.trim() || previous.adminKey || "", subCur.timezone); setSubError(""); setSubKey(""); setSubKeyEditing(false); setHasSubKey(true); setAccounts(cachedAccounts()); await test("sub2api") }
           catch (e: any) { setSubError(e?.message || "Sub2API配置无效") }
         }}>
           <SettingIconRow icon="checkmark.circle.fill" title={busy ? "正在测试连接…" : "保存并测试"} subtitle="保存 Sub2API 配置并立即同步用量" fgColor={GREEN} bgColor={SOFT_BG.green} disabled={busy} />
         </Button>
-        {hasSubKey ? <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy} action={async () => { clearSub2APIConfig(); setSubError(""); setSubKey(""); setSubKeyEditing(false); setSubUrl(""); setHasSubKey(false); setAccounts(cachedAccounts()); if (!await test()) await Widget.reloadAll() }}>
+        {hasSubKey ? <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy} action={async () => { try { clearSub2APIConfig() } catch { setSubError("连接清除失败，请检查钥匙串"); return } setSubError(""); setSubKey(""); setSubKeyEditing(false); setSubUrl(""); setHasSubKey(false); setAccounts(cachedAccounts()); if (!await test()) await Widget.reloadAll() }}>
           <SettingIconRow icon="trash.fill" title="清除Sub2API配置" subtitle="移除本机地址、密钥与本地缓存" titleColor={RED} fgColor={RED} bgColor={SOFT_BG.red} disabled={busy} />
         </Button> : null}
       </Section> : null}

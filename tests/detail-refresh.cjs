@@ -213,6 +213,19 @@ async function resetCardCases(){
   else if(condition==='refreshFail'){assert.equal(c.posts.length,1);assert.ok(text(r).includes('用量同步失败'));assert.equal(r.store.get(r.cacheKey).accounts[1].resetCredits,null)}
   else{assert.equal(c.posts.length,0,condition);if(condition==='cooldown'){const n=r.calls.length;await query(r);assert.equal(r.calls.length,n);assert.ok(text(r).includes('冷却'))}}
  }
+ // Closing an unresolved notice is not another redemption. It is bound to the exact pending request.
+ for(const source of ['official','parrot','sub2api']){
+  const {r,config:c}=fixture(source,'openai');await form(r).onAppear();c.lost=true;c.allow=true;await use(r)
+  const key=[...r.store.keys()].find(k=>k.startsWith('ai_usage_reset_pending_v1:')), stamp=r.store.get(key)
+  assert.ok(stamp);await query(r);assert.match(text(r),/库存查询成功/);assert.match(text(r),/上次重置结果未确认/)
+  const close=()=>action(r,'我已核实').action(), before=r.calls.length
+  await close();assert.equal(r.store.get(key),stamp);assert.match(text(r),/保护期/)
+  r.advance(121000);c.allow=false;await close();assert.equal(r.store.get(key),stamp)
+  c.allow=true;await close();assert.ok(!r.store.has(key));assert.match(text(r),/已关闭本机提示/)
+  assert.equal(action(r,'我已核实'),undefined);assert.equal(c.posts.length,1);assert.equal(r.calls.length,before)
+  r.store.set(key,stamp);await query(r);c.allow=()=>{r.store.set(key,stamp+1000);return true};await close()
+  assert.equal(r.store.get(key),stamp+1000);assert.equal(c.posts.length,1)
+ }
  // The exact confirmation target must survive until the irreversible dispatch.
  for(const source of ['official','parrot','sub2api']){
   const {r,config:c}=fixture(source,'openai')

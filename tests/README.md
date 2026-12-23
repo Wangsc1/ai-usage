@@ -23,6 +23,8 @@ TYPESCRIPT_PATH=/absolute/path/to/typescript node tests/run.cjs
 
 ## 边界
 
+- `snapshot-integrity.cjs` 复用 `widget-deadline.cjs` 的内存宿主，覆盖管理端配置写入拒绝、回读异常、切换部署、DeepSeek 凭据异常、全量与单账号读取乱序、部分失败、预测补查和恢复、分页与缺失字段、百分比边界。`detail-refresh.cjs` 还验证了上次重置结果待核实时的本机确认及保护期。
+
 - 全部服务响应、Keychain、Storage、HTTP listener、WebView 都是内存模拟，仅执行生产 TS/TSX；不读取真实登录、不绑定真实端口、不调用外网业务。
 - `mock.cjs` 覆盖组合数据、Codex/Claude协议、Sub2API、DeepSeek及组件/App入口；其他专项独立覆盖账号可见性、Antigravity、导航、WorkBuddy、清理、轮换保存恢复、刷新/渲染计数及详情单账号刷新。轮换恢复和详情请求隔离测试独立于布局断言运行。
 - Keychain保存失败测试覆盖返回false和抛异常、反复失败、候选过期、并发、来源/凭据变化、退出/重新登录与迟到响应；候选不写Storage。

@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '2.29')
+assert.equal(api.VERSION, '2.30')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -375,7 +375,8 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   assert.equal(app.safeRemoteTestError('sub2api', 'Sub2API HTTP 401，GET /api/v1/admin/accounts'), 'Sub2API HTTP 401，GET /api/v1/admin/accounts')
   assert.ok(!app.safeRemoteTestError('sub2api', 'FetchError: SECRET-ADMIN-KEY').includes('SECRET'))
   assert.ok(index.includes('autocorrectionDisabled textInputAutocapitalization="never"'))
-  assert.ok(index.includes('clearSub2APIConfig(); setSubError(""); setSubKey(""); setSubKeyEditing(false); setSubUrl(""); setHasSubKey(false); setAccounts(cachedAccounts()); if (!await test()) await Widget.reloadAll()'))
+  assert.ok(index.includes('try { clearSub2APIConfig() } catch'))
+  assert.ok(index.includes('setSubError(""); setSubKey(""); setSubKeyEditing(false); setSubUrl(""); setHasSubKey(false); setAccounts(cachedAccounts()); if (!await test()) await Widget.reloadAll()'))
 
   // WorkBuddy home summary rounds only the displayed amount; balance/bar keeps full precision.
   for (const [remaining, reliable, label] of [[4217.570000003, true, '4,217.57'], [12.756, true, '12.76'], [0, true, '0.00'], [1e-8, true, '<0.01'], [null, true, '未提供'], [4217.570000003, false, '未提供']]) {
@@ -393,7 +394,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 2.29 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 2.30 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')
