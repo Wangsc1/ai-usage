@@ -3,7 +3,7 @@ import {
   SecureField, SVG, Image, Text, TextField, Widget, WebView, VStack, ZStack, useState, useEffect,
   ScrollView, LazyVGrid, ReorderableForEach, Rectangle, RoundedRectangle, modifiers, useObservable,
 } from "scripting"
-import { VERSION, Account, QuotaForecast, quotaForecast, forecastTokens, forecastMoney, forecastText, refreshAppForecasts, accountPlan, isWeeklyOnly, inspectResetCards, ResetExpiry, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd } from "./api"
+import { VERSION, tide, tideBanner, quotaTone, Account, QuotaForecast, quotaForecast, forecastTokens, forecastMoney, forecastAmount, refreshAppForecasts, accountPlan, isWeeklyOnly, inspectResetCards, ResetExpiry, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens } from "./api"
 import { officialAccounts, logoutOfficial, addDeepSeekAccount, ANTIGRAVITY_MODES, AntigravityMode, getAntigravityMode, saveAntigravityMode, projectAntigravityAccount, antigravityModeHint, requestAntigravityWidgetProjection, AntigravityLogin, beginAntigravityLogin, finishAntigravityLogin, cancelAntigravityLogin, CodexBrowserLogin, beginCodexBrowserLogin, finishCodexBrowserLogin, cancelCodexBrowserLogin, WorkBuddyLogin, beginWorkBuddyLogin, finishWorkBuddyLogin, cancelWorkBuddyLogin, ClaudeLogin, beginClaudeLogin, finishClaudeLogin, cancelClaudeLogin, claudeCooldownUntil, claudeCooldownMessage, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyUsed, fmtWorkBuddyCheckin } from "./api"
 
 // Modern ForEach uses Observable data + builder + editActions="move" (views/for_each).
@@ -53,37 +53,21 @@ function useSortableRows<T extends { id: string }>(rows: T[], enabled: boolean,
 const ICON_SIZE = 17
 type DC = { light: string; dark: string }
 const C = (light: string, dark: string): DC => ({ light, dark })
-const FG = C("#1C1C1E", "#FFFFFF")
-const SUB = C("#5E6068", "#8E8E93")
-const ACCENT = C("#0A84FF", "#409CFF")
-const GREEN = C("#2E9E4F", "#7ED957")
-const ORANGE = C("#D9770B", "#FF9F0A")
-const RED = C("#D93025", "#FF453A")
-const PURPLE = C("#AF52DE", "#BF5AF2")
-const TEAL = C("#30B0C7", "#40C8E0")
-const SEG_OFF = C("rgba(0, 0, 0, 0.13)", "rgba(255, 255, 255, 0.14)")
-const DIVIDER = C("rgba(0, 0, 0, 0.08)", "rgba(255, 255, 255, 0.10)")
-const TILE_BG = C("rgba(0, 0, 0, 0.035)", "rgba(255, 255, 255, 0.06)")
-const PILL_BG = C("rgba(10, 132, 255, 0.11)", "rgba(64, 156, 255, 0.19)")
-const MUTED_PILL_BG = C("rgba(0, 0, 0, 0.06)", "rgba(255, 255, 255, 0.11)")
-const GREEN_PILL_BG = C("rgba(46, 158, 79, 0.13)", "rgba(126, 217, 87, 0.18)")
-const ORANGE_PILL_BG = C("rgba(217, 119, 11, 0.12)", "rgba(255, 159, 10, 0.18)")
+const FG = tide.ink, SUB = tide.secondary, ACCENT = tide.accent
+const GREEN = tide.high, ORANGE = tide.low, RED = C("#C3383E", "#FF7979")
+const PURPLE = tide.mid, TEAL = tide.accent
+const SEG_OFF = tide.track, TILE_BG = tide.soft, PILL_BG = tide.tint
+const MUTED_PILL_BG = tide.soft, GREEN_PILL_BG = tide.tint
+const ORANGE_PILL_BG = C("#FFF0D9", "#49381E")
 const RED_PILL_BG = C("rgba(217, 48, 37, 0.12)", "rgba(255, 69, 58, 0.18)")
 const SOFT_BG = {
-  blue: C("rgba(0, 122, 255, 0.12)", "rgba(10, 132, 255, 0.22)"),
-  green: C("rgba(52, 199, 89, 0.13)", "rgba(48, 209, 88, 0.22)"),
-  orange: C("rgba(255, 149, 0, 0.13)", "rgba(255, 159, 10, 0.22)"),
-  purple: C("rgba(175, 82, 222, 0.12)", "rgba(191, 90, 242, 0.22)"),
-  teal: C("rgba(48, 176, 199, 0.13)", "rgba(64, 200, 224, 0.22)"),
-  red: C("rgba(255, 59, 48, 0.12)", "rgba(255, 69, 58, 0.22)"),
+  blue: tide.tint, green: tide.tint, orange: ORANGE_PILL_BG, purple: C("#E8EFFF", "#203858"), teal: tide.tint, red: RED_PILL_BG,
 } as const
+const quotaColor = quotaTone
+const banner = tideBanner(0)
+const rowPaper = () => <Rectangle fill={tide.card} />
+const separatedCard = () => <VStack padding={{ vertical: 5 }}><RoundedRectangle cornerRadius={19} fill={tide.card} /></VStack>
 
-function quotaColor(remaining: number | null): DC {
-  if (remaining == null) return SUB
-  if (remaining <= 20) return RED
-  if (remaining <= 60) return ORANGE
-  return GREEN
-}
 function isAccountExhausted(acc?: Account): boolean {
   if (!acc) return false
   if (acc.provider === "workbuddy") return acc.credits?.reliable === true && acc.credits?.remaining === 0
@@ -107,6 +91,11 @@ function StatusNotice({ text, icon = "exclamationmark.triangle.fill", color = OR
 function SettingIconRow({ icon, title, subtitle, fgColor, bgColor, titleColor, showChevron = false, disabled = false }: {
   icon: string; title: string; subtitle?: string; fgColor: DC; bgColor: DC; titleColor?: DC; showChevron?: boolean; disabled?: boolean
 }) {
+  if (icon === "checkmark.circle.fill") return <HStack spacing={7} opacity={disabled ? 0.45 : 1}
+    frame={{ maxWidth: "infinity", height: 43 }} background={<RoundedRectangle cornerRadius={12} fill="#007D70" />}>
+    <Image systemName="checkmark.circle" font={16} foregroundStyle="#FFFFFF" />
+    <Text font={14} fontWeight="semibold" foregroundStyle="#FFFFFF">{title}</Text>
+  </HStack>
   return <HStack alignment="center" spacing={12} padding={{ vertical: 3 }} opacity={disabled ? 0.45 : 1}>
     <ZStack alignment="center" frame={{ width: 32, height: 32 }} background={<RoundedRectangle cornerRadius={8.5} fill={bgColor} />} fixedSize>
       <Image systemName={icon} font={14} fontWeight="semibold" foregroundStyle={fgColor} />
@@ -144,24 +133,23 @@ function SettingControlLabel({ icon, title, subtitle, fgColor, bgColor }: {
     </VStack>
   </HStack>
 }
-function SettingInputRow({ icon, label, fgColor, bgColor, children }: {
-  icon: string; label: string; fgColor: DC; bgColor: DC; children: any
+function SettingInputRow({ icon, label, fgColor, children }: {
+  icon: string; label: string; fgColor: DC; children: any
 }) {
-  return <HStack alignment="center" spacing={10} padding={{ vertical: 2 }} frame={{ maxWidth: "infinity" }}>
-    <ZStack alignment="center" frame={{ width: 28, height: 28 }} background={<RoundedRectangle cornerRadius={7.5} fill={bgColor} />} fixedSize>
-      <Image systemName={icon} font={12.5} fontWeight="semibold" foregroundStyle={fgColor} />
-    </ZStack>
-    <Text font={14} fontWeight="medium" foregroundStyle={FG} frame={{ width: 64, alignment: "leading" as any }} lineLimit={1}>{label}</Text>
-    {children}
-  </HStack>
+  return <VStack alignment="leading" spacing={7} listRowSeparator="hidden">
+    <Text font={12} fontWeight="medium" foregroundStyle={FG}>{label}</Text>
+    <HStack spacing={9} padding={{ horizontal: 12, vertical: 9 }} background={<RoundedRectangle cornerRadius={11} fill={TILE_BG} />}>
+      <Image systemName={icon} font={15} foregroundStyle={fgColor} />
+      {children}
+    </HStack>
+  </VStack>
 }
-// Matches widget.tsx SegBar: lit body uses FG, rightmost lit head uses status color, unlit uses SEG_OFF.
 function MiniQuotaBar({ remaining, count = 10, height = 4, muted = false }: { remaining: number | null; count?: number; height?: number; muted?: boolean }) {
   const lit = remaining == null ? 0 : Math.round((Math.max(0, Math.min(100, remaining)) / 100) * count)
   const head = quotaColor(remaining)
   return <HStack spacing={height * 0.45}>
     {Array.from({ length: count }, (_, i) => {
-      const color = i < lit ? (muted ? SUB : i < lit - 1 ? FG : head) : SEG_OFF
+      const color = i < lit ? (muted ? SUB : head) : SEG_OFF
       return <RoundedRectangle key={String(i)} cornerRadius={height * 0.3} fill={color} frame={{ maxWidth: "infinity", height }} />
     })}
   </HStack>
@@ -173,22 +161,38 @@ function DetailKV({ label, value, valueColor = FG, mono = false }: { label: stri
     <Text font={13} fontWeight="medium" monospacedDigit={mono} foregroundStyle={valueColor} lineLimit={1} minScaleFactor={0.75}>{value}</Text>
   </HStack>
 }
-function ProviderMark({ provider, size = ICON_SIZE }: { provider: string; size?: number }) {
-  const code = providerIconCode(provider)
-  if (provider === "antigravity") return <Image image={antigravityBrandImage()} renderingMode="original" resizable frame={{ width: size, height: size }} />
-  if (provider === "workbuddy") return <Image image={workBuddyBrandImage()} renderingMode="original" resizable frame={{ width: size, height: size }} />
+function ProviderMark({ provider, size = ICON_SIZE, muted = false }: { provider: string; size?: number; muted?: boolean }) {
+  const code = providerIconCode(provider, muted)
+  if (provider === "antigravity") return <Image image={antigravityBrandImage(muted)} renderingMode="original" resizable frame={{ width: size, height: size }} />
+  if (provider === "workbuddy") return <Image image={workBuddyBrandImage(muted)} renderingMode="original" resizable frame={{ width: size, height: size }} />
   if (code) return <SVG code={code} resizable frame={{ width: size, height: size }} />
   return <Image systemName="sparkle" font={size * 0.85} foregroundStyle={SUB} frame={{ width: size, height: size }} />
 }
 function forecastDetails(f: QuotaForecast) {
-  const metrics = []
-  if (f.prompt != null) metrics.push(`↑${forecastTokens(f.prompt)}`)
-  if (f.output != null) metrics.push(`↓${forecastTokens(f.output)}`)
-  if (f.prompt == null && f.total != null) metrics.push(`已用 ${forecastTokens(f.total)} tokens`)
-  if (f.cache != null) metrics.push(`缓存 ${forecastTokens(f.cache)}${f.prompt && f.cache <= f.prompt ? `（${(100 * f.cache / f.prompt).toFixed(1)}%）` : ""}`)
-  if (f.tps != null) metrics.push(`均 ${f.tps.toFixed(1)} t/s`)
-  if (f.spent != null) metrics.push(forecastMoney(f.spent))
-  return metrics.join(" · ")
+  const metrics: [string, string, string][] = []
+  if (f.prompt != null) metrics.push(["arrow.up.right", "输入", forecastTokens(f.prompt)])
+  if (f.output != null) metrics.push(["arrow.down.left", "输出", forecastTokens(f.output)])
+  if (f.prompt == null && f.total != null) metrics.push(["sum", "已用 Token", forecastTokens(f.total)])
+  if (f.cache != null) {
+    metrics.push(["externaldrive", "缓存", forecastTokens(f.cache)])
+    if (f.prompt && f.cache <= f.prompt) metrics.push(["percent", "缓存率", `${(100 * f.cache / f.prompt).toFixed(1)}%`])
+  }
+  if (f.tps != null) metrics.push(["bolt", "速度", `${f.tps.toFixed(1)} t/s`])
+  if (f.spent != null) metrics.push(["dollarsign.circle", "等值费用", forecastMoney(f.spent)])
+  return metrics
+}
+
+// Draw only numeric geometry; email, aliases and provider data stay in native Text nodes.
+function quotaDial(value: number | null, muted: boolean) {
+  const color = muted ? SUB : quotaColor(value)
+  const draw = (track: string, ink: string) => {
+    const pct = Math.max(0, Math.min(100, value ?? 0))
+    const length = 2 * Math.PI * 49
+    const rim = `<circle cx="61" cy="61" r="58" stroke="${ink}" stroke-opacity="0.45" stroke-dasharray="1 ${2*Math.PI*58/60-1}"/>`
+    const fill = pct ? `<circle cx="61" cy="61" r="49" stroke="${ink}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${length * pct / 100} ${length}" transform="rotate(-90 61 61)"/>` : ""
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="366" height="366" viewBox="0 0 122 122"><g fill="none">${rim}<circle cx="61" cy="61" r="49" stroke="${track}" stroke-width="9"/>${fill}</g></svg>`
+  }
+  return { light: draw(SEG_OFF.light, color.light), dark: draw(SEG_OFF.dark, color.dark) }
 }
 function MiniQuotaBlock({ label, remaining, resetsAt, fmt, muted = false }: { label: string; remaining: number | null; resetsAt: string | null; fmt: (iso: string | null) => string; muted?: boolean }) {
   const countdown = fmt(resetsAt)
@@ -196,11 +200,11 @@ function MiniQuotaBlock({ label, remaining, resetsAt, fmt, muted = false }: { la
   return <VStack alignment="leading" spacing={4} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
     <HStack spacing={3}>
       <Text font={11} fontWeight="semibold" monospaced foregroundStyle={SUB} lineLimit={1}>{label}</Text>
-      {showReset ? <Text font={10} monospacedDigit foregroundStyle={SUB} lineLimit={1}>{`· ${countdown}`}</Text> : null}
-      <Spacer />
-      <Text font={12} fontWeight="bold" monospacedDigit foregroundStyle={muted ? SUB : quotaColor(remaining)} lineLimit={1}>{fmtPct(remaining)}</Text>
+      {showReset ? <Text font={10} monospacedDigit foregroundStyle={SUB} minScaleFactor={0.72} lineLimit={1}>{`· ${countdown}`}</Text> : null}
+      <Spacer minLength={1} />
+      <Text font={17} fontWeight="bold" monospacedDigit minScaleFactor={0.75} foregroundStyle={muted ? SUB : quotaColor(remaining)} lineLimit={1}>{fmtPct(remaining)}</Text>
     </HStack>
-    <MiniQuotaBar remaining={remaining} muted={muted} />
+    <MiniQuotaBar remaining={remaining} count={14} height={6} muted={muted} />
   </VStack>
 }
 function fmtDashboardCredits(value: number | null | undefined): string {
@@ -252,7 +256,12 @@ function AccountDashboardMeta({ acc }: { acc?: Account }) {
         {!isWeeklyOnly(acc) ? <MiniQuotaBlock label="5h" remaining={acc.fiveHour?.remainingPercent ?? null} resetsAt={acc.fiveHour?.resetsAt ?? null} fmt={fmtReset} muted={exhausted} /> : null}
         <MiniQuotaBlock label="7d" remaining={acc.sevenDay?.remainingPercent ?? null} resetsAt={acc.sevenDay?.resetsAt ?? null} fmt={fmtResetDays} muted={exhausted} />
       </HStack>
-      {prediction ? <Text font={11} foregroundStyle={SUB} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{forecastText(prediction)}</Text> : null}
+      {prediction ? <HStack spacing={5}>
+        <Image systemName="chart.line.uptrend.xyaxis" font={12} foregroundStyle={SUB} />
+        <Text font={11} foregroundStyle={SUB} lineLimit={1}>7d 额度预测</Text>
+        <Spacer minLength={1} />
+        <Text font={11} foregroundStyle={SUB} monospacedDigit lineLimit={1} minScaleFactor={0.65}>{forecastAmount(prediction)}</Text>
+      </HStack> : null}
       {acc.readError ? <Text font={11} foregroundStyle={ORANGE} lineLimit={1}>{acc.readError}</Text> : null}
     </VStack>
   }
@@ -275,11 +284,27 @@ function AccountHeaderLine({ index, provider, name, fixed = false, alias = "", a
   const label = alias || accountPlan(acc)
   const hasReset = typeof acc?.resetCredits === "number" && Number.isFinite(acc.resetCredits) && acc.resetCredits > 0
   const unavailable = !!acc && acc.enabled && !acc.available
-  return <HStack spacing={6}>
-    <AccountLine index={index} provider={provider} name={name} fixed={fixed} muted={isAccountExhausted(acc)} />
-    {label ? <Pill text={label} color={ACCENT} bg={PILL_BG} /> : null}
-    {hasReset || unavailable ? <Spacer /> : null}
-    {hasReset ? <Pill text={`RE:${acc!.resetCredits}`} /> : null}
+  const muted = isAccountExhausted(acc)
+  return <HStack spacing={10}>
+    <ZStack frame={{ width: 37, height: 37 }} background={<RoundedRectangle cornerRadius={12} fill={TILE_BG} />}>
+      <ProviderMark provider={provider} size={23} muted={muted} />
+    </ZStack>
+    <VStack alignment="leading" spacing={3}>
+      <HStack spacing={6}>
+        <Text font={15} fontWeight="semibold" foregroundStyle={muted ? SUB : FG} lineLimit={1} minScaleFactor={0.72}>{providerWord(provider)}</Text>
+        {label ? <Text font={11} fontWeight="medium" foregroundStyle={ACCENT} lineLimit={1} minScaleFactor={0.75}
+          padding={{ horizontal: 6, vertical: 2 }} background={<RoundedRectangle cornerRadius={6} fill={PILL_BG} />}>{label}</Text> : null}
+      </HStack>
+      <HStack spacing={4}>
+        <Text font={11} monospacedDigit foregroundStyle={SUB}>{`${index + 1}.`}</Text>
+        <Text font={12} foregroundStyle={muted ? SUB : FG} fixedSize={fixed ? { horizontal: false, vertical: true } : undefined} lineLimit={fixed ? undefined : 2} minScaleFactor={0.78}>{name}</Text>
+      </HStack>
+    </VStack>
+    <Spacer minLength={1} />
+    {hasReset ? <HStack spacing={3} padding={{ horizontal: 6, vertical: 3 }} background={<RoundedRectangle cornerRadius={7} fill={tide.tint} />}>
+      <Image systemName="ticket" font={12} foregroundStyle={ACCENT} />
+      <Text font={11} fontWeight="semibold" foregroundStyle={ACCENT} accessibilityLabel={`重置卡 ${acc!.resetCredits} 张`}>{String(acc!.resetCredits)}</Text>
+    </HStack> : null}
     {unavailable ? <Pill text="不可用" color={RED} bg={RED_PILL_BG} /> : null}
   </HStack>
 }
@@ -288,49 +313,41 @@ function DashboardHeroCard({ source, statisticsSource, accountCount, hiddenCount
     ?? { today: null, month: null, statsFetchedAt: null, quotaFetchedAt: null }
   const sourceLabel = source === "official" ? "官方直连" : source === "sub2api" ? "Sub2API" : "Parrot"
   const statsLabel = statisticsSource === "sub2api" ? "Sub2API" : "Parrot"
-  const latestAt = overview.quotaFetchedAt ?? overview.statsFetchedAt
-  const metricCell = (label: string, value: string) => <VStack alignment="leading" spacing={2} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
-    <Text font={10} foregroundStyle={SUB} lineLimit={1}>{label}</Text>
-    <Text font={12} fontWeight="semibold" monospacedDigit foregroundStyle={FG} lineLimit={1} minScaleFactor={0.7}>{value}</Text>
+  const { today, month, statsFetchedAt } = overview
+  const total = (period: string, m: Metric) => <VStack alignment="leading" spacing={4} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
+    <Text font={12} foregroundStyle="#D0EEEB">{`${period}花费`}</Text>
+    <Text font={28} fontWeight="semibold" monospacedDigit lineLimit={1} minScaleFactor={0.56} foregroundStyle="#FFFFFF">{forecastMoney(m.costUsd)}</Text>
+    <Text font={11} foregroundStyle="#BFE4E2">{`${fmtTokens(m.requests)} 次请求`}</Text>
   </VStack>
-  const periodRow = (title: string, m: Metric, primary = false) => <VStack alignment="leading" spacing={6}>
-    <HStack spacing={6}>
-      <RoundedRectangle cornerRadius={1.5} fill={primary ? FG : SUB} frame={{ width: 3, height: 12 }} />
-      <Text font={13} fontWeight="semibold" foregroundStyle={FG}>{title}</Text>
-      <Text font={11} monospacedDigit foregroundStyle={SUB}>{`· 请求 ${fmtTokens(m.requests)}`}</Text>
-      <Spacer />
-      <Text font={19} fontWeight="bold" monospacedDigit foregroundStyle={FG} lineLimit={1} minScaleFactor={0.75}>{fmtUsd(m.costUsd)}</Text>
-    </HStack>
-    <HStack frame={{ maxWidth: "infinity", alignment: "leading" as any }} background={<RoundedRectangle cornerRadius={9} fill={TILE_BG} />}>
-      <HStack spacing={6} padding={{ horizontal: 10, vertical: 8 }} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
-        {metricCell("输入", fmtTokens(m.inputTokens))}
-        {metricCell("输出", fmtTokens(m.outputTokens))}
-        {metricCell("缓存", fmtTokens(m.cacheReadTokens + m.cacheCreationTokens))}
-        {metricCell("缓存率", cacheRateText(m))}
-        {metricCell("Token", fmtTokens(m.totalTokens))}
+  const values = (m: Metric) => [fmtTokens(m.inputTokens), fmtTokens(m.outputTokens), fmtTokens(m.cacheReadTokens + m.cacheCreationTokens), cacheRateText(m), fmtTokens(m.totalTokens)]
+  const row = (name: string, items: string[]) => <HStack spacing={3}>
+    <Text font={11} foregroundStyle={SUB} frame={{ width: 28 }}>{name}</Text>
+    {items.map((value,i) => <Text key={String(i)} font={name ? 12 : 11} fontWeight={name ? "semibold" : "regular"} foregroundStyle={name ? FG : SUB}
+      monospacedDigit lineLimit={1} minScaleFactor={0.65} frame={{ maxWidth: "infinity", alignment: "trailing" as any }}>{value}</Text>)}
+  </HStack>
+  return <VStack spacing={0} listRowInsets={0}>
+    <VStack alignment="leading" spacing={15} padding={16} frame={{ maxWidth: "infinity" }} background={<SVG code={banner} resizable />}>
+      <HStack spacing={6}>
+        <Image systemName="square.3.layers.3d" font={14} foregroundStyle="#DCFFFA" />
+        <Text font={13} fontWeight="semibold" foregroundStyle="#FFFFFF">{statsLabel}</Text>
+        <Spacer />
+        <Image systemName="clock" font={11} foregroundStyle="#C2E9E9" />
+        <Text font={11} monospacedDigit foregroundStyle="#C2E9E9">{statsFetchedAt ? `${fmtTime(statsFetchedAt)} 更新` : "本机缓存"}</Text>
       </HStack>
-    </HStack>
-  </VStack>
-  return <VStack alignment="leading" spacing={10} padding={{ vertical: 4 }} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
-    <HStack spacing={6}>
-      <Image systemName="gauge.with.dots.needle.67percent" font={14} foregroundStyle={FG} />
-      <Text font={15} fontWeight="bold">{sourceLabel}</Text>
-      <Pill text={`${accountCount} 账号`} />
+      {today && month ? <HStack spacing={14}>
+        {total("今日",today)}<Rectangle fill="rgba(200, 255, 255, 0.22)" frame={{ width: 1, height: 61 }} />{total("本月",month)}
+      </HStack> : <Text font={13} foregroundStyle="#D0EEEB">{`今日/本月统计暂未缓存（${statsLabel}），点击右上角刷新获取`}</Text>}
+    </VStack>
+    {today && month ? <VStack spacing={7} padding={{ horizontal: 14, vertical: 12 }}>
+      {row("", ["输入", "输出", "缓存", "缓存率", "Token"])}{row("今日",values(today))}{row("本月",values(month))}
+    </VStack> : null}
+    <HStack spacing={7} padding={{ horizontal: 14, bottom: 10, top: today && month ? 0 : 10 }}>
+      <Text font={11} foregroundStyle={SUB}>{sourceLabel}</Text>
+      <Text font={11} foregroundStyle={SUB}>{`${accountCount} 账号`}</Text>
       {hiddenCount > 0 ? <Pill text={`${hiddenCount} 隐藏`} /> : null}
       <Spacer />
-      <Pill text={statsLabel} />
-      <Text font={11} monospacedDigit foregroundStyle={SUB}>{latestAt ? fmtTime(latestAt) : "本机缓存"}</Text>
+      {overview.quotaFetchedAt ? <Text font={11} foregroundStyle={SUB}>{`额度 ${fmtTime(overview.quotaFetchedAt)}`}</Text> : null}
     </HStack>
-    <Rectangle fill={DIVIDER} frame={{ maxWidth: "infinity", height: 1 }} />
-    {overview.today && overview.month ? <VStack alignment="leading" spacing={10}>
-      {periodRow("今日", overview.today, true)}
-      {periodRow("本月", overview.month, false)}
-    </VStack> : <HStack frame={{ maxWidth: "infinity", alignment: "leading" as any }} background={<RoundedRectangle cornerRadius={9} fill={TILE_BG} />}>
-      <HStack spacing={8} padding={{ horizontal: 10, vertical: 9 }} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
-        <Image systemName="chart.bar.xaxis" font={13} foregroundStyle={SUB} />
-        <Text font={12} foregroundStyle={SUB} lineLimit={2}>{`今日/本月统计暂未缓存（${statsLabel}），点击右上角刷新获取`}</Text>
-      </HStack>
-    </HStack>}
   </VStack>
 }
 function providerIconCode(provider: string, muted = false) {
@@ -493,14 +510,36 @@ function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: 
     await Widget.reloadAll()
     close()
   }
-  return <Form navigationTitle="账号详情" navigationBarTitleDisplayMode="inline"
+  const sourceLabel = source === "official" ? "官方直连" : source === "sub2api" ? "Sub2API" : "Parrot"
+  const plan = accountPlan(detailAccount)
+  return <Form scrollContentBackground="hidden" background={tide.paper} tint={ACCENT} navigationTitle="账号详情" navigationBarTitleDisplayMode="inline"
     onAppear={detailAppeared} onDisappear={detailDisappeared}
     toolbar={{ primaryAction: <Button title={refreshing ? "刷新中…" : "刷新"} systemImage="arrow.clockwise" disabled={refreshing || loadingCards} action={refresh} /> }}>
-    <Section header={<Text>小组件用户名</Text>}>
-      <TextField title="自定义小组件用户名" value={name} onChanged={setName} prompt={accountPlan(detailAccount) || "留空使用原名"} />
-      <Button title="保存" systemImage="checkmark.circle.fill" disabled={loadingCards} action={save} />
+    <Section listRowBackground={rowPaper()}>
+      <HStack spacing={11} padding={{ vertical: 5 }}>
+        <ZStack frame={{ width: 44, height: 44 }} background={<RoundedRectangle cornerRadius={14} fill={TILE_BG} />}>
+          <ProviderMark provider={detailAccount.provider} size={28} />
+        </ZStack>
+        <VStack alignment="leading" spacing={4}>
+          <HStack spacing={6}>
+            <Text font={17} fontWeight="semibold" foregroundStyle={FG} lineLimit={1} minScaleFactor={0.75}>{providerWord(detailAccount.provider)}</Text>
+            {plan ? <Text font={11} lineLimit={1} minScaleFactor={0.7} foregroundStyle={SUB} padding={{ horizontal: 6, vertical: 3 }} background={<RoundedRectangle cornerRadius={6} fill={TILE_BG} />}>{plan}</Text> : null}
+          </HStack>
+          <Text font={12} foregroundStyle={SUB} fixedSize={{ horizontal: false, vertical: true }}>{detailAccount.name}</Text>
+        </VStack>
+        <Spacer minLength={1} />
+        <VStack spacing={4}>
+          <Text font={11} foregroundStyle={SUB} lineLimit={1}>{sourceLabel}</Text>
+          {detailAccount.enabled && !detailAccount.available ? <Pill text="不可用" color={RED} bg={RED_PILL_BG} /> : null}
+        </VStack>
+      </HStack>
+      <HStack spacing={10}>
+        <Text font={13} foregroundStyle={FG}>小组件用户名</Text>
+        <TextField title="自定义小组件用户名" labelsHidden value={name} onChanged={setName} prompt={plan || "留空使用原名"} />
+        <Button title="保存" buttonStyle="plain" tint={ACCENT} disabled={loadingCards} action={save} />
+      </HStack>
     </Section>
-    {account.provider === "antigravity" ? <Section header={<Text>小组件额度显示</Text>}>
+    {account.provider === "antigravity" ? <Section listRowBackground={rowPaper()} header={<Text>小组件额度显示</Text>}>
       {source === "official" ? <Picker title="显示额度" value={quotaMode} onChanged={async (value: string) => {
         if (getSource() !== source || !officialAccounts().some(a => a.id === account.id)) return
         const mode = ANTIGRAVITY_MODES.find(m => m.value === value)?.value
@@ -526,7 +565,6 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
 }) {
   account = projectAntigravityAccount(account, source)
   const exhausted = isAccountExhausted(account)
-  const sourceLabel = source === "official" ? "官方直连" : source === "sub2api" ? "Sub2API" : "Parrot"
   const beijingTime = (at: number) => {
     const d = new Date(at + 8 * 3600000), p = (n: number, w = 2) => String(n).padStart(w, "0")
     return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`
@@ -541,22 +579,6 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
     if (!Number.isFinite(at)) return v
     return beijingTime(at)
   }
-  const identityHeader = <Section>
-    <HStack spacing={12} padding={{ vertical: 4 }}>
-      <HStack frame={{ width: 38, height: 38 }} background={<RoundedRectangle cornerRadius={10} fill={TILE_BG} />}>
-        <ProviderMark provider={account.provider} size={22} />
-      </HStack>
-      <VStack alignment="leading" spacing={4}>
-        <Text font={16} fontWeight="semibold" fixedSize={{ horizontal: false, vertical: true }}>{account.name}</Text>
-        <HStack spacing={6}>
-          <Pill text={providerWord(account.provider)} color={FG} bg={MUTED_PILL_BG} />
-          <Pill text={sourceLabel} />
-          {account.enabled && !account.available ? <Pill text="不可用" color={RED} bg={RED_PILL_BG} /> : null}
-        </HStack>
-      </VStack>
-      <Spacer />
-    </HStack>
-  </Section>
   const warningRow = (msg: string) => <StatusNotice text={msg} />
   if (account.provider === "workbuddy") {
     const c = account.credits
@@ -566,8 +588,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
       ? (c.remaining / c.capacity) * 100 : null
     const err = refreshError || c?.error || account.readError
     return <>
-      {identityHeader}
-      <Section header={<Text>WorkBuddy个人积分</Text>}>
+      <Section listRowBackground={rowPaper()} header={<Text>WorkBuddy个人积分</Text>}>
         <VStack alignment="leading" spacing={7} padding={{ vertical: 2 }}>
           <HStack spacing={8}>
             <Text font={13} foregroundStyle={SUB}>{c?.reliable ? "剩余积分" : "积分状态"}</Text>
@@ -610,8 +631,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
     const availColor = b?.available === true ? GREEN : b?.available === false ? RED : SUB
     const availBg = b?.available === true ? GREEN_PILL_BG : b?.available === false ? RED_PILL_BG : MUTED_PILL_BG
     return <>
-      {identityHeader}
-      <Section header={<Text>DeepSeek余额</Text>}>
+      <Section listRowBackground={rowPaper()} header={<Text>DeepSeek余额</Text>}>
         <DetailKV label="认证方式" value={b?.auth || "未提供"} />
         <HStack spacing={8}>
           <Text font={13} foregroundStyle={SUB}>可用状态</Text>
@@ -655,24 +675,34 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
     const remaining = typeof w?.remainingPercent === "number" && Number.isFinite(w.remainingPercent) ? w.remainingPercent : null
     const countdown = fmtCountdown(w?.resetsAt ?? null)
     const showCountdown = countdown !== "--"
-    return <VStack key={label} alignment="leading" spacing={6} padding={{ vertical: 4 }}>
-      <HStack spacing={8}>
-        <Pill text={label} color={FG} bg={MUTED_PILL_BG} />
-        <Text font={15} fontWeight="bold" monospacedDigit foregroundStyle={exhausted ? SUB : quotaColor(remaining)}>{`剩余额度 ${percent(w?.remainingPercent)}`}</Text>
-        <Spacer />
-        {showCountdown ? <Pill text={countdown} /> : null}
-      </HStack>
-      <MiniQuotaBar remaining={remaining} count={20} height={5} muted={exhausted} />
-    </VStack>
+    return <HStack key={label} spacing={14} padding={{ vertical: 7 }}>
+      <ZStack frame={{ width: 108, height: 108 }}>
+        <SVG code={quotaDial(remaining, exhausted)} resizable frame={{ width: 108, height: 108 }} />
+        <VStack spacing={1} frame={{ width: 74 }}>
+          <Text font={24} fontWeight="bold" foregroundStyle={exhausted ? SUB : FG} monospacedDigit lineLimit={1} minScaleFactor={0.5}>{percent(remaining)}</Text>
+          <Text font={10} foregroundStyle={SUB}>剩余额度</Text>
+        </VStack>
+      </ZStack>
+      <VStack alignment="leading" spacing={6} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
+        <Pill text={label} color={ACCENT} bg={PILL_BG} />
+        <HStack spacing={4}><Image systemName="timer" font={12} foregroundStyle={SUB} /><Text font={12} foregroundStyle={SUB}>距离重置</Text></HStack>
+        <Text font={17} fontWeight="semibold" monospacedDigit foregroundStyle={FG} lineLimit={1} minScaleFactor={0.7}>{showCountdown ? countdown : "--"}</Text>
+        {label === "7 d" && forecast ? <VStack alignment="leading" spacing={4}>
+          <HStack spacing={4}><Image systemName="chart.line.uptrend.xyaxis" font={12} foregroundStyle={SUB} /><Text font={12} foregroundStyle={SUB}>7d 额度预测</Text></HStack>
+          <Text font={15} fontWeight="semibold" foregroundStyle={FG} monospacedDigit lineLimit={1} minScaleFactor={0.62}>{forecastAmount(forecast)}</Text>
+        </VStack> : null}
+      </VStack>
+    </HStack>
   })
-  if (forecast) quotaRows.push(<VStack key="weeklyUsage" alignment="leading" spacing={6} padding={{ vertical: 4 }}>
-    {weeklyUsage ? <Text font={12} foregroundStyle={SUB} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{weeklyUsage}</Text> : null}
-    <Text font={12} foregroundStyle={SUB} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{forecastText(forecast)}</Text>
-  </VStack>)
+  if (weeklyUsage?.length) quotaRows.push(<LazyVGrid key="weeklyUsage" columns={Array.from({ length: 3 }, () => ({ size: { type: "flexible" as const } }))} spacing={16} padding={{ vertical: 7 }}>
+    {weeklyUsage.map(([icon, label, value]) => <VStack key={label} alignment="leading" spacing={5} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
+      <HStack spacing={4}><Image systemName={icon} font={11} foregroundStyle={SUB} /><Text font={11} foregroundStyle={SUB} lineLimit={1} minScaleFactor={0.75}>{label}</Text></HStack>
+      <Text font={15} fontWeight="semibold" foregroundStyle={FG} monospacedDigit lineLimit={1} minScaleFactor={0.65}>{value}</Text>
+    </VStack>)}
+  </LazyVGrid>)
   return <>
-    {identityHeader}
     {err ? <Section>{warningRow(err)}</Section> : null}
-    {diagnostic ? <Section header={<Text>额度诊断</Text>}>
+    {diagnostic ? <Section listRowBackground={rowPaper()} header={<Text>额度诊断</Text>}>
       <DetailKV label="接口套餐" value={diagnostic.plan} />
       <DetailKV label="采集时间" value={iso(diagnostic.at)} mono />
       <Text font={13} foregroundStyle={ORANGE} fixedSize={{ horizontal: false, vertical: true }}>{diagnostic.reason}</Text>
@@ -681,11 +711,11 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
         <Text font={14} foregroundStyle={FG} monospacedDigit fixedSize={{ horizontal: false, vertical: true }}>{row.summary}</Text>
       </VStack>)}
     </Section> : null}
-    <Section header={<Text>额度窗口</Text>}>
+    <Section listRowBackground={rowPaper()} header={<Text>额度窗口</Text>}>
       {quotaRows}
     </Section>
     {account.provider === "antigravity" ? <>
-      <Section header={<Text>Antigravity AI Credits</Text>}>
+      <Section listRowBackground={rowPaper()} header={<Text>Antigravity AI Credits</Text>}>
         <DetailKV label="套餐" value={accountPlan(account) || "未提供"} />
         <DetailKV label="剩余" value={account.antigravity?.creditAmount != null ? String(account.antigravity.creditAmount) : "未提供"} mono />
         <DetailKV label="最低可用额度" value={account.antigravity?.minimumCreditAmount != null ? String(account.antigravity.minimumCreditAmount) : "未提供"} mono />
@@ -706,7 +736,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
           </VStack>
         })}
       </Section>)}
-    </> : <Section header={<HStack frame={{ maxWidth: "infinity" }}>
+    </> : <Section listRowBackground={rowPaper()} header={<HStack frame={{ maxWidth: "infinity" }}>
       <Text>重置卡</Text>
       <Spacer />
       {cards && supportsResetCards(account) ?
@@ -727,7 +757,10 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
         const label = `重置卡 ${i + 1}${count > 1 ? ` · ${count} 次` : ""}`
         const canUse = cardCount > 0 && !expired && !account.resetUnsupported && card.usable === true && (source === "sub2api" ? card.serverPick : !!card.fingerprint)
         const value = at == null ? "到期时间未提供" : `${iso(at)} ${expired ? "已到期" : "到期"}`
-        const row = <HStack key={String(i)} spacing={6} contentShape={{ kind: "interaction", shape: "rect" }}>
+        const row = <HStack key={String(i)} spacing={10} contentShape={{ kind: "interaction", shape: "rect" }}>
+          <ZStack frame={{ width: 34, height: 34 }} background={<RoundedRectangle cornerRadius={11} fill={canUse ? PILL_BG : TILE_BG} />}>
+            <Image systemName="ticket" font={17} foregroundStyle={canUse ? ACCENT : SUB} />
+          </ZStack>
           <VStack alignment="leading" spacing={4} padding={{ vertical: 3 }}>
             <Text font={14} foregroundStyle={canUse ? ACCENT : SUB}>{label}</Text>
             <Text font={12} foregroundStyle={SUB} monospacedDigit>{value}</Text>
@@ -735,7 +768,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
           <Spacer />
           {!canUse && !expired ? <Text font={11} foregroundStyle={SUB}>暂不可用</Text> : null}
           {canUse && source === "sub2api" ? <Text font={11} foregroundStyle={SUB}>服务端选卡</Text> : null}
-          {canUse ? <Image systemName="chevron.right" font={11} foregroundStyle={SUB} /> : null}
+          {canUse ? <HStack spacing={4}><Text font={13} foregroundStyle={ACCENT}>使用</Text><Image systemName="chevron.right" font={11} foregroundStyle={ACCENT} /></HStack> : null}
         </HStack>
         return cards && canUse ? <Button key={card.fingerprint ?? String(i)} buttonStyle="plain" disabled={cards.disabled}
           accessibilityLabel={`${label}，${value}`} action={() => cards.run(card)}>{row}</Button> : row
@@ -1096,7 +1129,7 @@ function SettingsView() {
   const subRows = useSortableRows(source === "sub2api" ? visible : [], source === "sub2api",
     (ids, previous) => commitRemote(ids, previous, "sub2api", listScope))
   const remoteRows = source === "sub2api" ? subRows : parrotRows
-  const remoteRow = (a: Account, i: number) => <HStack key={a.id} trailingSwipeActions={{ allowsFullSwipe: false, actions: [
+  const remoteRow = (a: Account, i: number) => <HStack key={a.id} listRowSeparator="hidden" listRowBackground={separatedCard()} trailingSwipeActions={{ allowsFullSwipe: false, actions: [
     <Button title="隐藏" role="destructive" disabled={busy} action={async () => {
       if (busy || !hideAccount(a.id, source, listScope)) return
       setAccounts(cachedAccounts())
@@ -1104,7 +1137,7 @@ function SettingsView() {
     }} />
   ] }}>
     <NavigationLink destination={<WidgetNamePage account={a} source={source} expectedScope={listScope} onSaved={() => { if (getSource() === source && accountScope(source) === listScope) setAccounts(cachedAccounts()) }} />}>
-      <VStack alignment="leading" spacing={7} padding={{ vertical: 4 }}>
+      <VStack alignment="leading" spacing={10} padding={{ vertical: 8 }}>
         <AccountHeaderLine index={i} provider={a.provider} name={a.name} alias={widgetNames[a.id] || ""} acc={a} />
         <AccountDashboardMeta acc={a} />
       </VStack>
@@ -1128,7 +1161,7 @@ function SettingsView() {
     const identity = typeof accountIdentityRevision === "function" ? accountIdentityRevision(a.id) : 0
     const epoch = auth.epoch
     const deleteDisabled = busy || !!claude || !!codexBrowser || !!workbuddy || !!agBrowser
-    return <HStack key={a.id} trailingSwipeActions={officialRemovalActive ? undefined : { allowsFullSwipe: false, actions: [
+    return <HStack key={a.id} listRowSeparator="hidden" listRowBackground={separatedCard()} trailingSwipeActions={officialRemovalActive ? undefined : { allowsFullSwipe: false, actions: [
           <Button title="删除" role="destructive" disabled={deleteDisabled} action={async () => {
           if (deleteDisabled || officialRemoval.pending || officialSwipeRevision !== officialRemoval.revision
             || !auth.alive || auth.running || auth.epoch !== epoch || getSource() !== "official"
@@ -1150,7 +1183,7 @@ function SettingsView() {
         }} />
         ] }}>
           <NavigationLink destination={<WidgetNamePage account={detailAcc} source="official" onSaved={() => setAccounts(cachedAccounts())} />}>
-            <VStack alignment="leading" spacing={7} padding={{ vertical: 4 }}>
+            <VStack alignment="leading" spacing={10} padding={{ vertical: 8 }}>
               <AccountHeaderLine index={i} provider={a.provider} name={a.provider === "claude" ? a.email || "邮箱未提供" : a.name} fixed alias={widgetNames[a.id] || ""} acc={detailAcc} />
               <AccountDashboardMeta acc={detailAcc} />
             </VStack>
@@ -1159,8 +1192,93 @@ function SettingsView() {
         </HStack>
   }
 
+  const preferences = <Form navigationTitle="设置" navigationBarTitleDisplayMode="inline"
+    scrollContentBackground="hidden" background={tide.paper} tint={ACCENT}>
+      <Section listRowBackground={rowPaper()} header={<Text>数据来源</Text>}>
+        <Picker
+          label={<SettingControlLabel icon="person.2" title="账号来源" fgColor={ACCENT} bgColor={SOFT_BG.blue} />}
+          pickerStyle="menu"
+          value={source}
+          onChanged={changeSource}
+          disabled={busy}
+        >
+          <Text tag={"official"}>OAuth,API,Token</Text>
+          <Text tag={"parrot"}>Parrot</Text>
+          <Text tag="sub2api">Sub2API</Text>
+        </Picker>
+        <Picker
+          label={<SettingControlLabel icon="chart.bar" title="统计来源" fgColor={PURPLE} bgColor={SOFT_BG.purple} />}
+          pickerStyle="menu"
+          value={statisticsSource}
+          disabled={busy}
+          onChanged={async (value: string) => {
+            const next = value as StatisticsSource
+            setSubError(""); setParrotError(""); saveStatisticsSource(next); setStatisticsSource(next); ensureSourceConfig(source, next); await test()
+          }}
+        >
+          <Text tag="parrot">Parrot</Text><Text tag="sub2api">Sub2API</Text>
+        </Picker>
+      </Section>
+      {source === "parrot" || statisticsSource === "parrot" ? <Section listRowBackground={rowPaper()} header={<HStack frame={{ maxWidth: "infinity" }}><Text>Parrot 连接</Text><Spacer /><Pill text={cur.baseUrl && cur.managementKey ? "已配置" : "未配置"} color={cur.baseUrl && cur.managementKey ? GREEN : SUB} bg={cur.baseUrl && cur.managementKey ? GREEN_PILL_BG : MUTED_PILL_BG} /></HStack>}>
+        <SettingInputRow icon="link" label="地址" fgColor={ACCENT}>
+          <TextField title={"地址"} value={baseUrl} onChanged={(value: string) => { setParrotError(""); setBaseUrl(value) }} prompt={"填写你自己的 Parrot 地址"} autocorrectionDisabled textInputAutocapitalization="never" />
+        </SettingInputRow>
+        <SettingInputRow icon="key.fill" label="管理密钥" fgColor={ORANGE}>
+          <TextField title={"管理密钥"} value={keyEditing ? key : maskedKey(key || cur.managementKey || "")} onFocus={() => { setKey(""); setKeyEditing(true) }} onBlur={() => setKeyEditing(false)} onChanged={(value: string) => { if (keyEditing && value !== maskedKey(cur.managementKey || "")) { setParrotError(""); setKey(value) } }} prompt="managementKey" autocorrectionDisabled textInputAutocapitalization="never" />
+        </SettingInputRow>
+        {parrotError ? <StatusNotice text={parrotError} icon="exclamationmark.circle.fill" color="systemRed" /> : null}
+        <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} action={save} disabled={busy}>
+          <SettingIconRow icon="checkmark.circle.fill" title={busy ? "正在测试连接…" : "保存并测试"} subtitle="保存 Parrot 配置并立即同步用量" fgColor={GREEN} bgColor={SOFT_BG.green} disabled={busy} />
+        </Button>
+      </Section> : null}
+      {statisticsSource === "sub2api" || source === "sub2api" ? <Section listRowBackground={rowPaper()} header={<HStack frame={{ maxWidth: "infinity" }}><Text>Sub2API 连接</Text><Spacer /><Pill text={subCur.baseUrl && hasSubKey ? "已配置" : "未配置"} color={subCur.baseUrl && hasSubKey ? GREEN : SUB} bg={subCur.baseUrl && hasSubKey ? GREEN_PILL_BG : MUTED_PILL_BG} /></HStack>}>
+        <SettingInputRow icon="globe" label="部署地址" fgColor={TEAL}>
+          <TextField title="Sub2API地址" value={subUrl} onChanged={(value: string) => { setSubError(""); setSubUrl(value) }} prompt="https://你的部署地址" autocorrectionDisabled textInputAutocapitalization="never" />
+        </SettingInputRow>
+        <SettingInputRow icon="key.horizontal.fill" label="管理密钥" fgColor={ORANGE}>
+          <TextField title="Sub2API管理员密钥" value={subKeyEditing ? subKey : maskedKey(subKey || subCur.adminKey || "")} onFocus={() => { setSubKey(""); setSubKeyEditing(true) }} onBlur={() => setSubKeyEditing(false)} onChanged={(value: string) => { if (subKeyEditing && value !== maskedKey(subCur.adminKey || "")) { setSubError(""); setSubKey(value) } }} prompt="Admin API Key" autocorrectionDisabled textInputAutocapitalization="never" />
+        </SettingInputRow>
+        {subError ? <StatusNotice text={subError} icon="exclamationmark.circle.fill" color="systemRed" /> : null}
+        <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy} action={async () => {
+          try { saveSub2APIConfig(subUrl, subKey.trim() || getSub2APIConfig().adminKey || "", subCur.timezone); setSubError(""); setSubKey(""); setSubKeyEditing(false); setHasSubKey(true); setAccounts(cachedAccounts()); await test("sub2api") }
+          catch (e: any) { setSubError(e?.message || "Sub2API配置无效") }
+        }}>
+          <SettingIconRow icon="checkmark.circle.fill" title={busy ? "正在测试连接…" : "保存并测试"} subtitle="保存 Sub2API 配置并立即同步用量" fgColor={GREEN} bgColor={SOFT_BG.green} disabled={busy} />
+        </Button>
+        {hasSubKey ? <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy} action={async () => { clearSub2APIConfig(); setSubError(""); setSubKey(""); setSubKeyEditing(false); setSubUrl(""); setHasSubKey(false); setAccounts(cachedAccounts()); if (!await test()) await Widget.reloadAll() }}>
+          <SettingIconRow icon="trash.fill" title="清除Sub2API配置" subtitle="移除本机地址、密钥与本地缓存" titleColor={RED} fgColor={RED} bgColor={SOFT_BG.red} disabled={busy} />
+        </Button> : null}
+      </Section> : null}
+
+      <Section listRowBackground={rowPaper()} header={<Text>桌面小组件</Text>}>
+        <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || !!wbPreparing || !!agBrowser} action={() => Widget.preview({ family: "systemSmall" })}>
+          <SettingIconRow icon="rectangle.split.2x1" title="预览桌面小组件" fgColor={PURPLE} bgColor={SOFT_BG.purple} showChevron disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || !!wbPreparing || !!agBrowser} />
+        </Button>
+        <Picker
+          label={<SettingControlLabel icon="clock" title="刷新间隔" fgColor={ORANGE} bgColor={SOFT_BG.orange} />}
+          pickerStyle="menu"
+          value={refreshMinutes}
+          disabled={busy}
+          onChanged={async (value: string) => {
+            setRefreshMinutes(value)
+            saveRefreshMinutes(Number(value))
+            await Widget.reloadAll()
+          }}
+        >
+          {REFRESH_OPTIONS.map(m => <Text key={String(m)} tag={String(m)}>{m >= 60 && m % 60 === 0 ? `${m / 60}小时` : `${m}分钟`}</Text>)}
+        </Picker>
+        <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || !!wbPreparing || !!agBrowser} action={async () => {
+          if (busy || auth.running || (auth.claude && !auth.claude.manual) || auth.codex || auth.workbuddy || auth.antigravity) return
+          if (!await test()) await Widget.reloadAll()
+        }}>
+          <SettingIconRow icon="arrow.clockwise" title={busy ? "正在刷新桌面小组件…" : "立即刷新桌面小组件"} fgColor={GREEN} bgColor={SOFT_BG.green} disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || !!wbPreparing || !!agBrowser} />
+        </Button>
+      </Section>
+      <Section listRowBackground={rowPaper()}><Text font={12} foregroundStyle={SUB}>{`AI Usage  ${VERSION} · 后台刷新时间由 iOS 调度`}</Text></Section>
+  </Form>
+
   return <NavigationStack>
-    <Form
+    <Form scrollContentBackground="hidden" background={tide.paper} tint={ACCENT}
       // The editing list owner must receive the binding, not only its child Section.
       environments={source === "official" && loginRows && officialEditMode ? { editMode: officialEditMode } : undefined}
       navigationDestination={{
@@ -1176,11 +1294,14 @@ function SettingsView() {
       navigationTitle={"AI 用量"}
       navigationBarTitleDisplayMode={"inline"}
       toolbar={{
+        topBarTrailing: <NavigationLink destination={preferences} accessibilityLabel="设置">
+          <Image systemName="gearshape" font={18} foregroundStyle={FG} />
+        </NavigationLink>,
         cancellationAction: <Button title={"完成"} systemImage="xmark" action={dismiss} />,
         primaryAction: <Button title={busy ? "刷新中…" : "刷新"} systemImage="arrow.clockwise" disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || !!agBrowser} action={async () => { if (busy || auth.running || (auth.claude && !auth.claude.manual) || auth.codex || auth.workbuddy || auth.antigravity) return; await test() }} />,
       }}
     >
-      <Section header={<HStack frame={{ maxWidth: "infinity" }}><Spacer /><Text font={11} fontWeight="medium" monospacedDigit foregroundStyle={SUB}>{VERSION}</Text></HStack>}>
+      <Section listRowBackground={rowPaper()} listRowInsets={0}>
         <DashboardHeroCard source={source} statisticsSource={statisticsSource} accountCount={source === "official" ? sortedLogins.length : visible.length} hiddenCount={hiddenCount} />
       </Section>
 
@@ -1262,88 +1383,6 @@ function SettingsView() {
           <Text font={13} foregroundStyle={SUB}>{hiddenCount ? "账号已全部在本机隐藏，可恢复；服务器账号未删除。" : "连接成功后显示账号列表"}</Text>
         </HStack> : null}
       </Section> : null}
-
-      <Section header={<Text>数据来源</Text>}>
-        <Picker
-          label={<SettingControlLabel icon="person.2.fill" title="账号来源" subtitle="选择账号与额度获取方式" fgColor={ACCENT} bgColor={SOFT_BG.blue} />}
-          pickerStyle="menu"
-          value={source}
-          onChanged={changeSource}
-          disabled={busy}
-        >
-          <Text tag={"official"}>OAuth,API,Token</Text>
-          <Text tag={"parrot"}>Parrot</Text>
-          <Text tag="sub2api">Sub2API</Text>
-        </Picker>
-        <Picker
-          label={<SettingControlLabel icon="chart.bar.fill" title="统计来源" subtitle="今日与本月用量统计来源" fgColor={PURPLE} bgColor={SOFT_BG.purple} />}
-          pickerStyle="menu"
-          value={statisticsSource}
-          disabled={busy}
-          onChanged={async (value: string) => {
-            const next = value as StatisticsSource
-            setSubError(""); setParrotError(""); saveStatisticsSource(next); setStatisticsSource(next); ensureSourceConfig(source, next); await test()
-          }}
-        >
-          <Text tag="parrot">Parrot</Text><Text tag="sub2api">Sub2API</Text>
-        </Picker>
-      </Section>
-      {source === "parrot" || statisticsSource === "parrot" ? <Section header={<HStack frame={{ maxWidth: "infinity" }}><Text>Parrot 连接</Text><Spacer /><Pill text={cur.baseUrl && cur.managementKey ? "已配置" : "未配置"} color={cur.baseUrl && cur.managementKey ? GREEN : SUB} bg={cur.baseUrl && cur.managementKey ? GREEN_PILL_BG : MUTED_PILL_BG} /></HStack>}>
-        <SettingInputRow icon="link" label="地址" fgColor={ACCENT} bgColor={SOFT_BG.blue}>
-          <TextField title={"地址"} value={baseUrl} onChanged={(value: string) => { setParrotError(""); setBaseUrl(value) }} prompt={"填写你自己的 Parrot 地址"} autocorrectionDisabled textInputAutocapitalization="never" />
-        </SettingInputRow>
-        <SettingInputRow icon="key.fill" label="管理密钥" fgColor={ORANGE} bgColor={SOFT_BG.orange}>
-          <TextField title={"管理密钥"} value={keyEditing ? key : maskedKey(key || cur.managementKey || "")} onFocus={() => { setKey(""); setKeyEditing(true) }} onBlur={() => setKeyEditing(false)} onChanged={(value: string) => { if (keyEditing && value !== maskedKey(cur.managementKey || "")) { setParrotError(""); setKey(value) } }} prompt="managementKey" autocorrectionDisabled textInputAutocapitalization="never" />
-        </SettingInputRow>
-        {parrotError ? <StatusNotice text={parrotError} icon="exclamationmark.circle.fill" color="systemRed" /> : null}
-        <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} action={save} disabled={busy}>
-          <SettingIconRow icon="checkmark.circle.fill" title={busy ? "正在测试连接…" : "保存并测试"} subtitle="保存 Parrot 配置并立即同步用量" fgColor={GREEN} bgColor={SOFT_BG.green} disabled={busy} />
-        </Button>
-      </Section> : null}
-      {statisticsSource === "sub2api" || source === "sub2api" ? <Section header={<HStack frame={{ maxWidth: "infinity" }}><Text>Sub2API 连接</Text><Spacer /><Pill text={subCur.baseUrl && hasSubKey ? "已配置" : "未配置"} color={subCur.baseUrl && hasSubKey ? GREEN : SUB} bg={subCur.baseUrl && hasSubKey ? GREEN_PILL_BG : MUTED_PILL_BG} /></HStack>}>
-        <SettingInputRow icon="globe" label="部署地址" fgColor={TEAL} bgColor={SOFT_BG.teal}>
-          <TextField title="Sub2API地址" value={subUrl} onChanged={(value: string) => { setSubError(""); setSubUrl(value) }} prompt="https://你的部署地址" autocorrectionDisabled textInputAutocapitalization="never" />
-        </SettingInputRow>
-        <SettingInputRow icon="key.horizontal.fill" label="管理密钥" fgColor={ORANGE} bgColor={SOFT_BG.orange}>
-          <TextField title="Sub2API管理员密钥" value={subKeyEditing ? subKey : maskedKey(subKey || subCur.adminKey || "")} onFocus={() => { setSubKey(""); setSubKeyEditing(true) }} onBlur={() => setSubKeyEditing(false)} onChanged={(value: string) => { if (subKeyEditing && value !== maskedKey(subCur.adminKey || "")) { setSubError(""); setSubKey(value) } }} prompt="Admin API Key" autocorrectionDisabled textInputAutocapitalization="never" />
-        </SettingInputRow>
-        {subError ? <StatusNotice text={subError} icon="exclamationmark.circle.fill" color="systemRed" /> : null}
-        <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy} action={async () => {
-          try { saveSub2APIConfig(subUrl, subKey.trim() || getSub2APIConfig().adminKey || "", subCur.timezone); setSubError(""); setSubKey(""); setSubKeyEditing(false); setHasSubKey(true); setAccounts(cachedAccounts()); await test("sub2api") }
-          catch (e: any) { setSubError(e?.message || "Sub2API配置无效") }
-        }}>
-          <SettingIconRow icon="checkmark.circle.fill" title={busy ? "正在测试连接…" : "保存并测试"} subtitle="保存 Sub2API 配置并立即同步用量" fgColor={GREEN} bgColor={SOFT_BG.green} disabled={busy} />
-        </Button>
-        {hasSubKey ? <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy} action={async () => { clearSub2APIConfig(); setSubError(""); setSubKey(""); setSubKeyEditing(false); setSubUrl(""); setHasSubKey(false); setAccounts(cachedAccounts()); if (!await test()) await Widget.reloadAll() }}>
-          <SettingIconRow icon="trash.fill" title="清除Sub2API配置" subtitle="移除本机地址、密钥与本地缓存" titleColor={RED} fgColor={RED} bgColor={SOFT_BG.red} disabled={busy} />
-        </Button> : null}
-      </Section> : null}
-
-      <Section header={<Text>桌面小组件</Text>}>
-        <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || !!wbPreparing || !!agBrowser} action={() => Widget.preview({ family: "systemSmall" })}>
-          <SettingIconRow icon="rectangle.on.rectangle.angled" title="预览桌面小组件" subtitle="实时查看小号、中号、大号与锁屏效果" fgColor={ACCENT} bgColor={SOFT_BG.blue} showChevron disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || !!wbPreparing || !!agBrowser} />
-        </Button>
-        <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || !!wbPreparing || !!agBrowser} action={async () => {
-          if (busy || auth.running || (auth.claude && !auth.claude.manual) || auth.codex || auth.workbuddy || auth.antigravity) return
-          if (!await test()) await Widget.reloadAll()
-        }}>
-          <SettingIconRow icon="arrow.clockwise.circle.fill" title={busy ? "正在刷新桌面小组件…" : "立即刷新桌面小组件"} subtitle="将当前额度、统计与排序同步到桌面" fgColor={GREEN} bgColor={SOFT_BG.green} disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || !!wbPreparing || !!agBrowser} />
-        </Button>
-        <Picker
-          label={<SettingControlLabel icon="clock.fill" title="刷新间隔" subtitle="小组件后台自动刷新周期" fgColor={ORANGE} bgColor={SOFT_BG.orange} />}
-          pickerStyle="menu"
-          value={refreshMinutes}
-          disabled={busy}
-          onChanged={async (value: string) => {
-            setRefreshMinutes(value)
-            saveRefreshMinutes(Number(value))
-            await Widget.reloadAll()
-          }}
-        >
-          {REFRESH_OPTIONS.map(m => <Text key={String(m)} tag={String(m)}>{m >= 60 && m % 60 === 0 ? `${m / 60}小时` : `${m}分钟`}</Text>)}
-        </Picker>
-      </Section>
-
 
     </Form>
   </NavigationStack>

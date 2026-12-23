@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '2.13')
+assert.equal(api.VERSION, '2.14')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -88,7 +88,7 @@ for (const weekly of [false,true]) {
   const predicted = row({fiveHour:f,sevenDay:f})
   assert.equal(row().spacing,4); assert.equal(predicted.spacing,5)
   for(const block of predicted.children[0].props.children.filter(Boolean)) assert.equal(block.props.spacing,4)
-  assert.equal(predicted.children[1].props.children,'7d 额度预测 931.0M · $833.95')
+  assert.equal(predicted.children[1].props.children[1].props.children,'7d 额度预测');assert.equal(predicted.children[1].props.children[3].props.children,'931.0M · $833.95')
   assert.equal(row({fiveHour:f}).children[1],null) // old cached projections
   const blocks = forecasts => {
     const tree=JSON.parse(current.snapshot(app.AccountCacheSections({account:{...a,forecasts}})))
@@ -98,19 +98,19 @@ for (const weekly of [false,true]) {
   const rows=blocks({fiveHour:f,sevenDay:{...f,prompt:10000,output:1000,cache:8000}})
   const keys=weekly?['7 d']:['5 h','7 d']
   assert.deepEqual(rows.map(n=>n.key),[...keys,'weeklyUsage'])
-  for(const n of rows){
-    assert.equal(n.type,'VStack');assert.equal(n.props.padding.vertical,4);assert.equal(n.props.spacing,6)
-    assert.equal(n.props.children.filter(Boolean).length,2)
+  for(const n of rows.slice(0,-1)){
+    assert.equal(n.type,'HStack');const ring=n.props.children[0].props.children[0]
+    assert.equal(ring.type,'SVG');assert.match(ring.props.code.light,/stroke-dasharray=/)
+    assert.notEqual(ring.props.code.light,ring.props.code.dark)
   }
-  const usage=rows.at(-1).props.children
-  assert.match(usage[0].props.children,/↑10.0K.*↓1.0K.*缓存 8.0K/)
-  assert.equal(usage[1].props.children,'7d 额度预测 931.0M · $833.95')
-  assert.equal(usage[1].props.font,usage[0].props.font)
-  assert.deepEqual(usage[1].props.foregroundStyle,usage[0].props.foregroundStyle)
-  for(const label of [predicted.children[1],usage[1]]) assert.equal(label.props.fontWeight ?? 'regular','regular')
+  const usage=rows.at(-1);assert.equal(usage.type,'LazyVGrid');assert.equal(usage.props.columns.length,3)
+  assert.deepEqual(usage.props.children.map(n=>n.props.children[1].props.children),['10.0K','1.0K','8.0K','80.0%'])
+  const forecastRow=rows.at(-2).props.children[1].props.children.at(-1)
+  assert.equal(forecastRow.props.children[1].props.children,'931.0M · $833.95')
+  assert.equal(predicted.children[1].props.children[3].props.fontWeight ?? 'regular','regular')
   const noCost={sevenDay:{...f,cost:undefined}}
-  assert.equal(row(noCost).children[1].props.children,'7d 额度预测 931.0M')
-  assert.equal(blocks(noCost).at(-1).props.children.filter(Boolean).at(-1).props.children,'7d 额度预测 931.0M')
+  assert.equal(row(noCost).children[1].props.children[3].props.children,'931.0M')
+  assert.equal(blocks(noCost).at(-1).props.children[1].props.children.at(-1).props.children[1].props.children,'931.0M')
   assert.deepEqual(blocks({fiveHour:f}).map(n=>n.key),keys)
   assert.deepEqual(blocks(undefined).map(n=>n.key),keys)
 }
@@ -151,21 +151,21 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   const metric = { requests: 4, inputTokens: 1000, outputTokens: 500, cacheReadTokens: 3000, cacheCreationTokens: 0, totalTokens: 4500, costUsd: 1.25 }
   current.store.set('ai_usage_parrot_stats_v1', { today: metric, month: { ...metric, requests: 80, totalTokens: 90000, costUsd: 24.5 }, todayByFamily: {}, monthByFamily: {}, fetchedAt: now })
   const hero = current.snapshot(app.DashboardHeroCard({ source: 'official', statisticsSource: 'parrot', accountCount: 2, hiddenCount: 0 }))
-  assert.ok(hero.includes('官方直连') && hero.includes('2 账号') && hero.includes('$1.3') && hero.includes('$24.5') && hero.includes('输入') && hero.includes('输出') && hero.includes('75.0%') && hero.includes('请求 4') && !hero.includes('#EAF4FC'))
+  assert.ok(hero.includes('官方直连') && hero.includes('2 账号') && hero.includes('$1.25') && hero.includes('$24.5') && hero.includes('输入') && hero.includes('输出') && hero.includes('75.0%') && hero.includes('4 次请求') && !hero.includes('#EAF4FC'))
   const emptyHero = current.snapshot(app.DashboardHeroCard({ source: 'sub2api', statisticsSource: 'sub2api', accountCount: 0, hiddenCount: 0 }))
   assert.ok(emptyHero.includes('暂未缓存') && !emptyHero.includes('$0.0'))
   const headerLine = current.snapshot(app.AccountHeaderLine({ index: 0, provider: 'claude', name: 'u@example.test', alias: '主号', acc: { ...account, resetCredits: 3 } }))
-  assert.ok(headerLine.includes('u@example.test') && headerLine.includes('主号') && headerLine.includes('RE:3'))
+  assert.ok(headerLine.includes('u@example.test') && headerLine.includes('主号') && headerLine.includes('重置卡 3 张'))
   // The list title uses the same exact-zero rule and gray assets as the quota rows.
-  const mutedColors = { light: '#5E6068', dark: '#8E8E93' }
+  const mutedColors = { light: '#60737D', dark: '#A7BAC3' }
   for (const provider of ['claude', 'codex', 'openai', 'antigravity', 'workbuddy']) {
     for (const [five, week, reliable, muted] of [[0, 60, true, true], [60, 0, true, provider !== 'workbuddy'], [0, 0, false, provider !== 'workbuddy'], [0.1, 50, true, false], [null, null, true, false], [75, 90, true, false]]) {
       const acc = { ...account, provider, available: false, fiveHour: { ...win, remainingPercent: five }, sevenDay: { ...win, remainingPercent: week }, credits: { reliable, remaining: five } }
       const header = JSON.parse(current.snapshot(app.AccountHeaderLine({ index: 0, provider, name: 'u@example.test', fixed: true, alias: '主号', acc })))
-      const [number, icon, name] = header.props.children[0].props.children
-      assert.equal(number.props.foregroundStyle, undefined)
-      assert.equal(name.props.children, 'u@example.test'); assert.deepEqual(name.props.foregroundStyle, muted ? mutedColors : undefined)
-      assert.deepEqual(icon.props.frame, { width: 17, height: 17 })
+      const icon=header.props.children[0].props.children, [number,name]=header.props.children[1].props.children[1].props.children
+      assert.equal(number.props.children,'1.');assert.equal(number.props.foregroundStyle.light,'#60737D')
+      assert.equal(name.props.children, 'u@example.test'); assert.deepEqual(name.props.foregroundStyle, muted ? mutedColors : {...api.tide.ink})
+      assert.deepEqual(icon.props.frame, { width: 23, height: 23 })
       if (provider === 'antigravity' || provider === 'workbuddy') {
         const image = provider === 'antigravity' ? api.antigravityBrandImage : api.workBuddyBrandImage
         assert.equal(JSON.stringify(icon.props.image), JSON.stringify(image(muted)))
@@ -174,7 +174,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
         const normal = provider === 'claude' ? api.CLAUDE_SVG : api.OPENAI_SVG
         assert.equal(JSON.stringify(icon.props.code), JSON.stringify(muted ? { light: api.iconSvg(path, mutedColors.light), dark: api.iconSvg(path, mutedColors.dark) } : normal))
       }
-      assert.equal(header.props.children[1].props.children.props.foregroundStyle.light, '#0A84FF')
+      assert.equal(header.props.children[1].props.children[0].props.children[1].props.foregroundStyle.light, '#007D70')
     }
   }
   console.log('PASS account list email and brand: 5h/7d exact zero, reliable WorkBuddy zero, unknown/fractional/recovered, normal number and alias')
@@ -184,9 +184,9 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
     assert.ok(title('My name').includes('My name'));assert.ok(!title('My name').includes(plan))
   }
   const bar = JSON.parse(current.snapshot(app.MiniQuotaBar({ remaining: 70, count: 10, height: 4 })))
-  assert.equal(bar.props.children[0].props.fill.light, '#1C1C1E')
-  assert.equal(bar.props.children[6].props.fill.light, '#2E9E4F')
-  assert.equal(bar.props.children[7].props.fill.light, 'rgba(0, 0, 0, 0.13)')
+  assert.equal(bar.props.children[0].props.fill.light, '#079988')
+  assert.equal(bar.props.children[6].props.fill.light, '#079988')
+  assert.equal(bar.props.children[7].props.fill.light, '#E5ECEE')
   const quotaMeta = current.snapshot(app.AccountDashboardMeta({ acc: { ...account, resetCredits: 3 } }))
   assert.ok(quotaMeta.includes('5h') && quotaMeta.includes('7d') && quotaMeta.includes('63%'))
   for (const provider of ['openai','codex','claude','antigravity']) {
@@ -234,7 +234,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   assert.equal(api.mapClaudeUsage({ five_hour: { utilization: 94.2 }, seven_day: { utilization: 12.34 } }).sevenDay.remainingPercent, 87.66)
   assert.equal(api.mapOfficialUsage({ rate_limit: { primary_window: { limit_window_seconds: 18000, used_percent: 94.2 } } }).fiveHour.remainingPercent, 5.8)
   const floatDetail = detailText({ ...account, provider: 'claude', fiveHour: { usedPercent: 94.2, remainingPercent: 100 - 94.2, resetsAt: null } })
-  assert.ok(floatDetail.includes('剩余额度 5.8%') && !floatDetail.includes('5.799999'))
+  assert.ok(floatDetail.includes('5.8% 剩余额度') && !floatDetail.includes('5.799999'))
 
   // (3) Cached Sub2API Antigravity account without 5h/7d windows shows model quota summary instead of "暂未读取缓存"
   const agNoWin = { ...account, provider: 'antigravity', fiveHour: { usedPercent: null, remainingPercent: null, resetsAt: null }, sevenDay: { usedPercent: null, remainingPercent: null, resetsAt: null }, antigravity: { tier: 'Pro', creditAmount: 100, minimumCreditAmount: 1, groups: [{ name: 'Model A', buckets: [] }] } }
@@ -279,7 +279,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.kc.set('ai_usage_claude_oauth_v1', JSON.stringify([{ id: 'claude:stale:org', accountId: 'stale', organizationId: 'org', email: 's@test', access: 'A', refresh: 'R', expiresAt: now + 60000, scope: 'user:profile' }]))
   api.saveWidgetName('claude:stale:org', 'OldAlias', 'official')
   const stalePage = app.WidgetNamePage({ account: { ...account, id: 'claude:stale:org' }, source: 'official', onSaved: () => { throw Error('logged-out detail must not save') } })
-  const saveBtn = stalePage.props.children[0].props.children[1]
+  const saveBtn = stalePage.props.children[0].props.children[1].props.children[2]
   api.logoutOfficial('claude:stale:org')
   assert.equal(api.getWidgetName('claude:stale:org', 'official'), '')
   saveBtn.props.action()
@@ -327,7 +327,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 2.13 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 2.14 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')

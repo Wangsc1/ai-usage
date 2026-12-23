@@ -41,7 +41,7 @@ function runtime(count) {
     if (typeof n !== 'object') return [n]
     if (typeof n.type === 'function') return walk(n.type(n.props))
     if (n.type === 'ForEach') return [n, ...walk(modern.rows(n.props))]
-    return [n, ...walk(n.props?.children)]
+    return [n, ...walk(n.props?.children), ...walk(n.props?.toolbar?.topBarTrailing?.props?.destination)]
   }
   const app = load('index.tsx'), api = load('api.ts')
   const render = () => { hook = 0; reads = 0; orderReads = 0; return walk(app.SettingsView()) }

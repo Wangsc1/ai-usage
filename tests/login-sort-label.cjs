@@ -98,6 +98,7 @@ function runtime(options = {}) {
     const next = [...ancestors, n]
     walk(n.props?.children, out, next)
     walk(n.props?.header, out, next)
+    walk(n.props?.toolbar?.topBarTrailing?.props?.destination, out, next)
     if (n.type === 'ForEach') for (const row of modern.rows(n.props)) walk(row, out, next)
     return out
   }

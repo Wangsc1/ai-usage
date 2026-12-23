@@ -25,7 +25,7 @@ function load(name) {
   if (modules[name]) return modules[name].exports
   const m = modules[name] = {exports:{}}
   let code = fs.readFileSync(name === 'renewal-fresh-api.ts' ? path.join(root,'api.ts') : name === 'background-baseline-api.ts' ? path.join(path.dirname(process.env.BACKGROUND_BASELINE_PATH),'api.ts') : name === 'background-baseline.tsx' ? process.env.BACKGROUND_BASELINE_PATH : name === 'gradient-baseline.tsx' ? process.env.GRADIENT_BASELINE_PATH : name === 'pre-accessory-widget.tsx' ? process.env.PRE_ACCESSORY_WIDGET_PATH : name === 'baseline-widget.tsx' ? process.env.BASELINE_WIDGET_PATH : path.join(root,name),'utf8')
-  if (name === 'widget.tsx') code = code.replace(/\nrun\(\)\s*$/, '\nexport { ProviderIcon, Root, PeriodStats, statsWidthBudget, largeSegmentLayout, SegBar, Lcd, smallRegionLayout, AccountTitle, mediumTwoLayout, mediumThreeStatsLayout, BalanceRows, run as runWidget }')
+  if (name === 'widget.tsx') code = code.replace(/\nrun\(\)\s*$/, '\nexport { ProviderIcon, Root, PeriodStats, SegBar, Percent, smallRegionLayout, AccountTitle, mediumTwoLayout, BalanceRows, run as runWidget }')
   if (name === 'background-baseline.tsx' || name === 'baseline-widget.tsx' || name === 'gradient-baseline.tsx' || name === 'pre-accessory-widget.tsx') code = code.replace(/\nrun\(\)\s*$/, '\nexport { Root }')
   if (name === 'index.tsx') code = code.replace(/\nrun\(\)\s*$/, '\nexport { SettingsView, WidgetNamePage, presentIsolatedAuthorization, AccountLine, run as runApp }')
   const out = ts.transpileModule(code, { fileName:name, compilerOptions: {target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,jsxImportSource:'scripting'}, reportDiagnostics:true })
@@ -152,22 +152,27 @@ async function main() {
   assert.ok(!api.widgetAccounts(official.officialCached().accounts).some(a=>a.id===first.id))
   assert.equal(kc.get('parrot_management_key'),'mock-management'); api.saveSource('parrot'); assert.equal(storage.get('ai_usage_selected_accounts_v1')[0],'parrot-account')
   // JSX tree simulation verifies official stats not rendered as zero and unchanged family geometry.
-  const {Root,PeriodStats,statsWidthBudget,largeSegmentLayout,SegBar,Lcd,smallRegionLayout,AccountTitle,mediumTwoLayout,mediumThreeStatsLayout}=load('widget.tsx')
+  const {Root,PeriodStats,SegBar,Percent,smallRegionLayout,AccountTitle,mediumTwoLayout}=load('widget.tsx')
   scripting.Widget.displaySize={width:358,height:376}
-  let normalizeLargeBar=false
   // Settings account line: HStack[Text '1.', SVG icon, Text name]; returns index text, icon identity and name.
   const iconKey=code=>JSON.stringify(code)
   const ICONS={codex:iconKey(api.OPENAI_SVG),claude:iconKey(api.CLAUDE_SVG),deepseek:iconKey(api.DEEPSEEK_SVG)}
-  const lineOf=h=>({n:h.props.children[0].props.children,icon:Object.keys(ICONS).find(k=>ICONS[k]===iconKey(h.props.children[1].props.code))||'?',frame:h.props.children[1].props.frame,resizable:h.props.children[1].props.resizable,name:h.props.children[2].props.children})
-  const isLine=n=>n?.type==='HStack'&&Array.isArray(n.props.children)&&n.props.children.map(c=>c?.type).join()==='Text,SVG,Text'
+  const isLine=n=>n?.type==='HStack' && (n.props.children?.[0]?.type==='ZStack'&&n.props.children[0].props.children.type.name==='ProviderMark' || Array.isArray(n.props.children)&&n.props.children.map(c=>c?.type).join()==='Text,SVG,Text')
+  const lineParts=h=>{
+    const [badge,group]=h.props.children
+    if(badge.type!=='ZStack')return h.props.children
+    const [n,name]=group.props.children[1].props.children
+    const brand=badge.props.children.type(badge.props.children.props)
+    return [n,brand,name]
+  }
+  const lineOf=h=>{const [n,brand,email]=lineParts(h);return {n:n.props.children,icon:Object.keys(ICONS).find(k=>ICONS[k]===iconKey(brand.props.code))||'?',frame:brand.props.frame,resizable:brand.props.resizable,name:email.props.children}}
   const linesIn=tree=>tree.filter(isLine).map(lineOf)
-  let skipAccountTitles=false
   let proposedStatsWidth=null
-  function expand(n) { if(n==null)return [];if(Array.isArray(n))return n.flatMap(expand);if(typeof n!=='object')return [n];if(typeof n.type==='function'&&skipAccountTitles&&n.type.name==='AccountTitle')return [];if(typeof n.type==='function')return expand(normalizeLargeBar&&n.type.name==='LargeSegBar'?SegBar({remaining:n.props.remaining,count:20,height:5}):n.type(n.props));if(n.type==='ForEach')return [n,...expand(modern.rows(n.props))];if(n.type==='GeometryReader')return [n,...expand(n.props.children({size:{width:n.props.frame?.height===5?330:proposedStatsWidth??(scripting.Widget.family==='systemSmall'?130:330),height:n.props.frame?.height??134}}))];return [n,...expand(n.props?.children)] }
+  function expand(n) { if(n==null)return [];if(Array.isArray(n))return n.flatMap(expand);if(typeof n!=='object')return [n];if(typeof n.type==='function')return expand(n.type(n.props));if(n.type==='ForEach')return [n,...expand(modern.rows(n.props))];if(n.type==='GeometryReader')return [n,...expand(n.props.children({size:{width:n.props.frame?.height===5?330:proposedStatsWidth??(scripting.Widget.family==='systemSmall'?130:330),height:n.props.frame?.height??134}}))];return [n,...expand(n.props?.children),...expand(n.props?.toolbar?.topBarTrailing?.props?.destination)] }
   const accounts=Array.from({length:4},(_,i)=>({id:'p'+i,name:'匿名'+i,provider:'openai',enabled:i!==0,available:true,...mapped}))
   const data={today:null,month:null,accounts,fetchedAt:now,todayByFamily:{},monthByFamily:{}}
-  const expectedLight={gradient:[{color:'#FAFDFE',location:0},{color:'#F2F8FC',location:0.45},{color:'#DAEDF9',location:0.75},{color:'#ADD9F3',location:1}],startPoint:{x:0.3,y:0},endPoint:{x:0.7,y:1}}
-  const expectedDark={gradient:[{color:'#25282F',location:0},{color:'#232731',location:0.45},{color:'#28303F',location:0.75},{color:'#335A76',location:1}],startPoint:{x:0.3,y:0},endPoint:{x:0.7,y:1}}
+  const expectedLight={gradient:[{color:'#FFFFFF',location:0},{color:'#F5FAFB',location:1}],startPoint:{x:0,y:0},endPoint:{x:1,y:1}}
+  const expectedDark={gradient:[{color:'#1D2D36',location:0},{color:'#13212B',location:1}],startPoint:{x:0,y:0},endPoint:{x:1,y:1}}
   for(const family of ['systemSmall','systemMedium','systemLarge']){
     scripting.Widget.family=family
     const background=Root({data,stale:false,error:null}).props.widgetBackground
@@ -215,65 +220,40 @@ async function main() {
   result=await api.loadUsage(); assert.equal(result.stale,false);assert.equal(result.data.today.totalTokens,370)
   assert.equal(result.data.accounts[0].planName,'Pro 100')
   const parrotTree=expand(Root({data:result.data,stale:false,error:null}))
-  function checkStatsLayout(tree,count,labelFont,valueFont,gap,verticalGap){
-    const readers=tree.filter(x=>x.type==='GeometryReader'&&x.props.frame?.height!==5&&x.props.frame?.height!=null)
-    assert.ok(readers.length<=1)
-    if(readers.length)assert.equal(readers[0].props.frame.height,4*Math.ceil(labelFont*1.2)+2*Math.ceil(valueFont*1.2)+3*verticalGap+2)
-    assert.ok(!tree.some(x=>x.type==='Grid'||x.type==='GridRow'))
-    const row=tree.find(x=>x.type==='HStack'&&x.props.spacing===0&&x.props.children?.length===count*2-1)
-    assert.ok(row);assert.equal(row.props.frame.alignment,'leading');assert.equal(row.props.alignment,'top')
-    const cells=Array.from(row.props.children);assert.equal(cells[0].type,'VStack');assert.equal(cells.at(-1).type,'VStack')
-    const columns=cells.filter(x=>x.type==='VStack')
-    const scale=columns[0].props.children[0].props.children[0].props.font/labelFont
-    assert.ok(scale>0&&scale<=1)
-    for(let i=0;i<cells.length;i++){
-      const cell=cells[i]
-      if(i%2){assert.equal(cell.type,'Spacer');assert.ok(Math.abs(cell.props.frame.minWidth-gap*scale)<1e-9);assert.equal(cell.props.frame.maxWidth,'infinity')}
-      else {
-        assert.equal(cell.props.alignment,'leading');assert.equal(cell.props.spacing,verticalGap)
-        assert.equal(cell.props.fixedSize.horizontal,true);assert.equal(cell.props.fixedSize.vertical,true)
-        assert.equal(cell.props.frame,undefined);assert.equal(cell.props.children.length,2)
-        for(let p=0;p<2;p++){
-          const group=cell.props.children[p];assert.equal(group.props.alignment,'leading');assert.equal(group.props.spacing,verticalGap)
-          const [heading,stat]=group.props.children
-          assert.equal(heading.props.children,p?'本月':'今日');assert.equal(heading.props.opacity,i===0?1:0)
-          assert.equal(stat.props.alignment,'leading');assert.equal(stat.props.spacing,1)
-          const texts=[heading,...stat.props.children]
-          for(const t of texts){assert.equal(t.props.fixedSize.horizontal,true);assert.equal(t.props.fixedSize.vertical,true);assert.equal(t.props.lineLimit,1);assert.equal(t.props.minScaleFactor,undefined)}
-          assert.ok(Math.abs(heading.props.font-labelFont*scale)<1e-9);assert.ok(Math.abs(stat.props.children[0].props.font-labelFont*scale)<1e-9)
-          assert.ok(Math.abs(stat.props.children[1].props.font-valueFont*scale)<1e-9)
-        }
+  function checkStatsLayout(tree,count){
+    const labels=['输入','输出','缓存','缓存率','Token','花费']
+    const texts=tree.filter(n=>n.type==='Text')
+    const table=tree.find(n=>n.type==='HStack'&&n.props.children?.length===7&&n.props.children[0]?.type==='VStack')
+    if(count===6){
+      assert.ok(table);const cols=table.props.children
+      assert.deepEqual(Array.from(cols.slice(1),c=>c.props.children[0].props.children),labels)
+      assert.deepEqual(Array.from(cols[0].props.children.flat().slice(1),t=>t.props.children),['今日','本月'])
+      for(const col of cols.slice(1)){
+        assert.equal(col.props.frame.maxWidth,'infinity')
+        for(const v of col.props.children.flat().slice(1)){assert.equal(v.props.lineLimit,1);assert.equal(v.props.monospacedDigit,true);assert.ok(v.props.minScaleFactor>=0.55)}
       }
+      return [1,2].map(i=>Array.from(cols.slice(1),c=>c.props.children.flat()[i].props.children))
     }
-    return [0,1].map(p=>({props:{children:columns.map(col=>col.props.children[p].props.children[1])}}))
+    assert.equal(table,undefined);const periods=['今日','本月'].map(k=>texts.findIndex(x=>x.props.children===k))
+    assert.ok(periods[0]>=0&&periods[1]>periods[0]);return periods.map(i=>{
+      const a=texts.slice(i,i+8).map(x=>x.props.children)
+      assert.deepEqual([a[2],a[4],a[6]],['缓存','缓存率','Token']);assert.match(a[1],/^\$/)
+      return [a[3],a[5],a[7],a[1]]
+    })
   }
-  // Screenshot-sized examples, including longer month values. These are width-model checks, not native glyph measurements.
   const exampleToday=['4.4M','275.1K','80.7M','93.2%','85.4M','$31.3']
   const exampleMonth=['26.4M','1.3M','440M','91.1%','468M','$199.9']
-  const exampleLabels=['输入','输出','缓存','缓存率','Token','花费']
-  const exampleColumns=exampleLabels.map((label,i)=>({label,today:exampleToday[i],month:exampleMonth[i]}))
-  for(const [indexes,lf,vf,gap,vg,widths] of [[[0,1,2,3,4,5],9,11,4,3,[330,300]],[[2,3,4,5],7,9,2,2,[130,120]]]){
-    const cols=indexes.map(i=>({...exampleColumns[i],label:i===5&&indexes.length===4?'花费':exampleColumns[i].label}))
-    for(const width of widths){
-      const sizingFont=indexes.length===6?12:vf
-      const budget=statsWidthBudget(cols,lf,sizingFont,gap,width)
-      assert.ok(budget.fitted<=width+1e-9);assert.ok(budget.scale>0.7&&budget.scale<=1)
-      const rescaled=statsWidthBudget(cols,lf*budget.scale,sizingFont*budget.scale,gap*budget.scale,width)
-      assert.ok(rescaled.natural<=width+1e-9)
-      proposedStatsWidth=width
-      const tree=expand(PeriodStats({columns:cols,labelFont:lf,valueFont:vf,sizingValueFont:sizingFont,gap,verticalGap:vg}))
-      const rows=checkStatsLayout(tree,cols.length,lf,vf,gap,vg)
-      for(let p=0;p<2;p++)assert.deepEqual(Array.from(rows[p].props.children,x=>x.props.children[1].props.children),cols.map(c=>c[p?'month':'today']))
-      assert.ok(!tree.some(x=>typeof x==='string'&&(x.includes('...')||x.includes('…'))))
-      console.log(`MODEL: ${cols.length} columns, width=${width}, budget=${budget.natural.toFixed(2)}, shared scale=${budget.scale.toFixed(3)}, fitted=${budget.fitted.toFixed(2)}`)
-    }
+  const exampleColumns=['输入','输出','缓存','缓存率','Token','花费'].map((label,i)=>({label,today:exampleToday[i],month:exampleMonth[i]}))
+  for(const compact of [false,true]){
+    const stats=PeriodStats({columns:exampleColumns,compact})
+    assert.deepEqual(checkStatsLayout(expand(stats),6),[exampleToday,exampleMonth])
+    if(!compact)assert.match(stats.props.background.props.code,/linearGradient/)
+    else assert.equal(stats.props.background,undefined)
   }
-  proposedStatsWidth=null
-  const labels=checkStatsLayout(parrotTree,6,9,11,4,3)
-  // Each uncompressed column owns both periods; a shared factor fits the measured container width.
+  const labels=checkStatsLayout(parrotTree,6)
   const varied={...result.data,month:{...result.data.month,inputTokens:987654321,outputTokens:1,cacheReadTokens:70000000,costUsd:1234.56,totalTokens:1057654322}}
-  const variedRows=checkStatsLayout(expand(Root({data:varied,stale:false,error:null})),6,9,11,4,3)
-  assert.notEqual(variedRows[0].props.children[0].props.children[1].props.children,variedRows[1].props.children[0].props.children[1].props.children)
+  const variedRows=checkStatsLayout(expand(Root({data:varied,stale:false,error:null})),6)
+  assert.notEqual(variedRows[0][0],variedRows[1][0])
   for(const family of ['systemSmall','systemMedium','systemLarge']) {
     scripting.Widget.family=family
     for(const stale of [false,true]) {
@@ -283,7 +263,7 @@ async function main() {
     }
   }
   // All-zero fixture: title/SVG gray comes from quota, not enabled/available/stale.
-  const gray={light:'#5E6068',dark:'#8E8E93'}, normal={light:'#1C1C1E',dark:'#FFFFFF'}
+  const gray={light:'#60737D',dark:'#A7BAC3'}, normal={light:'#15272D',dark:'#EDF5F5'}
   const statusAccounts=Array.from({length:4},(_,i)=>({...accounts[1],id:'status'+i,provider:i%2?'openai':'claude',name:'状态'+i,enabled:i>=2,available:false,
     fiveHour:{usedPercent:100,remainingPercent:0,resetsAt:null},sevenDay:{usedPercent:100,remainingPercent:0,resetsAt:null}}))
   for(const family of ['systemSmall','systemMedium','systemLarge']){
@@ -323,7 +303,6 @@ async function main() {
     const reverse=official.mapOfficialUsage({rate_limit:{secondary_window:{limit_window_seconds:18000,used_percent:100},primary_window:null}})
     assert.equal(reverse.fiveHour.remainingPercent,0);assert.equal(reverse.sevenDay.remainingPercent,null)
     const lite=official.mapOfficialUsage({plan_type:'prolite',rate_limit:{primary_window:week,secondary_window:null}})
-    const lcd=value=>expand(Lcd({value,height:10})).find(n=>n.type==='SVG').props.code.light
     for(const provider of ['openai','claude','antigravity']){
       const windows=provider==='antigravity'?api.mapAntigravityQuota({}, {groups:[{displayName:'Gemini Models',buckets:[{window:'weekly',remainingFraction:0.98}]}]})
         :provider==='openai'?lite:api.mapClaudeUsage({five_hour:null,seven_day:{utilization:2}})
@@ -334,12 +313,12 @@ async function main() {
         assert.ok(!tree.includes('5h'))
         if(family==='accessoryCircular'){
           const gauge=tree.find(n=>n.type==='Gauge');assert.equal(gauge.props.label.props.children,'7d')
-          assert.equal(gauge.props.value,0.98);assert.equal(gauge.props.currentValueLabel.props.children,'98%')
-        }else if(family==='accessoryInline')assert.ok(tree.includes(({openai:'Codex',claude:'Claude',antigravity:'Antigravity'})[provider]+' 7d 98%'))
+          assert.equal(gauge.props.value,0.98);assert.equal(gauge.props.currentValueLabel.props.children[1].props.children,'98%')
+        }else if(family==='accessoryInline')assert.ok(tree.includes(({openai:'Codex',claude:'Claude',antigravity:'Antigravity'})[provider]+' · 7d 98%'))
         else{
           assert.equal(tree.filter(n=>n==='7d').length,1)
-          const digits=tree.filter(n=>n.type==='SVG'&&n.props.code?.light?.includes('<rect '))
-          assert.deepEqual(digits.map(n=>n.props.code.light),[lcd(98)])
+          const digits=tree.filter(n=>n.type==='Text'&&n.props.children==='98%')
+          assert.equal(digits.length,1);assert.equal(digits[0].props.monospacedDigit,true)
         }
       }
       scripting.Widget.family='systemMedium';scripting.Widget.parameter='1,2'
@@ -351,9 +330,8 @@ async function main() {
   }
   const single=expand(Root({data:singleData,stale:false,error:null}))
   const smallRows=checkStatsLayout(single,4,7,9,2,2)
-  for(const row of smallRows)assert.deepEqual(Array.from(row.props.children,x=>x.props.children[0].props.children),['缓存','缓存率','Token','花费'])
-  assert.deepEqual(Array.from(smallRows[0].props.children,x=>x.props.children[1].props.children),['70','17.6%','370','$0.1'])
-  assert.equal(smallRows[1].props.children[3].props.children[1].props.children,'$1234.6')
+  assert.deepEqual(smallRows[0],['70','17.6%','370','$0.1'])
+  assert.equal(smallRows[1][3],'$1234.6')
   const singleTexts=single.filter(x=>typeof x==='string')
   assert.equal(singleTexts.filter(x=>x==='Codex').length,1);assert.ok(singleTexts.includes('5h'));assert.ok(singleTexts.includes('7d'))
   assert.ok(single.some(x=>x.type==='Image'&&x.props.systemName==='arrow.triangle.2.circlepath'))
@@ -396,68 +374,44 @@ async function main() {
     const rows=quotaRows(expand(Root({data:singleData,stale:false,error:null})));assert.equal(rows.length,parameter==='1'?2:4)
     for(const row of rows){
       assert.equal(row.props.spacing,mediumRowGap);assert.equal(row.props.children[0].props.alignment,'bottom')
-      const lcd=row.props.children[0].props.children.at(-1);assert.equal(lcd.type.name,'Lcd')
-      const lcdTree=expand(lcd);assert.equal(lcdTree[0].props.alignment,'bottom')
-      assert.equal(lcdTree.find(x=>x.type==='SVG').props.frame.height,lcd.props.height)
+      const digits=row.props.children[0].props.children.at(-1);assert.equal(digits.type.name,'Percent')
+      const label=expand(digits)[0];assert.equal(label.type,'Text');assert.equal(label.props.frame.height,digits.props.height)
     }
   }
-  // Lit bottom segment reaches viewBox y=18: the LCD has no bottom padding or baseline modifier.
-  for(const height of [10,11]){
-    const svg=expand(Lcd({value:88,height})).find(x=>x.type==='SVG')
-    const rects=Array.from(svg.props.code.light.matchAll(/<rect x="[^"]+" y="([^"]+)" width="[^"]+" height="([^"]+)"/g))
-    assert.equal(Math.max(...rects.map(r=>Number(r[1])+Number(r[2]))),18)
-    assert.equal(svg.props.frame.height,height)
+  for(const height of [10,11,12])for(const value of [0,null,0.1,19,21,50,51,100]){
+    const label=Percent({value,height});assert.equal(label.props.children,api.fmtPct(value));assert.equal(label.props.lineLimit,1)
+    assert.equal(label.props.monospacedDigit,true);assert.equal(label.props.fontWeight,'bold');assert.equal(label.props.frame.height,height)
   }
   scripting.Widget.family='systemLarge';scripting.Widget.parameter=''
   const largeTree=expand(Root({data:singleData,stale:false,error:null}))
-  assert.ok(!largeTree.some(x=>x.type==='GeometryReader'),'no GeometryReader anywhere in Large')
-  const largeBarRows=largeTree.filter(x=>x.type==='HStack'&&x.props.spacing===2.25)
-  assert.equal(largeBarRows.length,8)
-  for(const row of largeBarRows)assert.equal(row.props.children.length,largeSegmentLayout(330,358).count)
-  for(const [widgetWidth,barWidth] of [[320,292],[358,330],[390,362]]){
-    const layout=largeSegmentLayout(barWidth,widgetWidth)
-    assert.ok(Math.abs(layout.segmentWidth-layout.target)<1)
-    assert.ok(layout.count>=20);assert.ok(layout.count>=1)
-    assert.ok(Math.abs(layout.segmentWidth*layout.count+(layout.count-1)*2.25-barWidth)<1e-9)
-    console.log(`MODEL: widget=${widgetWidth}, large bar=${barWidth}, target segment=${layout.target.toFixed(2)}, count=${layout.count}, actual segment=${layout.segmentWidth.toFixed(2)}`)
-    for(const remaining of [null,0,21,60,100]){
-      const tree=expand(SegBar({remaining,count:layout.count,height:5}))
-      assert.equal(tree.filter(x=>x.type==='RoundedRectangle').length,layout.count)
-      assert.equal(tree[0].props.spacing,2.25)
-      const cells=tree.filter(x=>x.type==='RoundedRectangle')
-      assert.ok(cells.every(x=>x.props.frame.height===5))
-      const lit=remaining==null?0:Math.round(remaining/100*layout.count)
-      const head=remaining<=20?{light:'#D93025',dark:'#FF453A'}:remaining<=60?{light:'#D9770B',dark:'#FF9F0A'}:{light:'#2E9E4F',dark:'#7ED957'}
-      for(let i=0;i<cells.length;i++)assert.equal(JSON.stringify(cells[i].props.fill),JSON.stringify(i<lit-1?{light:'#1C1C1E',dark:'#FFFFFF'}:i===lit-1?head:{light:'rgba(0, 0, 0, 0.13)',dark:'rgba(255, 255, 255, 0.14)'}))
+  assert.ok(!largeTree.some(x=>x.type==='GeometryReader'))
+  for(const width of [320,358,390]){
+    scripting.Widget.displaySize={width,height:376}
+    const tree=expand(Root({data:singleData,stale:false,error:null}))
+    const rows=tree.filter(x=>x.type==='HStack'&&x.props.children?.[1]?.type?.name==='LargeSegBar')
+    assert.equal(rows.length,8)
+    for(const row of rows){
+      const [time,bar,pct]=row.props.children
+      assert.equal(row.props.frame.height,14);assert.equal(pct.props.children.type.name,'Percent')
+      const available=width-28-time.props.frame.width-pct.props.frame.width-2*row.props.spacing
+      const cells=expand(bar).filter(x=>x.type==='RoundedRectangle');assert.equal(cells.length,Math.round(available/10))
+      assert.ok((available-(cells.length-1)*2.25)/cells.length>=7)
     }
   }
-  const largeWindows=largeTree.filter(x=>x.type==='VStack'&&x.props.children?.[1]?.type?.name==='LargeSegBar')
-  assert.equal(largeWindows.length,8)
-  for(const window of largeWindows){
-    assert.equal(window.props.alignment,'leading');assert.equal(window.props.spacing,mediumRowGap)
-    assert.equal(JSON.stringify(window.props.modifiers.calls),JSON.stringify([['fixedSize',{horizontal:false,vertical:true}],['frame',{minHeight:19,maxWidth:'infinity'}]]))
-    const top=window.props.children[0];assert.equal(top.type,'HStack');assert.equal(top.props.alignment,'bottom');assert.equal(top.props.frame.maxWidth,'infinity')
-    const [texts,spacer,lcd]=top.props.children;assert.equal(spacer.type,'Spacer');assert.equal(lcd.type.name,'Lcd');assert.equal(lcd.props.height,12)
-    assert.equal(texts.props.children[0].props.font,9);assert.equal(texts.props.children[1].props.font,9)
+  scripting.Widget.displaySize={width:358,height:376}
+  for(const remaining of [null,0,1,20,21,50,51,60,100]){
+    const cells=expand(SegBar({remaining,count:20,height:5})).filter(x=>x.type==='RoundedRectangle');assert.equal(cells.length,20)
+    const lit=Math.round((remaining??0)/5),head=remaining<=20?'#D47B18':remaining<=50?'#4175DF':'#079988'
+    for(const [i,c] of cells.entries()){assert.equal(c.props.frame.height,5);assert.equal(c.props.fill.light,i<lit?head:'#E5ECEE')}
   }
-  // Native intrinsic-height protection replaces the discredited theoretical height budget.
   const largeContainer=largeTree.find(x=>x.type==='VStack'&&x.props.children?.[0]?.type?.name==='PeriodStats')
-  assert.ok(largeContainer);assert.equal(largeContainer.props.spacing,3)
-  assert.equal(JSON.stringify(largeContainer.props.modifiers.calls),JSON.stringify([
-    ['fixedSize',{horizontal:false,vertical:true}],['frame',{maxWidth:'infinity',maxHeight:'infinity',alignment:'topLeading'}]]))
-  const [stats,divider,accountList]=largeContainer.props.children
-  assert.equal(stats.props.contentWidth,330);assert.equal(stats.props.verticalGap,3)
-  const statsTree=expand(stats);assert.ok(!statsTree.some(x=>x.type==='GeometryReader'))
-  assert.equal(statsTree[0].props.fixedSize.vertical,true);assert.equal(statsTree[0].props.frame.height,undefined)
-  assert.equal(accountList.props.fixedSize.vertical,true);assert.equal(accountList.props.frame.maxHeight,undefined);assert.equal(accountList.props.spacing,2)
-  assert.equal(JSON.stringify(divider.props.modifiers.calls),JSON.stringify([['frame',{height:1}],['frame',{maxWidth:'infinity'}]]))
-  for(const block of accountList.props.children){
-    assert.equal(block.props.fixedSize.vertical,true);assert.equal(block.props.spacing,1);assert.equal(block.props.frame.maxHeight,undefined)
-    const title=block.props.children[1];assert.equal(title.props.fixedSize.vertical,true)
-    const windows=block.props.children[2];assert.equal(windows.props.spacing,3);assert.equal(windows.props.fixedSize.vertical,true)
-    assert.equal(windows.props.children.length,2)
-    const line=block.props.children[0]
-    if(line)assert.equal(JSON.stringify(line.props.modifiers.calls),JSON.stringify([['frame',{height:1}],['frame',{maxWidth:'infinity'}],['padding',{top:1}]]))
+  assert.ok(largeContainer);assert.equal(largeContainer.props.spacing,8)
+  const [stats,accountList]=largeContainer.props.children
+  assert.match(expand(stats)[0].props.background.props.code,/linearGradient/)
+  assert.equal(accountList.props.fixedSize.vertical,true);assert.equal(accountList.props.children.length,4)
+  for(const [i,block] of accountList.props.children.entries()){
+    assert.equal(block.props.fixedSize.vertical,true);assert.equal(block.props.children[2].props.spacing,3)
+    assert.equal(block.props.children[2].props.children.length,2);assert.equal(!!block.props.children[0],i>0)
   }
   for(const bar of largeTree.filter(x=>x.type==='RoundedRectangle')){
     assert.equal(JSON.stringify(bar.props.modifiers.calls),JSON.stringify([['frame',{height:5}],['frame',{maxWidth:'infinity'}]]))
@@ -498,19 +452,18 @@ async function main() {
       const titleRows=tree.filter(x=>x.type==='HStack'&&x.props.children?.[0]?.type?.name==='ProviderIcon')
       assert.equal(titleRows.length,titleCount)
       const show=typeof reset==='number'&&Number.isFinite(reset)&&reset>0
-      const texts=tree.filter(x=>x.type==='Text'&&[].concat(x.props.children).join('').startsWith('RE:'))
+      const texts=tree.filter(x=>x.type==='Text'&&x.props.accessibilityLabel?.startsWith('重置卡 '))
       assert.equal(texts.length,show?titleCount:0)
       assert.ok(!tree.some(x=>typeof x==='string'&&x.startsWith('重置:')))
       for(const row of titleRows){
         const children=Array.from(row.props.children).filter(Boolean),name=checkTitleBaseline(row,font)
         if(show){
           assert.equal(row.props.alignment,undefined);assert.equal(row.props.frame.maxWidth,'infinity')
-          const [spacer,text]=children.slice(-2);assert.equal(spacer.type,'Spacer');assert.equal(text.type,'Text')
-          assert.equal([].concat(text.props.children).join(''),`RE:${reset}`)
-          assert.equal(JSON.stringify(text.props.foregroundStyle),JSON.stringify({light:'#5E6068',dark:'#8E8E93'}))
+          const [spacer,badge]=children.slice(-2);assert.equal(spacer.type,'Spacer');assert.equal(badge.type,'HStack')
+          const [ticket,text]=badge.props.children;assert.equal(ticket.props.systemName,'ticket')
+          assert.equal(text.props.children,String(reset));assert.equal(text.props.foregroundStyle,api.tide.accent)
           assert.equal(text.props.font,name.props.font);assert.equal(text.props.lineLimit,1)
-          assert.equal(text.props.fixedSize.horizontal,true);assert.equal(text.props.fixedSize.vertical,true)
-          assert.equal(text.props.minScaleFactor,undefined)
+          assert.equal(badge.props.fixedSize.horizontal,true);assert.equal(badge.props.fixedSize.vertical,true)
         } else {assert.equal(row.props.frame,undefined);assert.equal(row.props.alignment,undefined);assert.ok(!children.some(x=>x.type==='Spacer'))}
       }
     }
@@ -525,9 +478,9 @@ async function main() {
     assert.equal(withReset.props.spacing,noReset.props.spacing)
     const original=Array.from(noReset.props.children).filter(Boolean),added=Array.from(withReset.props.children).filter(Boolean)
     assert.equal(JSON.stringify(added.slice(0,original.length)),JSON.stringify(original))
-    const username=checkTitleBaseline(noReset,font),re=added.at(-1)
+    const username=checkTitleBaseline(noReset,font),re=added.at(-1).props.children[1]
     checkTitleBaseline(withReset,font)
-    assert.equal(re.props.font,username.props.font);assert.equal(re.props.foregroundStyle,username.props.foregroundStyle)
+    assert.equal(re.props.font,username.props.font);assert.equal(re.props.foregroundStyle,api.tide.accent)
     for(const text of [username,re])for(const forbidden of ['offset','padding','alignmentGuide','baselineOffset'])assert.equal(text.props[forbidden],undefined)
     assert.equal(added.at(-2).type,'Spacer');assert.equal(withReset.props.frame.maxWidth,'infinity')
   }
@@ -540,7 +493,7 @@ async function main() {
     assert.equal(row.props.children[1].props.children[0].props.children,'Codex')
     api.saveWidgetName(a.id,'','parrot')
   }
-  console.log('PASS title baseline: Codex aliases, 3 sources and both fonts; centered icon and trailing RE unchanged; NOT native pixel proof')
+  console.log('PASS title baseline: Codex aliases, 3 sources and both fonts; centered icon and trailing ticket; NOT native pixel proof')
   // Exactly three FINAL selected accounts: shared SmallStats in top-left, original Quads in the other slots.
   scripting.Widget.family='systemMedium'
   const findCells=tree=>{
@@ -562,16 +515,16 @@ async function main() {
     assert.equal(new Set(cells.slice(1).map(c=>c.props.children.props.acc.id)).size,3)
     const statsTree=expand(cells[0].props.children)
     const rows=checkStatsLayout(statsTree,4,7,9,2,0)
-    assert.deepEqual(Array.from(rows[0].props.children,c=>c.props.children[0].props.children),['缓存','缓存率','Token','花费'])
-    assert.deepEqual(Array.from(rows[0].props.children,c=>c.props.children[1].props.children),['70','17.6%','370','$0.1'])
+    assert.equal(rows.length,2)
+    assert.deepEqual(rows[0],['70','17.6%','370','$0.1'])
     // Identical shared statistics component rendering at identical available width, not native pixel proof.
     scripting.Widget.family='systemSmall';scripting.Widget.parameter='1'
     const small=expand(Root({data:input,stale:false,error:null})).find(x=>x.props?.children?.type?.name==='SmallStats')?.props.children
     assert.ok(small)
-    assert.equal(JSON.stringify(cells[0].props.children.type(cells[0].props.children.props).props.children.props.columns),JSON.stringify(small.type(small.props).props.columns))
+    assert.deepEqual(rows,checkStatsLayout(expand(small),4))
     assert.ok(!statsTree.some(x=>x.type==='GeometryReader'))
     assert.equal(cells[0].props.padding.bottom,7)
-    assert.equal(statsTree[0].type,'VStack');assert.equal(statsTree[1].props.frame.width,155)
+    assert.equal(statsTree[0].type,'VStack');assert.equal(statsTree[0].props.frame.maxWidth,'infinity')
     scripting.Widget.family='systemMedium';scripting.Widget.parameter=parameter
     for(const missing of [{...input,today:null},{...input,month:null},{...input,today:null,month:null}]){
       const missingTree=expand(Root({data:missing,stale:false,error:null})),missingCells=findCells(missingTree).cells
@@ -599,8 +552,8 @@ async function main() {
     assert.equal(JSON.stringify(lower.props.modifiers.calls),JSON.stringify([['frame',{height:66}],['frame',{maxWidth:'infinity'}]]))
     const statsTree=expand(upper.props.children),rows=checkStatsLayout(statsTree,6,7,8,2,0)
     assert.ok(!statsTree.some(x=>x.type==='GeometryReader'))
-    assert.deepEqual(Array.from(rows[0].props.children,c=>c.props.children[0].props.children),['输入','输出','缓存','缓存率','Token','花费'])
-    assert.deepEqual(Array.from(rows[0].props.children,c=>c.props.children[1].props.children),['100','200','70','17.6%','370','$0.1'])
+    assert.equal(rows.length,2)
+    assert.deepEqual(rows[0],['100','200','70','17.6%','370','$0.1'])
     assert.equal(tree.filter(x=>x.type==='HStack'&&x.props.children?.[0]?.type?.name==='ProviderIcon').length,2)
     assert.ok(!statsTree.some(x=>x.type==='SVG'||x.type==='RoundedRectangle'))
     scripting.Widget.family='systemLarge'
@@ -616,20 +569,27 @@ async function main() {
   }
   // Weekly-only widgets add a single forecast below the bar, with the original slot alignment.
   const weekReset=now+3600000, forecast={used:28,reset:weekReset,tokens:1154736250,cost:1034.55}
-  const prediction='7d 额度预测 1.2B · $1,034.55'
+  const prediction='1.2B · $1,034.55'
   const beforePredictions=calls.length
   const weeklyFrame=tree=>tree.find(n=>n?.type==='VStack' && n.props.children?.props?.label==='7d' && n.props.frame?.alignment==='topLeading')
   const checkPredictionGap=tree=>{
-    const stacks=tree.filter(n=>n.type==='VStack'&&n.props.children?.[4]?.props?.children===prediction)
+    const stacks=tree.filter(n=>n.type==='VStack'&&n.props.children?.[4]?.props?.children?.[2]?.props?.children===prediction)
+    if(scripting.Widget.family.includes('Large')){
+      const wide=tree.find(n=>n.type==='VStack'&&n.props.children?.[1]?.props?.padding?.leading===106)
+      assert.ok(wide);assert.equal(wide.props.children[0].props.children[1].type.name,'LargeSegBar')
+      assert.equal(wide.props.children[1].props.padding.leading,106)
+      assert.equal(weeklyFrame(tree).props.frame.height,31);assert.equal(wide.props.children[1].props.frame.height,14)
+      return
+    }
     assert.ok(stacks.length>0)
-    const heights={systemSmall:35,systemMedium:37,systemLarge:41,systemExtraLarge:41,accessoryRectangular:34}
+    const heights={systemSmall:35,systemMedium:37,systemLarge:31,systemExtraLarge:31,accessoryRectangular:34}
     const height=heights[scripting.Widget.family]
     assert.equal(weeklyFrame(tree).props.frame.height,height)
     for(const n of stacks){
       const [time,upper,bar,lower,line]=n.props.children
       assert.equal(n.props.spacing,0);assert.equal(time.type,'HStack');assert.ok(expand(time).includes('7d'))
       assert.equal(upper.type,'Spacer');assert.equal(upper.props.minLength,2);assert.deepEqual(upper,lower)
-      assert.ok(['SegBar','LargeSegBar'].includes(bar.type.name));assert.equal(line.type,'Text');assert.equal(line.props.lineLimit,1)
+      assert.ok(['SegBar','LargeSegBar'].includes(bar.type.name));assert.equal(line.type,'HStack');assert.equal(line.props.children[0].props.children,'7d 预测');assert.equal(line.props.children[2].props.lineLimit,1)
       assert.ok(n.props.frame.height===height || (height===37&&n.props.frame.height===height+5/3))
     }
   }
@@ -687,10 +647,10 @@ async function main() {
     scripting.Widget.family='systemMedium'
     const dual={...a,fiveHour:{usedPercent:100,remainingPercent:0,resetsAt:a.sevenDay.resetsAt}}
     assert.ok(!render([dual]).includes(prediction));assert.ok(render([dual]).includes('5h'))
-    assert.ok(render([{...a,forecasts:{sevenDay:{...forecast,cost:undefined}}}]).includes('7d 额度预测 1.2B'))
+    assert.ok(render([{...a,forecasts:{sevenDay:{...forecast,cost:undefined}}}]).includes('1.2B'))
     for(const change of [{forecasts:undefined},{readError:'error'},{forecasts:{sevenDay:{...forecast,reset:weekReset-60000}}},{forecasts:{sevenDay:{...forecast,used:25}}}]){
       const block=expand(findCells(render([{...a,...change}])).cells[0].props.children)
-      assert.ok(!block.some(n=>typeof n==='string'&&n.includes('额度预测')));assert.ok(block.includes('7d'))
+      assert.ok(!block.some(n=>typeof n==='string'&&n.includes('7d 预测')));assert.ok(block.includes('7d'))
     }
   }
   const forecastStorage=new Map(storage)
@@ -708,31 +668,22 @@ async function main() {
     }
   } finally { storage.clear();for(const [k,v] of forecastStorage)storage.set(k,v) }
   assert.equal(calls.length,beforePredictions)
-  console.log('PASS 2.11: weekly-only forecast below bar; original alignment, all slots, local matches, no added requests')
+  console.log('PASS 2.14: weekly-only forecast below bar; original alignment, all slots, local matches, no added requests')
   for(const height of [162,170,180]){
     const budget=mediumTwoLayout(height)
     assert.equal(budget.half,(height-24-14)/2)
-    assert.ok(58*budget.statsScale+4<=budget.half)
-    // Unmodified lower Quad: title≈14.4 + gaps6 + 2×(LCD11+gap2+bar4) + top inset7 =61.4pt MODEL.
+    assert.ok(8+2*11+8+4<=budget.half)
+    // Unmodified lower Quad: title≈14.4 + gaps6 + 2×(digits11+gap2+bar4) + top inset7 =61.4pt MODEL.
     assert.ok(61.4<=budget.half)
     console.log('MODEL: Medium two-account height='+height+', half='+budget.half+', compact stats=58+4, quota=61.4; NOT native pixel proof')
   }
   for(const height of [162,166,170,180]){
-    const layout=mediumThreeStatsLayout(height)
-    const natural=4*Math.ceil(layout.labelFont*1.2)+2*Math.ceil(layout.valueFont*1.2)+2
-    assert.ok(natural+4<=layout.half);assert.ok(layout.half-natural>=6)
-    assert.ok(61.4<=layout.half) // unchanged lower quota model still fits
+    const layout=mediumTwoLayout(height)
     scripting.Widget.displaySize={width:358,height};scripting.Widget.family='systemMedium';scripting.Widget.parameter='3,1,4'
-    const grid=findCells(expand(Root({data:singleData,stale:false,error:null}))).grid
-    const cells=findCells(expand(Root({data:singleData,stale:false,error:null}))).cells
-    const statsNode=cells[0].props.children.type(cells[0].props.children.props)
-    assert.equal(statsNode.type,'VStack') // render-only descent compensation wrapper
-    assert.ok(Math.abs(statsNode.props.offset.y-layout.valueFont*(7/3)/9)<1e-9);assert.equal(statsNode.props.offset.x,0)
-    assert.equal(statsNode.props.frame,undefined);assert.equal(statsNode.props.padding,undefined) // no layout-size change
-    if(height===170)assert.ok(Math.abs(statsNode.props.offset.y*3-7)<0.5) // IMG_4469 @3x measured 7px digit-bottom→bar-bottom
-    assert.ok(layout.half-7+statsNode.props.offset.y<layout.half-4) // shifted text frame still >4pt above divider
+    const {grid,cells}=findCells(expand(Root({data:singleData,stale:false,error:null})))
+    assert.ok(2*(14+1+10)+6<=layout.half-6)
     const stats=expand(cells[0].props.children)
-    checkStatsLayout(stats,4,layout.labelFont,layout.valueFont,2,0)
+    assert.equal(checkStatsLayout(stats,4).length,2)
     assert.equal(grid.props.children[2].props.children[0].props.alignment,'bottom')
     for(const cell of cells.slice(0,2)){
       assert.equal(cell.props.padding.bottom,7);assert.equal(cell.props.frame.alignment,'bottomLeading')
@@ -740,48 +691,13 @@ async function main() {
     const upperQuad=cells[1].props.children.type(cells[1].props.children.props)
     assert.equal(upperQuad.props.frame.maxHeight,undefined)
     assert.equal(upperQuad.props.fixedSize.vertical,true) // no expanded center-aligned Quad between bar and shared bottom anchor
-    assert.ok(layout.half-7-natural>=-1) // conservative line model may extend 1pt into existing Root12 top inset, not towards divider
+    assert.ok(layout.half>=61.4)
     assert.equal(cells[1].props.padding.bottom,7)
     assert.equal(cells[2].props.padding.top,7);assert.equal(cells[3].props.padding.top,7)
     assert.equal(grid.props.children[1].props.frame.height,1)
-    console.log('MODEL: Medium3 height='+height+', stats='+natural+', divider='+layout.half+', shared bottom anchor='+(layout.half-7)+', divider clearance=7'+'; NOT pixel proof')
   }
-  scripting.Widget.displaySize={width:358,height:376}
-  // Direct pre-change baseline: ALL other sizes and Medium selections 1/2/4 remain byte-identical component trees.
-  if(process.env.BASELINE_WIDGET_PATH){
-    const baseline=load('baseline-widget.tsx').Root
-    scripting.Widget.family='systemMedium';scripting.Widget.parameter='4,2';scripting.Widget.displaySize={width:358,height:170}
-    const newTwo=findTwo(expand(Root({data:singleData,stale:false,error:null})))
-    const originalTwo=findTwo(expand(baseline({data:singleData,stale:false,error:null})))
-    assert.equal(JSON.stringify(newTwo),JSON.stringify(originalTwo)) // existing two-account safe-gap layout remains identical
-    scripting.Widget.displaySize={width:358,height:376}
-    scripting.Widget.family='systemMedium';scripting.Widget.parameter='3,1,4'
-    const currentCells=findCells(expand(Root({data:singleData,stale:false,error:null}))).cells
-    const oldCells=findCells(expand(baseline({data:singleData,stale:false,error:null}))).cells
-    assert.equal(JSON.stringify(currentCells.slice(2)),JSON.stringify(oldCells.slice(2))) // both lower accounts untouched
-    assert.equal(JSON.stringify(expand(currentCells[0].props.children).slice(1)),JSON.stringify(expand(oldCells[0].props.children))) // statistics fonts/gaps/data unchanged
-    const nowQuad=currentCells[1].props.children.type(currentCells[1].props.children.props)
-    const oldQuad=oldCells[1].props.children.type(oldCells[1].props.children.props)
-    assert.equal(JSON.stringify(expand(nowQuad.props.children)),JSON.stringify(expand(oldQuad.props.children))) // title/reset/quota labels/LCD/bar internal tree unchanged
-    assert.equal(JSON.stringify(currentCells[1].props.padding),JSON.stringify(oldCells[1].props.padding)) // right insets unchanged
-    const currentGrid=findCells(expand(Root({data:singleData,stale:false,error:null}))).grid
-    const previousGrid=findCells(expand(baseline({data:singleData,stale:false,error:null}))).grid
-    assert.equal(JSON.stringify(currentGrid.props.children.slice(0,2)),JSON.stringify(previousGrid.props.children.slice(0,2))) // line positions untouched
-    for(const [family,parameter] of [['systemSmall','1'],['systemSmall','1,2'],['systemSmall','3,1,4'],['systemLarge',''],['systemLarge','3,1,4'],['systemMedium','1'],['systemMedium','1,2'],['systemMedium',''],['systemMedium','4,2,3,1']]){
-      scripting.Widget.family=family;scripting.Widget.parameter=parameter
-      assert.equal(JSON.stringify(expand(Root({data:singleData,stale:false,error:null}))),JSON.stringify(expand(baseline({data:singleData,stale:false,error:null}))),family+' '+parameter+' unchanged pre-change tree')
-    }
-    // Default final counts 1/2/4: same statistics insertion as before, identical original slot padding/Quads.
-    for(const count of [1,2,4]){
-      scripting.Widget.family='systemMedium';scripting.Widget.parameter=''
-      const input={...singleData,accounts:accounts.slice(0,count)}
-      assert.equal(JSON.stringify(expand(Root({data:input,stale:false,error:null}))),JSON.stringify(expand(baseline({data:input,stale:false,error:null}))))
-    }
-    console.log('PASS: Medium exactly2 full-width compact six-column stats and lower-only vertical divider; exactly3 final selection (default/parameters/dedup) shared SmallStats top-left, Quads in selected order, missing statistics truthful; Medium1/2/4 and Small/Large exact pre-change trees; Medium3 top cells share bottom anchor/padding7, intrinsic right Quad; fonts/data/window contents and lower cells/dividers unchanged')
-  }
-  scripting.Widget.parameter=''
-  scripting.Widget.family='systemLarge'
-  for(const row of labels){assert.deepEqual(Array.from(row.props.children,x=>x.props.children[0].props.children),['输入','输出','缓存','缓存率','Token','花费']);assert.equal(row.props.children[4].props.children[1].props.children,'370');assert.ok(row.props.children.every(x=>x.props.children.every(t=>t.props.lineLimit===1)))}
+  scripting.Widget.displaySize={width:358,height:376};scripting.Widget.parameter='';scripting.Widget.family='systemLarge'
+  for(const row of labels){assert.equal(row.length,6);assert.equal(row[4],'370')}
   // Exercise App sorting controls with persistent mock hook state, not only the data helper.
   const states=[];let hook=0
   scripting.useState=initial=>{const i=hook++;if(!(i in states))states[i]=initial;return [states[i],next=>states[i]=typeof next==='function'?next(states[i]):next]}
@@ -805,8 +721,8 @@ async function main() {
   assert.ok(!ui.some(x=>x.type==='Section'&&x.props.header?.props?.children==='小组件账号（最多4个）'))
   assert.deepEqual(linesIn(ui).slice(0,2).map(l=>[l.n,l.icon,l.name]),[['1.','codex','匿名0'],['2.','codex','匿名1']]);assert.ok(!ui.some(x=>typeof x==='string'&&/^\d+\. Codex/.test(x)),'text brand label replaced by icon')
   assert.ok(!ui.some(x=>typeof x==='string'&&x.includes('已停用')))
-  assert.ok(linesIn(ui).every(l=>l.frame.width===17&&l.frame.height===17&&l.resizable===true),'icon 17pt resizable')
-  assert.ok(ui.filter(isLine).every(h=>h.props.children.every(c=>c.props.foregroundStyle===undefined)),'account line colors unchanged')
+  assert.ok(linesIn(ui).every(l=>l.frame.width===23&&l.frame.height===23&&l.resizable===true),'icon 23pt resizable')
+  assert.ok(ui.filter(isLine).every(h=>lineParts(h)[2].props.foregroundStyle===api.tide.ink),'account line colors unchanged')
   assert.ok(!ui.some(x=>x.type==='Button'&&['上移','下移'].includes(x.props.title)))
   // Native list editing is preferred; absent exports retain the separate long-press page.
   assert.ok(ui.some(x=>x.type==='ForEach' && x.props.editActions==='move'));assert.ok(expand(ui.find(x=>x.type==='Section'&&expand(x.props.header).includes('目前账号')).props.header).some(x=>x?.type==='EditButton'))
@@ -869,8 +785,8 @@ async function main() {
     const a=statusAccounts[i]
     const appRow=statusUI.filter(isLine).find(h=>{const l=lineOf(h);return l.n===`${i+1}.`&&l.name===a.name})
     assert.ok(appRow)
-    const [number,brand,email]=appRow.props.children,brandPath=a.provider==='claude'?api.CLAUDE_PATH:api.OPENAI_PATH
-    assert.equal(number.props.foregroundStyle,undefined)
+    const [number,brand,email]=lineParts(appRow),brandPath=a.provider==='claude'?api.CLAUDE_PATH:api.OPENAI_PATH
+    assert.equal(number.props.foregroundStyle,api.tide.secondary)
     assert.equal(brand.props.code.light,api.iconSvg(brandPath,gray.light))
     assert.equal(brand.props.code.dark,api.iconSvg(brandPath,gray.dark))
     assert.deepEqual({...email.props.foregroundStyle},gray)
@@ -1126,9 +1042,9 @@ async function main() {
     assert.deepEqual({...label.props.contentShape},{kind:'interaction',shape:'rect'})
     const children=Array.from(label.props.children);assert.deepEqual(children.map(x=>x.type),['Image','Text'])
     assert.equal(children[0].props.systemName,'arrow.triangle.2.circlepath');assert.equal(children[0].props.font,9);assert.deepEqual({...children[0].props.frame},{width:12,height:12})
-    assert.equal(children[0].props.foregroundStyle.light,'#5E6068');assert.equal(children[0].props.foregroundStyle.dark,'#8E8E93')
+    assert.equal(children[0].props.foregroundStyle.light,'#60737D');assert.equal(children[0].props.foregroundStyle.dark,'#A7BAC3')
     assert.equal(children[1].props.children,api.fmtTime(data.fetchedAt));assert.equal(children[1].props.font,9);assert.equal(children[1].props.monospacedDigit,true)
-    assert.equal(children[1].props.foregroundStyle.light,'#5E6068');assert.equal(children[1].props.foregroundStyle.dark,'#8E8E93')
+    assert.equal(children[1].props.foregroundStyle.light,'#60737D');assert.equal(children[1].props.foregroundStyle.dark,'#A7BAC3')
     assert.ok(!tree.some(x=>typeof x==='string'&&x.includes('统计P')))
   }
   assert.ok(!fs.readFileSync(path.join(root,'widget.tsx'),'utf8').includes('statsAge'))
@@ -1212,7 +1128,7 @@ async function main() {
   // App uses the same composed path and reports source/freshness independently.
   states.length=0;authUI=render();before=calls.length
   await manualRefresh(authUI)
-  authUI=render();assert.ok(!authUI.some(x=>typeof x==='string'&&(x.startsWith('统计：')||x.includes('23 次'))),'refresh summary had only the removed status section')
+  authUI=render();assert.ok(authUI.includes('23 次请求'));assert.ok(!authUI.some(x=>typeof x==='string'&&x.startsWith('统计：')),'hero only; no duplicate status section')
   assert.equal(calls.slice(before).filter(c=>c.url.includes('/stats/summary')).length,2)
   statsTimestamp=storage.get('ai_usage_parrot_stats_v1').fetchedAt
   // Only statistics fails: quota refresh is still current; stats cache has its OWN unchanged time.
@@ -1410,7 +1326,7 @@ async function main() {
   for(const family of ['systemSmall','systemMedium','systemLarge']){
     scripting.Widget.family=family;scripting.Widget.parameter='1,2';const tree=expand(Root({data:combined.data,stale:false,error:null}))
     assert.ok(tree.includes('自定义Claude'));assert.ok(tree.includes('Claude'));assert.ok(!tree.includes('only-parrot'))
-    const resets=tree.filter(x=>x.type==='Text'&&String(x.props.children).startsWith('RE:'));assert.equal(resets.length,1) // only Codex, never Claude
+    const resets=tree.filter(x=>x.type==='Text'&&x.props.accessibilityLabel?.startsWith('重置卡 '));assert.equal(resets.length,1) // only Codex, never Claude
   }
   states.length=0;authUI=render();await manualRefresh(authUI)
   assert.ok(render().some(x=>isLine(x)&&lineOf(x).icon==='claude'&&lineOf(x).name==='claude-b@example.test'))
@@ -1496,10 +1412,10 @@ async function main() {
   for(const a of listRecords){
     const row=exitRow(exitUI,a.id);assert.ok(row)
     const children=Array.from(row.props.children)
-    assert.deepEqual(children.map(x=>x.type),['NavigationLink','Spacer']);const lineHStack=expand(children[0]).find(isLine),l=lineOf(lineHStack),text=lineHStack.props.children[2]
+    assert.deepEqual(children.map(x=>x.type),['NavigationLink','Spacer']);const lineHStack=expand(children[0]).find(isLine),l=lineOf(lineHStack),text=lineParts(lineHStack)[2]
     assert.deepEqual([l.n,l.icon,l.name],[(api.sortAccounts(listRecords,'official').findIndex(r=>r.id===a.id)+1)+'.',a.provider==='claude'?'claude':'codex',a.provider==='claude'?(a.email||'邮箱未提供'):a.name])
     assert.equal(text.props.action,undefined);assert.equal(text.props.onTapGesture,undefined);assert.equal(row.props.action,undefined)
-    assert.equal(text.props.lineLimit,undefined);assert.equal(text.props.fixedSize.horizontal,false);assert.equal(text.props.fixedSize.vertical,true)
+    assert.equal(text.props.lineLimit,undefined);assert.equal(text.props.fixedSize.vertical,true);assert.equal(text.props.minScaleFactor,0.78)
     assert.equal(row.props.trailingSwipeActions.allowsFullSwipe,false);assert.equal(row.props.trailingSwipeActions.actions.length,1);const del=row.props.trailingSwipeActions.actions[0];assert.equal(del.props.title,'删除');assert.equal(del.props.role,'destructive');assert.equal(del.props.disabled,false);assert.equal(row.props.onTapGesture,undefined)
   }
   assert.ok(!exitUI.some(x=>x.type==='Button'&&x.props.title?.startsWith('退出 ')))
@@ -1974,7 +1890,7 @@ async function main() {
     for(const family of ['systemSmall','systemMedium','systemLarge']){
       scripting.Widget.family=family;scripting.Widget.parameter='1'
       const resetTree=expand(Root({data:{...result.data,accounts:[readRows[0]]},stale:false,error:null}))
-      const resetTexts=resetTree.filter(x=>x.type==='Text').map(x=>[].concat(x.props.children).join(''));assert.equal(resetTexts.includes('RE:'+expected),expected!=null&&expected>0,JSON.stringify({family,scenario,expected,resetTexts}))
+      const resetTexts=resetTree.filter(x=>x.type==='Text'&&x.props.accessibilityLabel?.startsWith('重置卡 ')).map(x=>x.props.children);assert.equal(resetTexts.includes(String(expected)),expected!=null&&expected>0,JSON.stringify({family,scenario,expected,resetTexts}))
       assert.ok(!resetTree.includes('RE:0'));assert.ok(!resetTree.includes('RE:null'))
     }
   }
@@ -1997,8 +1913,12 @@ async function main() {
       }
       assert.ok(!ui.some(x=>typeof x==='string'&&x.includes('从 GitHub 拉取')))
       assert.ok(!ui.some(x=>x.type==='LabeledContent'&&x.props.title==='当前版本'))
-      const heroSection=ui.find(x=>x.type==='Section'&&x.props.header?.type==='HStack'&&x.props.header.props.children?.[0]?.type==='Spacer');assert.ok(heroSection)
-      const heroHeader=heroSection.props.header;assert.equal(heroHeader.props.frame.maxWidth,'infinity');assert.deepEqual(Array.from(heroHeader.props.children,n=>n.type),['Spacer','Text']);assert.equal(heroHeader.props.children[1].props.children,api.VERSION)
+      const home=ui.find(n=>n.type==='Form'&&n.props.navigationTitle==='AI 用量')
+      const settings=home.props.toolbar.topBarTrailing
+      assert.equal(settings.type,'NavigationLink');assert.equal(settings.props.children.props.systemName,'gearshape')
+      assert.equal(settings.props.destination.props.navigationTitle,'设置')
+      assert.ok(!expand(home.props.children).some(n=>n?.type==='Picker'&&pickerTitle(n)==='账号来源'))
+      assert.ok(expand(settings.props.destination).some(n=>typeof n==='string'&&n.includes(api.VERSION)))
       const dataSection=ui.find(x=>x.type==='Section'&&x.props.header?.props?.children==='数据来源');assert.ok(dataSection)
       assert.equal(dataSection.props.footer,undefined);assert.deepEqual(Array.from(dataSection.props.children,n=>pickerTitle(n)),['账号来源','统计来源']);assert.ok(!ui.some(n=>n?.type==='Section'&&n.props.header?.props.children==='统计来源'));assert.ok(!ui.some(n=>n?.type==='Button'&&['测试连接','测试Sub2API连接'].includes(buttonTitle(n))))
       assert.equal(ui.find(x=>x.type==='Picker'&&pickerTitle(x)==='账号来源').props.value,selected)
@@ -2117,7 +2037,7 @@ async function main() {
           const titles=titlesOf(tree);assert.equal(titles.length,1)
           assert.equal(titles[0].props.children[0].props.provider,expected.provider)
           const shown=api.getWidgetName(expected.id)||expected.name.replace(/@.*$/,'');assert.ok(strings.includes(shown),shown+' '+JSON.stringify(strings))
-          assert.equal(tree.filter(x=>x.type==='SVG'&&x.props.frame?.height===10).length,2) // 5h + 7d LCDs
+          assert.equal(tree.filter(x=>x.type==='Text'&&x.props.frame?.height===11&&x.props.monospacedDigit).length,2) // 5h + 7d percentages
           assert.ok(strings.includes('5h'));assert.ok(strings.includes('7d'))
           // Title name/provider text never forced to a narrow fixed width (the old "C..." cause was grid cell width).
           assert.ok(tree.filter(x=>x.type==='Text').every(x=>x.props.frame?.width==null||x.props.frame.width<=8*2.1+1e-9))
@@ -2125,10 +2045,10 @@ async function main() {
           const gauge=tree.find(x=>x.type==='Gauge');assert.ok(gauge);assert.equal(tree.filter(x=>x.type==='Gauge').length,1)
           assert.equal(gauge.props.gaugeStyle,'accessoryCircularCapacity')
           const v=expected.fiveHour.remainingPercent;assert.equal(gauge.props.value,v==null?0:Math.max(0,Math.min(100,v))/100)
-          assert.equal(gauge.props.currentValueLabel.props.children,api.fmtPct(v));assert.equal(gauge.props.label.props.children,'5h')
+          assert.equal(gauge.props.currentValueLabel.props.children[1].props.children,api.fmtPct(v));assert.equal(gauge.props.label.props.children,'5h')
         }else{
           const texts=tree.filter(x=>x.type==='Text');assert.equal(texts.length,1);assert.equal(texts[0].props.lineLimit,1)
-          assert.equal(texts[0].props.children,(expected.provider==='claude'?'Claude':expected.provider==='openai'?'Codex':expected.provider)+' 5h '+api.fmtPct(expected.fiveHour.remainingPercent)+' · 周 '+api.fmtPct(expected.sevenDay.remainingPercent))
+          assert.equal(texts[0].props.children,(expected.provider==='claude'?'Claude':expected.provider==='openai'?'Codex':expected.provider)+' · 5h '+api.fmtPct(expected.fiveHour.remainingPercent)+' · 周 '+api.fmtPct(expected.sevenDay.remainingPercent))
         }
       }
       // No data / no accounts / bad parameter: compact text, no exception, no grid.
@@ -2315,9 +2235,9 @@ async function main() {
         api.saveSource(source)
         const tree=expand(AccountTitle({acc:a,font:11})),serialized=JSON.stringify(tree)
         if(baseline==null)baseline=serialized;else assert.equal(serialized,baseline)
-        const title=tree.find(x=>x.type==='Text'&&x.props.fontWeight==='semibold');assert.equal(title.props.foregroundStyle.light,state.pct===0?'#5E6068':'#1C1C1E')
+        const title=tree.find(x=>x.type==='Text'&&x.props.fontWeight==='semibold');assert.equal(title.props.foregroundStyle.light,state.pct===0?'#60737D':'#15272D')
         const icon=tree.find(x=>x.type==='SVG');assert.ok(icon)
-        if(state.pct===0){assert.ok(icon.props.code.light.includes('fill="#5E6068"'));assert.ok(icon.props.code.dark.includes('fill="#8E8E93"'))}
+        if(state.pct===0){assert.ok(icon.props.code.light.includes('fill="#60737D"'));assert.ok(icon.props.code.dark.includes('fill="#A7BAC3"'))}
       }
       for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge','accessoryRectangular','accessoryCircular','accessoryInline']){
         scripting.Widget.family=family;scripting.Widget.parameter='1';let base=null
@@ -2349,17 +2269,17 @@ async function main() {
             api.saveSource(source);const tree=expand(Root({data:{...singleData,accounts:[a]},stale:true,error:'HTTP429'}))
             const serial=JSON.stringify(tree);if(baseline)assert.equal(serial,baseline);else baseline=serial
             if(f==='accessoryCircular'){
-              const gauge=tree.find(x=>x.type==='Gauge');assert.equal(gauge.props.foregroundStyle?.light,exhausted?'#5E6068':undefined)
+              const gauge=tree.find(x=>x.type==='Gauge');assert.equal(gauge.props.foregroundStyle?.light,exhausted?'#60737D':undefined)
             }else if(f==='accessoryInline'){
-              assert.equal(tree.find(x=>x.type==='Text').props.foregroundStyle?.light,exhausted?'#5E6068':undefined)
+              assert.equal(tree.find(x=>x.type==='Text').props.foregroundStyle?.light,exhausted?'#60737D':undefined)
             }else{
-              const title=tree.find(x=>x.type==='Text'&&x.props.fontWeight==='semibold'&&x.props.children===(provider==='claude'?'Claude':'Codex'));assert.equal(title.props.foregroundStyle.light,exhausted?'#5E6068':'#1C1C1E')
+              const title=tree.find(x=>x.type==='Text'&&x.props.fontWeight==='semibold'&&x.props.children===(provider==='claude'?'Claude':'Codex'));assert.equal(title.props.foregroundStyle.light,exhausted?'#60737D':'#15272D')
               if(exhausted){
-                const svgs=tree.filter(x=>x.type==='SVG');assert.equal(svgs.length,3)
-                for(const svg of svgs){assert.ok(!svg.props.code.light.match(/fill="(?!#5E6068)[^"]+"/));assert.ok(!svg.props.code.dark.match(/fill="(?!#8E8E93)[^"]+"/))}
-                const pct=tree.filter(x=>x.type==='Text'&&x.props.children==='%');assert.equal(pct.length,2);assert.ok(pct.every(x=>x.props.foregroundStyle.light==='#5E6068'))
+                const svgs=tree.filter(x=>x.type==='SVG');assert.equal(svgs.length,1)
+                for(const svg of svgs){assert.ok(!svg.props.code.light.match(/fill="(?!#60737D)[^"]+"/));assert.ok(!svg.props.code.dark.match(/fill="(?!#A7BAC3)[^"]+"/))}
+                const pct=tree.filter(x=>x.type==='Text'&&/^([0-9]+%|--)$/.test(x.props.children)&&x.props.fontWeight==='bold');assert.equal(pct.length,2);assert.ok(pct.every(x=>x.props.foregroundStyle.light==='#60737D'))
                 const bars=tree.filter(x=>x.type==='RoundedRectangle');assert.ok(bars.length>0)
-                for(const bar of bars)assert.ok(['#5E6068','rgba(0, 0, 0, 0.13)'].includes(bar.props.fill.light))
+                for(const bar of bars)assert.ok(['#60737D','#E5ECEE'].includes(bar.props.fill.light))
               }
             }
           }
@@ -2368,7 +2288,7 @@ async function main() {
     }
     api.saveSource(saved);scripting.Widget.family=family;scripting.Widget.parameter=param
   }
-  console.log('PASS: exact finite zero in either window grays ENTIRE account SVG/title/two LCD/%/both lit bars, empty slots retained; enabled/available/429 do not determine gray; 0.1/null/negative/NaN not zero; three sources all families identical; circular/inline same account rule')
+  console.log('PASS: exact finite zero in either window grays ENTIRE account SVG/title/two percentages/both lit bars, empty slots retained; enabled/available/429 do not determine gray; 0.1/null/negative/NaN not zero; three sources all families identical; circular/inline same account rule')
   // Account setup-only empty messages: actual three-source loaders, all seven Widget families.
   {
     const oldKC=[...kc.entries()],oldStore=[...storage.entries()],oldFamily=scripting.Widget.family,oldParameter=scripting.Widget.parameter,oldSize=scripting.Widget.displaySize,oldHandler=handler
@@ -2932,9 +2852,9 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
     const NewIcon=load('widget.tsx').ProviderIcon;assert.equal(typeof NewIcon,'function')
     for(const provider of ['claude','openai','mystery','deepseek'])for(const muted of [false,true]){
       const n=NewIcon({provider,size:13,muted});assert.deepEqual({...n.props.frame},{width:13,height:13})
-      if(provider==='mystery'){assert.equal(n.type,'Image');assert.equal(n.props.systemName,'sparkle');assert.equal(n.props.font,13*0.85);assert.deepEqual({...n.props.foregroundStyle},muted?{light:'#5E6068',dark:'#8E8E93'}:{light:'#1C1C1E',dark:'#FFFFFF'})}
+      if(provider==='mystery'){assert.equal(n.type,'Image');assert.equal(n.props.systemName,'sparkle');assert.equal(n.props.font,13*0.85);assert.deepEqual({...n.props.foregroundStyle},muted?{light:'#60737D',dark:'#A7BAC3'}:{light:'#15272D',dark:'#EDF5F5'})}
       else {assert.equal(n.type,'SVG');assert.equal(n.props.resizable,true)
-        const expected=provider==='deepseek'?api.DEEPSEEK_SVG:!muted?(provider==='claude'?api.CLAUDE_SVG:api.OPENAI_SVG):{light:api.iconSvg(provider==='claude'?api.CLAUDE_PATH:api.OPENAI_PATH,'#5E6068'),dark:api.iconSvg(provider==='claude'?api.CLAUDE_PATH:api.OPENAI_PATH,'#8E8E93')}
+        const expected=provider==='deepseek'?api.DEEPSEEK_SVG:!muted?(provider==='claude'?api.CLAUDE_SVG:api.OPENAI_SVG):{light:api.iconSvg(provider==='claude'?api.CLAUDE_PATH:api.OPENAI_PATH,'#60737D'),dark:api.iconSvg(provider==='claude'?api.CLAUDE_PATH:api.OPENAI_PATH,'#A7BAC3')}
         assert.equal(JSON.stringify(n.props.code),JSON.stringify(expected))
       }
     }

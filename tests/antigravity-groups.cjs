@@ -31,7 +31,7 @@ const summary={groups:[{displayName:'Models A',buckets:[{bucketId:'a',window:'5h
 function network({expires=3600,id='fixture-google-user'}={}){return async(u,o)=>{if(u==='https://oauth2.googleapis.com/token'){const b=new URLSearchParams(o.body);assert.equal(b.get('client_id'),'1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com');assert.equal(b.get('client_secret'),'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');assert.equal(o.headers['Content-Type'],'application/x-www-form-urlencoded');if(b.get('grant_type')==='authorization_code'){assert.equal(b.get('redirect_uri'),'http://localhost:51121/oauth-callback');assert.ok(b.get('code_verifier'));return ok({access_token:'FIXTURE-ACCESS',refresh_token:'FIXTURE-REFRESH',expires_in:expires})}assert.equal(b.get('grant_type'),'refresh_token');return ok({access_token:'ROTATED',refresh_token:'ROTATED-REFRESH',expires_in:3600})}if(u.includes('/userinfo?'))return ok({id,email:'fixture@example.test'});assert.equal(new URL(u).hostname,u.endsWith(':retrieveUserQuotaSummary')?'daily-cloudcode-pa.googleapis.com':'cloudcode-pa.googleapis.com');assert.equal(o.method,'POST');if(o.headers['User-Agent']!==quotaUserAgent)return u.endsWith(':loadCodeAssist')?ok({allowedTiers:[{id:'free-tier'}],ineligibleTiers:[]}):resp(403,{error:{code:403,status:'PERMISSION_DENIED',message:'DO-NOT-LEAK'}});if(u.endsWith(':loadCodeAssist')){assert.deepEqual(JSON.parse(o.body),{metadata:{ideType:'ANTIGRAVITY'}});return ok(loadBody)}if(u.endsWith(':retrieveUserQuotaSummary')){assert.deepEqual(JSON.parse(o.body),{project:'fixture-project'});return ok(summary)}throw Error('unexpected mocked URL '+u)}}
 function callback(d,extra=[]){return d.server.handlers['/oauth-callback']({method:'GET',queryParams:[{key:'state',value:d.state},{key:'code',value:'FIXTURE-CODE'},...extra]})}
 async function login(options={}){handler=network(options);const d=api.beginAntigravityLogin(()=>{},()=>{});callback(d);await api.finishAntigravityLogin(d,()=>true);return d}
-function walk(v,out=[]){if(v==null||v===false)return out;if(Array.isArray(v)){v.forEach(x=>walk(x,out));return out}if(typeof v!=='object'){out.push(v);return out}if(typeof v.type==='function')return walk(v.type(v.props),out);out.push(v);if(v.type==='GeometryReader'&&typeof v.props.children==='function')walk(v.props.children({size:scripting.Widget.displaySize}),out);else walk(v.props?.children,out);if(v.type==='ForEach')for(const row of modern.rows(v.props))walk(row,out);for(const k of ['header','destination'])if(v.props?.[k])walk(v.props[k],out);return out}
+function walk(v,out=[]){if(v==null||v===false)return out;if(Array.isArray(v)){v.forEach(x=>walk(x,out));return out}if(typeof v!=='object'){out.push(v);return out}if(typeof v.type==='function')return walk(v.type(v.props),out);out.push(v);if(v.props?.toolbar?.topBarTrailing)walk(v.props.toolbar.topBarTrailing.props.destination,out);if(v.type==='GeometryReader'&&typeof v.props.children==='function')walk(v.props.children({size:scripting.Widget.displaySize}),out);else walk(v.props?.children,out);if(v.type==='ForEach')for(const row of modern.rows(v.props))walk(row,out);for(const k of ['header','destination'])if(v.props?.[k])walk(v.props[k],out);return out}
 function render(){hook=0;return walk(app.SettingsView())}
 const button=(tree,title)=>{const n=tree.find(n=>n?.type==='Button'&&n.props.title===title);assert.ok(n,title);return n}
 const CACHE='ai_usage_official_cache_v1',A='antigravity:group-A',B='antigravity:group-B'
@@ -53,17 +53,17 @@ function assertDetails(a,five,seven){
  const blocks=section.props.children,expected=five==null&&seven!=null?[['7 d',seven]]:[['5 h',five],['7 d',seven]]
  assert.equal(blocks.length,expected.length)
  for(const [i,[label,v]] of expected.entries()){
-  const text=walk(blocks[i]);assert.ok(text.includes(label),label);assert.ok(text.includes('剩余额度 '+(v==null?'未提供':Math.round(v)+'%')))
+  const text=walk(blocks[i]);assert.ok(text.includes(label),label);assert.ok(text.includes('剩余额度')&&text.includes(v==null?'未提供':Math.round(v)+'%'))
  }
 }
 function page(a,source='official',onSaved=()=>{}){hook=0;return walk(app.WidgetNamePage({account:a,source,onSaved}))}
 const picker=nodes=>nodes.find(n=>n?.type==='Picker'&&n.props.title==='显示额度')
 for(const source of ['official','parrot','sub2api'])for(const provider of ['antigravity','openai','claude','deepseek','workbuddy']){
  states=[];hook=0;const section=app.WidgetNamePage({account:{...make(),provider},source,onSaved:()=>{}}).props.children[0]
- assert.equal(section.props.header.props.children,'小组件用户名')
+ assert.ok(walk(section).includes('小组件用户名'))
  assert.equal(Object.hasOwn(section.props,'footer'),false)
- assert.equal(section.props.children[0].props.title,'自定义小组件用户名')
- assert.equal(section.props.children[1].props.title,'保存')
+ assert.equal(section.props.children[1].props.children[1].props.title,'自定义小组件用户名')
+ assert.equal(section.props.children[1].props.children[2].props.title,'保存')
 }
 
 function assertModeSection(account,source='official'){
@@ -135,7 +135,7 @@ async function retiredDiagnosticCases(){
 async function main(){
  await retiredDiagnosticCases()
  await extraGroupAndLegacyModeCases()
- reset();seed();states=[];hook=0;const positioned=app.WidgetNamePage({account:make(),source:'official',onSaved:()=>{}}).props.children;assert.equal(positioned[0].props.children[0].props.title,'自定义小组件用户名');assert.equal(positioned[1].props.header.props.children,'小组件额度显示');assert.equal(positioned[2].type,app.AccountCacheSections);const a=make(),original=JSON.stringify(a),rawCache=JSON.stringify(store.get(CACHE));assert.equal(api.getAntigravityMode(A),'summary');windows(project(a),32,41,groups[1].buckets[0].resetTime,groups[0].buckets[1].resetTime)
+ reset();seed();states=[];hook=0;const positioned=app.WidgetNamePage({account:make(),source:'official',onSaved:()=>{}}).props.children;assert.equal(positioned[0].props.children[1].props.children[1].props.title,'自定义小组件用户名');assert.equal(positioned[1].props.header.props.children,'小组件额度显示');assert.equal(positioned[2].type,app.AccountCacheSections);const a=make(),original=JSON.stringify(a),rawCache=JSON.stringify(store.get(CACHE));assert.equal(api.getAntigravityMode(A),'summary');windows(project(a),32,41,groups[1].buckets[0].resetTime,groups[0].buckets[1].resetTime)
  for(const raw of [groups,[...groups].reverse()])for(const [mode,five,seven,r5,r7]of [['summary',32,41,groups[1].buckets[0].resetTime,groups[0].buckets[1].resetTime],['gemini',85,41,groups[0].buckets[0].resetTime,groups[0].buckets[1].resetTime],['claude_gpt',32,78,groups[1].buckets[0].resetTime,groups[1].buckets[1].resetTime]]){api.saveAntigravityMode(A,mode);const account=make(A,raw),p=project(account);windows(p,five,seven,r5,r7);assert.equal(p.antigravity,account.antigravity,'raw groups must be retained by reference');assertDetails(account,five,seven);assertWidgetTrees(account);assertModeSection(account)}
  assert.equal(JSON.stringify(a),original);assert.equal(JSON.stringify(store.get(CACHE)),rawCache);assert.equal(calls.length,0)
  // Equal values keep the first matching bucket's reset from the existing response order.
@@ -156,7 +156,7 @@ async function main(){
  const missingGroup=make(A,[groups[0]]);windows(project(missingGroup),null,null);assert.match(api.antigravityModeHint(missingGroup),/所选 Claude and GPT models 分组未提供/);assert.equal(api.getAntigravityMode(A),'claude_gpt');assertWidgetTrees(missingGroup);assertModeSection(missingGroup)
  const unknownGroup=make(A,[{displayName:'Renamed group',buckets:groups[1].buckets},groups[0]]);windows(project(unknownGroup),null,null)
  api.saveAntigravityMode(A,'summary');const legacy={...a,antigravity:undefined,fiveHour:{remainingPercent:66,usedPercent:34,resetsAt:null}};assert.equal(project(legacy),legacy);api.saveAntigravityMode(A,'gemini');windows(project(legacy),null,null)
- seed([legacy]);const staleLegacy=api.managementAccounts()[0];windows(staleLegacy,null,null);api.saveAntigravityMode(A,'summary');states=[];const restoredPage=page(staleLegacy);assert.ok(restoredPage.includes('剩余额度 66%'),'legacy summary restored from canonical cache even if open-page props were selected');assert.equal(calls.length,0)
+ seed([legacy]);const staleLegacy=api.managementAccounts()[0];windows(staleLegacy,null,null);api.saveAntigravityMode(A,'summary');states=[];const restoredPage=page(staleLegacy);assert.ok(restoredPage.includes('66%')&&restoredPage.includes('剩余额度'),'legacy summary restored from canonical cache even if open-page props were selected');assert.equal(calls.length,0)
  console.log('PASS missing window/group/renamed group stay unknown without fallback; preference retained; default legacy standard windows retained and restored in open detail')
  reset();seed([make(A),make(B)]);api.saveAntigravityMode(A,'gemini','official');api.saveAntigravityMode(B,'claude_gpt','official');api.saveAntigravityMode(A,'claude_gpt','parrot');api.saveAntigravityMode(A,'gemini','sub2api');assert.equal(api.getAntigravityMode(A,'official'),'gemini');assert.equal(api.getAntigravityMode(A,'parrot'),'claude_gpt');assert.equal(api.getAntigravityMode(A,'sub2api'),'gemini');windows(project(make(A)),85,41);windows(project(make(B)),32,78)
  for(const source of ['parrot','sub2api']){api.saveSource(source);assert.equal(api.projectAntigravityAccount(a,source),a);states=[];assertModeSection(a,source);const tree=page(a,source);assert.equal(picker(tree),undefined);assert.ok(tree.some(n=>typeof n==='string'&&n.includes('不支持分组切换')));store.set(source==='parrot'?'ai_usage_cache_v1':'ai_usage_sub2api_quota_v1',usage([a]));assert.equal(api.cachedAccounts()[0].fiveHour.remainingPercent,a.fiveHour.remainingPercent);assert.equal(api.widgetAccounts([a])[0].fiveHour.remainingPercent,a.fiveHour.remainingPercent)}
