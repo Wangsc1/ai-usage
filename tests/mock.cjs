@@ -173,7 +173,7 @@ async function main() {
   const accounts=Array.from({length:4},(_,i)=>({id:'p'+i,name:'匿名'+i,provider:'openai',enabled:i!==0,available:true,...mapped}))
   const data={today:null,month:null,accounts,fetchedAt:now,todayByFamily:{},monthByFamily:{}}
   const expectedLight={gradient:[{color:'#F2F2F9',location:0},{color:'#B9C5D4',location:1}],startPoint:{x:0,y:0},endPoint:{x:1,y:1}}
-  const expectedDark={gradient:[{color:'#14466A',location:0},{color:'#09675A',location:1}],startPoint:{x:0,y:0},endPoint:{x:1,y:1}}
+  const expectedDark={gradient:[{color:'#576776',location:0},{color:'#172732',location:1}],startPoint:{x:0,y:0},endPoint:{x:1,y:1}}
   for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge']){
     scripting.Widget.family=family
     const background=Root({data,stale:false,error:null}).props.widgetBackground
@@ -186,11 +186,11 @@ async function main() {
       scripting.Widget.family=family;scripting.Widget.parameter=parameter
       const previous=baseline({data,stale:false,error:null}),current=Root({data,stale:false,error:null})
       assert.equal(JSON.stringify(current.props.widgetBackground),JSON.stringify({light:expectedLight,dark:expectedDark}))
-      current.props.widgetBackground={...current.props.widgetBackground,light:previous.props.widgetBackground.light}
-      assert.equal(JSON.stringify(expand(current)),JSON.stringify(expand(previous)),family+' '+parameter+' only light widget BG changed')
+      current.props.widgetBackground={...current.props.widgetBackground,dark:previous.props.widgetBackground.dark}
+      assert.equal(JSON.stringify(expand(current)),JSON.stringify(expand(previous)),family+' '+parameter+' only dark widget BG changed')
     }
     scripting.Widget.parameter=''
-    console.log('PASS: gradient stop checks and 16 no-alias layout trees equal supplied pre-change baseline; G24 light and G41 dark')
+    console.log('PASS: gradient stop checks and 16 no-alias layout trees equal supplied pre-change baseline; G24 light and G47 dark')
   }
   for (const family of ['systemSmall','systemMedium','systemLarge']) {
     scripting.Widget.family=family
