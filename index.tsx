@@ -321,7 +321,13 @@ function DashboardHeroCard({ source, statisticsSource, accountCount, hiddenCount
     ?? { today: null, month: null, statsFetchedAt: null, quotaFetchedAt: null }
   const sourceLabel = source === "official" ? "官方直连" : source === "sub2api" ? "Sub2API" : "Parrot"
   const statsLabel = statisticsSource === "sub2api" ? "Sub2API" : "Parrot"
-  const { today, month, statsFetchedAt } = overview
+  const { today, month, statsFetchedAt, quotaFetchedAt } = overview
+  // Compare absolute minutes, not just HH:mm: the two caches refresh independently.
+  const updateLabel = statsFetchedAt && quotaFetchedAt
+    ? Math.floor(statsFetchedAt / 60000) === Math.floor(quotaFetchedAt / 60000)
+      ? `${fmtTime(statsFetchedAt)} 更新`
+      : `统计 ${fmtTime(statsFetchedAt)} · 额度 ${fmtTime(quotaFetchedAt)}`
+    : statsFetchedAt ? `统计 ${fmtTime(statsFetchedAt)}` : quotaFetchedAt ? `额度 ${fmtTime(quotaFetchedAt)}` : "本机缓存"
   const total = (period: string, m: Metric) => <VStack alignment="leading" spacing={4} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
     <Text font={12} foregroundStyle="#D0EEEB">{`${period}花费`}</Text>
     <Text font={28} fontWeight="semibold" monospacedDigit lineLimit={1} minScaleFactor={0.56} foregroundStyle="#FFFFFF">{forecastMoney(m.costUsd)}</Text>
@@ -339,8 +345,6 @@ function DashboardHeroCard({ source, statisticsSource, accountCount, hiddenCount
         <Image systemName="square.3.layers.3d" font={14} foregroundStyle="#DCFFFA" />
         <Text font={13} fontWeight="semibold" foregroundStyle="#FFFFFF">{statsLabel}</Text>
         <Spacer />
-        <Image systemName="clock" font={11} foregroundStyle="#C2E9E9" />
-        <Text font={11} monospacedDigit foregroundStyle="#C2E9E9">{statsFetchedAt ? `${fmtTime(statsFetchedAt)} 更新` : "本机缓存"}</Text>
       </HStack>
       {today && month ? <HStack spacing={14}>
         {total("今日",today)}<Rectangle fill="rgba(200, 255, 255, 0.22)" frame={{ width: 1, height: 61 }} />{total("本月",month)}
@@ -354,7 +358,10 @@ function DashboardHeroCard({ source, statisticsSource, accountCount, hiddenCount
       <Text font={11} foregroundStyle={SUB}>{`${accountCount} 账号`}</Text>
       {hiddenCount > 0 ? <Pill text={`${hiddenCount} 隐藏`} /> : null}
       <Spacer />
-      {overview.quotaFetchedAt ? <Text font={11} foregroundStyle={SUB}>{`额度 ${fmtTime(overview.quotaFetchedAt)}`}</Text> : null}
+      <HStack spacing={4}>
+        <Image systemName="clock" font={11} foregroundStyle={SUB} />
+        <Text font={11} monospacedDigit foregroundStyle={SUB} lineLimit={1} minScaleFactor={0.7}>{updateLabel}</Text>
+      </HStack>
     </HStack>
   </VStack>
 }

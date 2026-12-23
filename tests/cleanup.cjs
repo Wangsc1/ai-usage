@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '2.24')
+assert.equal(api.VERSION, '2.25')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -168,6 +168,25 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
     assert.equal(require('node:crypto').createHash('sha256').update(png).digest('hex'), 'ec9e4b450db2c856fea4fdea297683f3bb417e5242b803c5fba217415da2dcd5')
   }
   assert.ok(emptyHero.includes('暂未缓存') && !emptyHero.includes('$0.0'))
+  // Only the footer owns the clock. Do not merge unrelated cache times, even on different dates.
+  {
+    const r = runtime(root), ui = r.load('index.tsx'), at = Math.floor(now / 60000) * 60000
+    const footer = (stats, quota) => {
+      r.store.set('ai_usage_parrot_stats_v1', {today:metric, month:metric, fetchedAt:stats})
+      r.store.set('ai_usage_official_cache_v1', {accounts:[account], fetchedAt:quota})
+      const card = ui.DashboardHeroCard({source:'official', statisticsSource:'parrot', accountCount:2, hiddenCount:1})
+      const [top,,bottom] = card.props.children
+      assert.deepEqual(Array.from(top.props.children[0].props.children,n=>n.type),['Image','Text','Spacer'])
+      const [icon,label] = bottom.props.children.at(-1).props.children
+      assert.equal(icon.props.systemName,'clock');assert.equal(label.props.lineLimit,1)
+      return label.props.children
+    }
+    assert.equal(footer(at,at+59000),`${api.fmtTime(at)} 更新`)
+    for (const other of [at-60000,at-86400000]) assert.equal(footer(at,other),`统计 ${api.fmtTime(at)} · 额度 ${api.fmtTime(other)}`)
+    assert.equal(footer(at,null),`统计 ${api.fmtTime(at)}`)
+    assert.equal(footer(null,at),`额度 ${api.fmtTime(at)}`)
+    assert.equal(footer(null,null),'本机缓存')
+  }
   const headerLine = current.snapshot(app.AccountHeaderLine({ index: 0, provider: 'claude', name: 'u@example.test', alias: '主号', acc: { ...account, resetCredits: 3 } }))
   assert.ok(headerLine.includes('u@example.test') && headerLine.includes('主号') && headerLine.includes('重置卡 3 张'))
   // The list title uses the same exact-zero rule and gray assets as the quota rows.
@@ -347,7 +366,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 2.24 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 2.25 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')
