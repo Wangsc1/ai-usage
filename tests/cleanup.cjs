@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '2.26')
+assert.equal(api.VERSION, '2.27')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -165,9 +165,35 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
     assert.equal(bg.type, 'Image'); assert.equal(bg.props.resizable, true); assert.equal(bg.props.renderingMode, 'original')
     const png = Buffer.from(bg.props.image.base64, 'base64')
     assert.equal(png.readUInt32BE(16), 1110); assert.equal(png.readUInt32BE(20), 402)
-    assert.equal(require('node:crypto').createHash('sha256').update(png).digest('hex'), 'e411a16412ade7c56da874ba6bd074537485c5937d544e86fc725120b444b79e')
+    assert.equal(require('node:crypto').createHash('sha256').update(png).digest('hex'), '600155c50cef7a9c275ed0b608926abc7ae64ae1338517d4682d2749b3b1f57d')
   }
   assert.ok(emptyHero.includes('暂未缓存') && !emptyHero.includes('$0.0'))
+  // Text owns every soft background independently. Never set widths on the columns or count digits.
+  {
+    const r=runtime(root), ui=r.load('index.tsx')
+    for (const [costUsd,requests] of [[0,0],[1027.09,3300],[12345678.90,1534000000]]) {
+      const today={...metric,costUsd,requests}, month={...metric,costUsd:costUsd+1,requests:requests+1000}
+      r.store.set('ai_usage_parrot_stats_v1',{today,month,fetchedAt:now})
+      const card=ui.DashboardHeroCard({source:'official',statisticsSource:'parrot',accountCount:1,hiddenCount:0})
+      const top=card.props.children[0], columns=top.props.children[1].props.children
+      const layers=new Set()
+      for(const [column,period] of [[columns[0],today],[columns[2],month]]) {
+        const [title,amount,count]=column.props.children
+        assert.equal(title.props.background,undefined);assert.equal(column.props.background,undefined)
+        assert.equal(amount.props.children,api.forecastMoney(period.costUsd));assert.equal(amount.props.minScaleFactor,0.56)
+        assert.equal(count.props.children,`${api.fmtTokens(period.requests)} 次请求`)
+        for (const [text,width,height] of [[amount,171,42],[count,82,21]]) {
+          const bg=text.props.background
+          assert.equal(text.type,'Text');assert.equal(text.props.frame,undefined);assert.equal(text.props.blur,undefined)
+          assert.equal(bg.type,'Image');assert.equal(bg.props.resizable,true);assert.equal(bg.props.renderingMode,'original')
+          assert.equal(bg.props.frame,undefined);assert.ok(bg.props.padding.horizontal<0 && bg.props.padding.vertical<0)
+          const png=Buffer.from(bg.props.image.base64,'base64');layers.add(bg.props.image.base64)
+          assert.equal(png.readUInt32BE(16),width);assert.equal(png.readUInt32BE(20),height);assert.equal(png[25],6,'RGBA soft edges')
+        }
+      }
+      assert.equal(layers.size,4)
+    }
+  }
   // Only the footer owns the clock. Do not merge unrelated cache times, even on different dates.
   {
     const r = runtime(root), ui = r.load('index.tsx'), at = Math.floor(now / 60000) * 60000
@@ -366,7 +392,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 2.26 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 2.27 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')
