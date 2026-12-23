@@ -3,7 +3,7 @@ import {
   SecureField, SVG, Image, Text, TextField, Widget, WebView, VStack, ZStack, useState, useEffect,
   ScrollView, LazyVGrid, ReorderableForEach, Rectangle, RoundedRectangle, modifiers, useObservable,
 } from "scripting"
-import { VERSION, tide, tideBanner, quotaTone, Account, QuotaForecast, quotaForecast, forecastTokens, forecastMoney, forecastAmount, refreshAppForecasts, accountPlan, isWeeklyOnly, inspectResetCards, ResetExpiry, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens } from "./api"
+import { VERSION, tide, tideBanner, quotaTone, Account, QuotaForecast, quotaForecast, forecastTokens, forecastMoney, forecastText, refreshAppForecasts, accountPlan, isWeeklyOnly, inspectResetCards, ResetExpiry, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens } from "./api"
 import { officialAccounts, logoutOfficial, addDeepSeekAccount, ANTIGRAVITY_MODES, AntigravityMode, getAntigravityMode, saveAntigravityMode, projectAntigravityAccount, antigravityModeHint, requestAntigravityWidgetProjection, AntigravityLogin, beginAntigravityLogin, finishAntigravityLogin, cancelAntigravityLogin, CodexBrowserLogin, beginCodexBrowserLogin, finishCodexBrowserLogin, cancelCodexBrowserLogin, WorkBuddyLogin, beginWorkBuddyLogin, finishWorkBuddyLogin, cancelWorkBuddyLogin, ClaudeLogin, beginClaudeLogin, finishClaudeLogin, cancelClaudeLogin, claudeCooldownUntil, claudeCooldownMessage, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyUsed, fmtWorkBuddyCheckin } from "./api"
 
 // Modern ForEach uses Observable data + builder + editActions="move" (views/for_each).
@@ -92,9 +92,12 @@ function SettingIconRow({ icon, title, subtitle, fgColor, bgColor, titleColor, s
   icon: string; title: string; subtitle?: string; fgColor: DC; bgColor: DC; titleColor?: DC; showChevron?: boolean; disabled?: boolean
 }) {
   if (icon === "checkmark.circle.fill") return <HStack spacing={7} opacity={disabled ? 0.45 : 1}
-    frame={{ maxWidth: "infinity", height: 43 }} background={<RoundedRectangle cornerRadius={12} fill="#007D70" />}>
+    frame={{ height: 44 }} background={<RoundedRectangle cornerRadius={12} fill="#007D70" />}
+    contentShape={{ kind: "interaction", shape: "rect" }}>
+    <Spacer minLength={0} />
     <Image systemName="checkmark.circle" font={16} foregroundStyle="#FFFFFF" />
-    <Text font={14} fontWeight="semibold" foregroundStyle="#FFFFFF">{title}</Text>
+    <Text font={14} fontWeight="semibold" foregroundStyle="#FFFFFF" lineLimit={1}>{title}</Text>
+    <Spacer minLength={0} />
   </HStack>
   return <HStack alignment="center" spacing={12} padding={{ vertical: 3 }} opacity={disabled ? 0.45 : 1}>
     <ZStack alignment="center" frame={{ width: 32, height: 32 }} background={<RoundedRectangle cornerRadius={8.5} fill={bgColor} />} fixedSize>
@@ -183,17 +186,6 @@ function forecastDetails(f: QuotaForecast) {
 }
 
 // Draw only numeric geometry; email, aliases and provider data stay in native Text nodes.
-function quotaDial(value: number | null, muted: boolean) {
-  const color = muted ? SUB : quotaColor(value)
-  const draw = (track: string, ink: string) => {
-    const pct = Math.max(0, Math.min(100, value ?? 0))
-    const length = 2 * Math.PI * 49
-    const rim = `<circle cx="61" cy="61" r="58" stroke="${ink}" stroke-opacity="0.45" stroke-dasharray="1 ${2*Math.PI*58/60-1}"/>`
-    const fill = pct ? `<circle cx="61" cy="61" r="49" stroke="${ink}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${length * pct / 100} ${length}" transform="rotate(-90 61 61)"/>` : ""
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="366" height="366" viewBox="0 0 122 122"><g fill="none">${rim}<circle cx="61" cy="61" r="49" stroke="${track}" stroke-width="9"/>${fill}</g></svg>`
-  }
-  return { light: draw(SEG_OFF.light, color.light), dark: draw(SEG_OFF.dark, color.dark) }
-}
 function MiniQuotaBlock({ label, remaining, resetsAt, fmt, muted = false }: { label: string; remaining: number | null; resetsAt: string | null; fmt: (iso: string | null) => string; muted?: boolean }) {
   const countdown = fmt(resetsAt)
   const showReset = countdown !== "--"
@@ -256,12 +248,8 @@ function AccountDashboardMeta({ acc }: { acc?: Account }) {
         {!isWeeklyOnly(acc) ? <MiniQuotaBlock label="5h" remaining={acc.fiveHour?.remainingPercent ?? null} resetsAt={acc.fiveHour?.resetsAt ?? null} fmt={fmtReset} muted={exhausted} /> : null}
         <MiniQuotaBlock label="7d" remaining={acc.sevenDay?.remainingPercent ?? null} resetsAt={acc.sevenDay?.resetsAt ?? null} fmt={fmtResetDays} muted={exhausted} />
       </HStack>
-      {prediction ? <HStack spacing={5}>
-        <Image systemName="chart.line.uptrend.xyaxis" font={12} foregroundStyle={SUB} />
-        <Text font={11} foregroundStyle={SUB} lineLimit={1}>7d 额度预测</Text>
-        <Spacer minLength={1} />
-        <Text font={11} foregroundStyle={SUB} monospacedDigit lineLimit={1} minScaleFactor={0.65}>{forecastAmount(prediction)}</Text>
-      </HStack> : null}
+      {prediction ? <Text font={11} foregroundStyle={SUB} monospacedDigit lineLimit={1} minScaleFactor={0.7}
+        fixedSize={{ horizontal: false, vertical: true }}>{forecastText(prediction)}</Text> : null}
       {acc.readError ? <Text font={11} foregroundStyle={ORANGE} lineLimit={1}>{acc.readError}</Text> : null}
     </VStack>
   }
@@ -675,24 +663,18 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
     const remaining = typeof w?.remainingPercent === "number" && Number.isFinite(w.remainingPercent) ? w.remainingPercent : null
     const countdown = fmtCountdown(w?.resetsAt ?? null)
     const showCountdown = countdown !== "--"
-    return <HStack key={label} spacing={14} padding={{ vertical: 7 }}>
-      <ZStack frame={{ width: 108, height: 108 }}>
-        <SVG code={quotaDial(remaining, exhausted)} resizable frame={{ width: 108, height: 108 }} />
-        <VStack spacing={1} frame={{ width: 74 }}>
-          <Text font={24} fontWeight="bold" foregroundStyle={exhausted ? SUB : FG} monospacedDigit lineLimit={1} minScaleFactor={0.5}>{percent(remaining)}</Text>
-          <Text font={10} foregroundStyle={SUB}>剩余额度</Text>
-        </VStack>
-      </ZStack>
-      <VStack alignment="leading" spacing={6} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
-        <Pill text={label} color={ACCENT} bg={PILL_BG} />
-        <HStack spacing={4}><Image systemName="timer" font={12} foregroundStyle={SUB} /><Text font={12} foregroundStyle={SUB}>距离重置</Text></HStack>
-        <Text font={17} fontWeight="semibold" monospacedDigit foregroundStyle={FG} lineLimit={1} minScaleFactor={0.7}>{showCountdown ? countdown : "--"}</Text>
-        {label === "7 d" && forecast ? <VStack alignment="leading" spacing={4}>
-          <HStack spacing={4}><Image systemName="chart.line.uptrend.xyaxis" font={12} foregroundStyle={SUB} /><Text font={12} foregroundStyle={SUB}>7d 额度预测</Text></HStack>
-          <Text font={15} fontWeight="semibold" foregroundStyle={FG} monospacedDigit lineLimit={1} minScaleFactor={0.62}>{forecastAmount(forecast)}</Text>
-        </VStack> : null}
-      </VStack>
-    </HStack>
+    return <VStack key={label} alignment="leading" spacing={6} padding={{ vertical: 4 }}>
+      <HStack spacing={8}>
+        <Pill text={label} color={FG} bg={MUTED_PILL_BG} />
+        <Text font={15} fontWeight="bold" monospacedDigit lineLimit={1} minScaleFactor={0.72}
+          foregroundStyle={exhausted ? SUB : quotaColor(remaining)}>{`剩余额度 ${percent(remaining)}`}</Text>
+        <Spacer minLength={1} />
+        {showCountdown ? <Pill text={countdown} /> : null}
+      </HStack>
+      <MiniQuotaBar remaining={remaining} count={20} height={5} muted={exhausted} />
+      {label === "7 d" && forecast ? <Text font={12} foregroundStyle={SUB} monospacedDigit
+        fixedSize={{ horizontal: false, vertical: true }}>{forecastText(forecast)}</Text> : null}
+    </VStack>
   })
   if (weeklyUsage?.length) quotaRows.push(<LazyVGrid key="weeklyUsage" columns={Array.from({ length: 3 }, () => ({ size: { type: "flexible" as const } }))} spacing={16} padding={{ vertical: 7 }}>
     {weeklyUsage.map(([icon, label, value]) => <VStack key={label} alignment="leading" spacing={5} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
@@ -1274,7 +1256,7 @@ function SettingsView() {
           <SettingIconRow icon="arrow.clockwise" title={busy ? "正在刷新桌面小组件…" : "立即刷新桌面小组件"} fgColor={GREEN} bgColor={SOFT_BG.green} disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || !!wbPreparing || !!agBrowser} />
         </Button>
       </Section>
-      <Section listRowBackground={rowPaper()}><Text font={12} foregroundStyle={SUB}>{`AI Usage  ${VERSION} · 后台刷新时间由 iOS 调度`}</Text></Section>
+      <Section listRowBackground={rowPaper()}><Text font={12} foregroundStyle={SUB}>{`AI Usage  ${VERSION}`}</Text></Section>
   </Form>
 
   return <NavigationStack>

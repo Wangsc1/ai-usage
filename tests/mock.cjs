@@ -569,11 +569,11 @@ async function main() {
   }
   // Weekly-only widgets add a single forecast below the bar, with the original slot alignment.
   const weekReset=now+3600000, forecast={used:28,reset:weekReset,tokens:1154736250,cost:1034.55}
-  const prediction='1.2B · $1,034.55'
+  const prediction='7d 额度预测 1.2B · $1,034.55'
   const beforePredictions=calls.length
   const weeklyFrame=tree=>tree.find(n=>n?.type==='VStack' && n.props.children?.props?.label==='7d' && n.props.frame?.alignment==='topLeading')
   const checkPredictionGap=tree=>{
-    const stacks=tree.filter(n=>n.type==='VStack'&&n.props.children?.[4]?.props?.children?.[2]?.props?.children===prediction)
+    const stacks=tree.filter(n=>n.type==='VStack'&&n.props.children?.[4]?.props?.children===prediction)
     if(scripting.Widget.family.includes('Large')){
       const wide=tree.find(n=>n.type==='VStack'&&n.props.children?.[1]?.props?.padding?.leading===106)
       assert.ok(wide);assert.equal(wide.props.children[0].props.children[1].type.name,'LargeSegBar')
@@ -589,12 +589,15 @@ async function main() {
       const [time,upper,bar,lower,line]=n.props.children
       assert.equal(n.props.spacing,0);assert.equal(time.type,'HStack');assert.ok(expand(time).includes('7d'))
       assert.equal(upper.type,'Spacer');assert.equal(upper.props.minLength,2);assert.deepEqual(upper,lower)
-      assert.ok(['SegBar','LargeSegBar'].includes(bar.type.name));assert.equal(line.type,'HStack');assert.equal(line.props.children[0].props.children,'7d 预测');assert.equal(line.props.children[2].props.lineLimit,1)
+      assert.ok(['SegBar','LargeSegBar'].includes(bar.type.name));assert.equal(line.type,'Text');assert.equal(line.props.children,prediction);assert.equal(line.props.lineLimit,1);assert.equal(line.props.fixedSize.vertical,true)
       assert.ok(n.props.frame.height===height || (height===37&&n.props.frame.height===height+5/3))
     }
   }
   for(const provider of ['openai','claude','antigravity']){
     const weekly=a=>({...a,provider,fiveHour:{usedPercent:null,remainingPercent:null,resetsAt:null},sevenDay:{resetsAt:new Date(weekReset).toISOString(),remainingPercent:72,usedPercent:28},forecasts:{sevenDay:forecast}})
+    const drift=weekly(accounts[0]);drift.sevenDay.resetsAt=new Date(weekReset+1250).toISOString()
+    assert.equal(api.quotaForecast(drift)?.tokens,forecast.tokens)
+    drift.sevenDay.resetsAt=new Date(weekReset+5001).toISOString();assert.equal(api.quotaForecast(drift),undefined)
     const render=list=>expand(Root({data:{...singleData,accounts:list},error:null}))
     scripting.Widget.parameter='';scripting.Widget.family='systemSmall'
     for(const list of [[weekly(accounts[0])],[weekly(accounts[0]),weekly(accounts[1])]]){
@@ -647,10 +650,10 @@ async function main() {
     scripting.Widget.family='systemMedium'
     const dual={...a,fiveHour:{usedPercent:100,remainingPercent:0,resetsAt:a.sevenDay.resetsAt}}
     assert.ok(!render([dual]).includes(prediction));assert.ok(render([dual]).includes('5h'))
-    assert.ok(render([{...a,forecasts:{sevenDay:{...forecast,cost:undefined}}}]).includes('1.2B'))
+    assert.ok(render([{...a,forecasts:{sevenDay:{...forecast,cost:undefined}}}]).includes('7d 额度预测 1.2B'))
     for(const change of [{forecasts:undefined},{readError:'error'},{forecasts:{sevenDay:{...forecast,reset:weekReset-60000}}},{forecasts:{sevenDay:{...forecast,used:25}}}]){
       const block=expand(findCells(render([{...a,...change}])).cells[0].props.children)
-      assert.ok(!block.some(n=>typeof n==='string'&&n.includes('7d 预测')));assert.ok(block.includes('7d'))
+      assert.ok(!block.some(n=>typeof n==='string'&&n.includes('7d 额度预测')));assert.ok(block.includes('7d'))
     }
   }
   const forecastStorage=new Map(storage)
@@ -2927,6 +2930,43 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
     assert.equal(timers.size,0);assert.ok(servers.every(s=>s.stops===1))
     for(const[k,v]of Object.entries(saved))if(k!=='handler')context[k]=v;handler=saved.handler;kc.clear();for(const[k,v]of savedKC)kc.set(k,v);storage.clear();for(const[k,v]of savedStorage)storage.set(k,v);states.length=0
     console.log('PASS: Codex official browser OAuth PKCE/exact 1455+1457 redirect; missing API/bind/wrong-port retry; secret-free invalid/duplicate/expired/cancel/error callbacks; exact form single exchange/shared identity alias order; default local preparation; before/inflight close; cancel/provider/source/dismiss late response isolation; listener+ephemeral disposal; browser-only UI')
+  }
+  // Official + Parrot: use the real settings button, home refresh, native list and widget reload.
+  {
+    const oldKC=[...kc],oldStore=[...storage],oldHandler=handler
+    const oldWidget={...scripting.Widget},oldNow=now
+    kc.clear();storage.clear();states.length=0;api.saveSource('official');api.saveStatisticsSource('parrot')
+    api.saveConfig('https://weekly.fixture.invalid','mock-management')
+    const name='weekly@example.test',id='weekly-test',reset=Math.floor(now/1000)+5*86400
+    kc.set('ai_usage_official_oauth_v1',JSON.stringify([{id,name,email:name,accountId:'weekly',subject:'u',access:token('weekly','u'),expiresAt:now+3600000}]))
+    const iso=t=>new Date(t*1000).toISOString(),stats={promptTokens:90000000,outputTokens:3000000,costTicks:500000000000}
+    const card={usageSections:[{id:'windows',items:[{label:'7 天',usedPercent:10,resetsAt:iso(reset)}]}],windowStats:{sevenDay:{since:iso(reset-604800),stats}}}
+    const row={provider:'openai',accountId:'openai:remote',identity:name,card}
+    let offline=false,widgetTree=[],duplicate=false,used=10
+    handler=async(u,o)=>{
+      if(u.endsWith('/auth/sessions'))return resp(201,{data:{credential:'combined-session'}})
+      if(u.includes('/stats/summary'))return resp(200,{data:{overall:{total:23,inputTokens:12,outputTokens:34,cacheReadTokens:0,cacheCreationTokens:0,costTicks:500000000000}}})
+      if(u.endsWith('/wham/usage'))return resp(200,{plan_type:'prolite',rate_limit:{primary_window:{limit_window_seconds:604800,used_percent:used,reset_at:reset}},rate_limit_reset_credits:{available_count:0}})
+      if(u.includes('/oauth/accounts?pageSize=50'))return offline?resp(503):resp(200,{data:{items:duplicate?[row,{...row,accountId:'other'}]:[row]}})
+      throw Error('unexpected fixture URL')
+    }
+    scripting.Widget.family='systemMedium';scripting.Widget.parameter='';scripting.Widget.displaySize={width:350,height:165}
+    scripting.Widget.reloadAll=async()=>{await load('widget.tsx').runWidget();widgetTree=expand(presented.tree)}
+    const amount='930.0M · $500.00',shows=tree=>tree.some(n=>typeof n==='string'&&n.includes(amount))
+    const refresh=async()=>render().find(n=>n?.type==='Form').props.toolbar.primaryAction.props.action()
+    const settings=render();assert.ok(!settings.some(n=>typeof n==='string'&&n.includes('后台刷新时间由 iOS 调度')))
+    const start=calls.length
+    await settings.find(n=>n?.type==='Button'&&buttonTitle(n)==='保存并测试').props.action()
+    assert.equal(calls.slice(start).filter(c=>c.url.endsWith('/wham/usage')).length,1,'immediate widget reload shares the same quota')
+    assert.ok(shows(render()),'home after saving Parrot');assert.ok(shows(widgetTree),'widget after saving Parrot')
+    now+=16000;assert.equal(api.cachedLocalWidgetProjection(),null,'normal timeline resumes after immediate reload')
+    offline=true;await refresh();assert.ok(shows(render()),'directory 503 must not erase a verified, still-matching week');assert.ok(shows(widgetTree))
+    used++;await refresh();assert.ok(!shows(render())&&!shows(widgetTree),'never use previous totals at another percentage')
+    offline=false;await refresh();assert.ok(render().some(n=>typeof n==='string'&&n.includes('845.5M')))
+    duplicate=true;await refresh();assert.ok(!render().concat(widgetTree).some(n=>typeof n==='string'&&n.includes('845.5M')))
+    kc.clear();storage.clear();for(const [k,v] of oldKC)kc.set(k,v);for(const [k,v] of oldStore)storage.set(k,v)
+    Object.assign(scripting.Widget,oldWidget);now=oldNow;handler=oldHandler;states.length=0
+    console.log('PASS weekly forecast via settings save + homepage + widget; transient failure, changed percentage and ambiguous identity')
   }
   // Saved key display and actual editing are separate: never bind a saved full key or submit a mask.
   {

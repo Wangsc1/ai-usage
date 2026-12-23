@@ -95,7 +95,7 @@ async function successful(r){
  if(a.provider==='deepseek'){assert.equal(a.balance.money[0].total,'7.88');assert.ok(text(r).includes('¥ 7.88'))}
  else if(a.provider==='workbuddy'){assert.equal(a.credits.remaining,412.5);assert.ok(text(r).includes('412.5'));assert.ok(text(r).includes('已签到'))}
  else if(a.provider==='antigravity'){assert.ok(a.antigravity?.groups.length||r.props.source==='parrot');if(r.props.source==='official')assert.equal(a.antigravity.groups[2].buckets[0].remainingPercent,88.76151)}
- else {assert.equal(a.fiveHour.remainingPercent,21);assert.ok(text(r).includes('21% 剩余额度'))}
+ else {assert.equal(a.fiveHour.remainingPercent,21);assert.ok(text(r).includes('剩余额度 21%'))}
  assert.equal(r.button().props.disabled,false)
  return a
 }
@@ -396,16 +396,16 @@ async function codexDiagnosticCases(){
  screen=await refresh({plan_type:'prolite',rate_limit:{primary_window:weekly,secondary_window:null}})
  assert.equal(cached().fiveHour.remainingPercent,null);assert.equal(cached().sevenDay.remainingPercent,98)
  assert.equal(cached().sevenDay.resetsAt,new Date(weekly.reset_at*1000).toISOString())
- assert.doesNotMatch(screen,/5 h/);assert.match(screen,/98% 剩余额度 7 d 距离重置 2d 7h 32m/);assert.doesNotMatch(screen,/已用额度|重置时间/)
+ assert.doesNotMatch(screen,/5 h/);assert.match(screen,/7 d 剩余额度 98% 2d 7h 32m/);assert.doesNotMatch(screen,/已用额度|重置时间/)
  const claude=runtime('official','claude')
  claude.setHandler(()=>claude.response(200,{five_hour:null,seven_day:{utilization:30},cedar_ember:{eligible:true,grants:[]}}))
- await claude.button().props.action();assert.doesNotMatch(text(claude),/5 h/);assert.match(text(claude),/70% 剩余额度 7 d 距离重置/)
+ await claude.button().props.action();assert.doesNotMatch(text(claude),/5 h/);assert.match(text(claude),/7 d 剩余额度 70%/)
  claude.setHandler(()=>claude.response(200,{five_hour:{utilization:100},seven_day:{utilization:30},cedar_ember:{eligible:true,grants:[]}}))
- await claude.button().props.action();assert.match(text(claude),/0% 剩余额度 5 h 距离重置/);assert.match(text(claude),/70% 剩余额度 7 d 距离重置/)
+ await claude.button().props.action();assert.match(text(claude),/5 h 剩余额度 0%/);assert.match(text(claude),/7 d 剩余额度 70%/)
  assert.doesNotMatch(screen,/额度诊断/);assert.ok(!('codexDiagnostic' in cached()))
  for(const plan_type of ['pro','prolite','promax']){
   screen=await refresh({plan_type,rate_limit:{secondary_window:main(18000,100)},additional_rate_limits:[extra]})
-  assert.match(screen,/0% 剩余额度/);assert.doesNotMatch(screen,/额度诊断|额外额度/);assert.ok(!('codexDiagnostic' in cached()))
+  assert.match(screen,/剩余额度 0%/);assert.doesNotMatch(screen,/额度诊断|额外额度/);assert.ok(!('codexDiagnostic' in cached()))
  }
  console.log('PASS 1.94 Codex diagnosis: missing, custom, malformed and extra windows, plan whitelist, no raw strings, offline error retention, recovered zero and no new requests')
 }
@@ -457,7 +457,7 @@ async function forecastCases(){
   const r=runtime('parrot','claude');r.api.saveStatisticsSource('sub2api')
   const detail={...clone(card),usageWindows:clone(windows),localStats:{promptTokens:999999999},resetCreditCount:0}
   r.setHandler(()=>r.response(200,{data:detail}));await r.button().props.action();assert.equal(r.calls.length,1);parrotDetails(r)
-  assert.doesNotMatch(bar(r)+text(r),/5h 额度预测|52.5K|输入 10.0K|\$0.00/);assert.match(text(r),/80% 剩余额度 5 h 距离重置/)
+  assert.doesNotMatch(bar(r)+text(r),/5h 额度预测|52.5K|输入 10.0K|\$0.00/);assert.match(text(r),/5 h 剩余额度 80%/)
   detail.usageWindows[0].usedPercent=0;detail.usageWindows[0].remainingPercent=100;detail.windowStats.sevenDay.statsLoading=true
   await r.button().props.action();assert.doesNotMatch(text(r)+bar(r),/额度预测/)
   detail.windowStats.sevenDay.statsLoading=false;detail.windowStats.sevenDay.since=iso(now-4000000)
@@ -484,7 +484,7 @@ async function forecastCases(){
   items=[row,{...row,accountId:'openai:other',id:72}];const n=r.calls.length;await r.button().props.action();assert.equal(r.calls.length,n+2);assert.doesNotMatch(text(r)+bar(r),/额度预测/)
   items=[row];if(backend==='parrot'){row.card.usageSections[0].items[1].resetsAt=five;row.card.windowStats.sevenDay.since=iso(now-6000000)}else remote.seven_day.resets_at=five
   await r.button().props.action();assert.doesNotMatch(text(r)+bar(r),/额度预测/)
-  fail=true;await r.button().props.action();assert.match(text(r),/92% 剩余额度/);assert.doesNotMatch(text(r),/额度预测|读取失败/)
+  fail=true;await r.button().props.action();assert.match(text(r),/剩余额度 92%/);assert.doesNotMatch(text(r),/额度预测|读取失败/)
  }
  for(const provider of ['openai','claude']){
   const r=runtime('sub2api',provider),base=r.handler();r.setHandler((u,o)=>u.endsWith('/1/usage')?r.response(200,{code:0,data:usage}):u.endsWith('/1/quota')?r.response(200,{code:0,data:official}):base(u,o))
@@ -547,7 +547,7 @@ async function main(){
  {
   const r=runtime('official','antigravity'),release=r.hold(),pending=r.button().props.action();await r.flush()
   const picker=r.render().find(n=>n?.type==='Picker'&&n.props.title==='显示额度');await picker.props.onChanged('gemini');assert.equal(r.calls.length,1,'mode change does not fetch');release();await pending
-  assert.equal(r.api.getAntigravityMode(r.id,'official'),'gemini');assert.ok(text(r).includes('100% 剩余额度'));assert.equal(r.store.get(r.cacheKey).accounts.find(a=>a.id===r.id).antigravity.groups[2].buckets[0].remainingPercent,88.76151)
+  assert.equal(r.api.getAntigravityMode(r.id,'official'),'gemini');assert.ok(text(r).includes('剩余额度 100%'));assert.equal(r.store.get(r.cacheKey).accounts.find(a=>a.id===r.id).antigravity.groups[2].buckets[0].remainingPercent,88.76151)
  }
  {
   const r=runtime('parrot','openai'),release=r.hold(),pending=r.button().props.action();await r.flush();r.render().find(n=>n?.type==='TextField').props.onChanged(' New Alias ')

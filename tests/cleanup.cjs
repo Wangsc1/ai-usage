@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '2.14')
+assert.equal(api.VERSION, '2.15')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -88,7 +88,7 @@ for (const weekly of [false,true]) {
   const predicted = row({fiveHour:f,sevenDay:f})
   assert.equal(row().spacing,4); assert.equal(predicted.spacing,5)
   for(const block of predicted.children[0].props.children.filter(Boolean)) assert.equal(block.props.spacing,4)
-  assert.equal(predicted.children[1].props.children[1].props.children,'7d 额度预测');assert.equal(predicted.children[1].props.children[3].props.children,'931.0M · $833.95')
+  assert.equal(predicted.children[1].props.children,'7d 额度预测 931.0M · $833.95')
   assert.equal(row({fiveHour:f}).children[1],null) // old cached projections
   const blocks = forecasts => {
     const tree=JSON.parse(current.snapshot(app.AccountCacheSections({account:{...a,forecasts}})))
@@ -99,18 +99,21 @@ for (const weekly of [false,true]) {
   const keys=weekly?['7 d']:['5 h','7 d']
   assert.deepEqual(rows.map(n=>n.key),[...keys,'weeklyUsage'])
   for(const n of rows.slice(0,-1)){
-    assert.equal(n.type,'HStack');const ring=n.props.children[0].props.children[0]
-    assert.equal(ring.type,'SVG');assert.match(ring.props.code.light,/stroke-dasharray=/)
-    assert.notEqual(ring.props.code.light,ring.props.code.dark)
+    assert.equal(n.type,'VStack');const bar=n.props.children[1]
+    assert.equal(bar.type,'HStack');assert.equal(bar.props.children.length,20)
+    assert.ok(bar.props.children.every(seg=>seg.type==='RoundedRectangle'&&seg.props.frame.height===5))
+    assert.doesNotMatch(JSON.stringify(n),/stroke-dasharray/)
+    if(n.key==='5 h')assert.equal(n.props.children[2],null)
   }
   const usage=rows.at(-1);assert.equal(usage.type,'LazyVGrid');assert.equal(usage.props.columns.length,3)
   assert.deepEqual(usage.props.children.map(n=>n.props.children[1].props.children),['10.0K','1.0K','8.0K','80.0%'])
-  const forecastRow=rows.at(-2).props.children[1].props.children.at(-1)
-  assert.equal(forecastRow.props.children[1].props.children,'931.0M · $833.95')
-  assert.equal(predicted.children[1].props.children[3].props.fontWeight ?? 'regular','regular')
+  const forecastRow=rows.at(-2).props.children[2]
+  assert.equal(forecastRow.props.children,'7d 额度预测 931.0M · $833.95')
+  assert.equal(forecastRow.props.font,12);assert.equal(forecastRow.props.fontWeight??'regular','regular')
+  assert.equal(predicted.children[1].props.fontWeight ?? 'regular','regular')
   const noCost={sevenDay:{...f,cost:undefined}}
-  assert.equal(row(noCost).children[1].props.children[3].props.children,'931.0M')
-  assert.equal(blocks(noCost).at(-1).props.children[1].props.children.at(-1).props.children[1].props.children,'931.0M')
+  assert.equal(row(noCost).children[1].props.children,'7d 额度预测 931.0M')
+  assert.equal(blocks(noCost).at(-1).props.children[2].props.children,'7d 额度预测 931.0M')
   assert.deepEqual(blocks({fiveHour:f}).map(n=>n.key),keys)
   assert.deepEqual(blocks(undefined).map(n=>n.key),keys)
 }
@@ -234,7 +237,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   assert.equal(api.mapClaudeUsage({ five_hour: { utilization: 94.2 }, seven_day: { utilization: 12.34 } }).sevenDay.remainingPercent, 87.66)
   assert.equal(api.mapOfficialUsage({ rate_limit: { primary_window: { limit_window_seconds: 18000, used_percent: 94.2 } } }).fiveHour.remainingPercent, 5.8)
   const floatDetail = detailText({ ...account, provider: 'claude', fiveHour: { usedPercent: 94.2, remainingPercent: 100 - 94.2, resetsAt: null } })
-  assert.ok(floatDetail.includes('5.8% 剩余额度') && !floatDetail.includes('5.799999'))
+  assert.ok(floatDetail.includes('剩余额度 5.8%') && !floatDetail.includes('5.799999'))
 
   // (3) Cached Sub2API Antigravity account without 5h/7d windows shows model quota summary instead of "暂未读取缓存"
   const agNoWin = { ...account, provider: 'antigravity', fiveHour: { usedPercent: null, remainingPercent: null, resetsAt: null }, sevenDay: { usedPercent: null, remainingPercent: null, resetsAt: null }, antigravity: { tier: 'Pro', creditAmount: 100, minimumCreditAmount: 1, groups: [{ name: 'Model A', buckets: [] }] } }
@@ -301,6 +304,12 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   // (10) 1.84 disabled opacity & safe remote test error redaction
   const enabledRow = JSON.parse(current.snapshot(app.SettingIconRow({ icon: 'checkmark.circle.fill', title: '保存并测试', fgColor: { light: '#2E9E4F', dark: '#7ED957' }, bgColor: { light: 'rgba(52, 199, 89, 0.13)', dark: 'rgba(48, 209, 88, 0.22)' } })))
   const disabledRow = JSON.parse(current.snapshot(app.SettingIconRow({ icon: 'checkmark.circle.fill', title: '正在测试连接…', fgColor: { light: '#2E9E4F', dark: '#7ED957' }, bgColor: { light: 'rgba(52, 199, 89, 0.13)', dark: 'rgba(48, 209, 88, 0.22)' }, disabled: true })))
+  for(const row of [enabledRow,disabledRow]){
+    assert.equal(row.props.frame.height,44);assert.equal(row.props.background.type,'RoundedRectangle')
+    assert.equal(row.props.contentShape.shape,'rect');assert.equal(row.props.children[0].props.minLength,0)
+    assert.deepEqual(row.props.children[0],row.props.children.at(-1))
+    assert.deepEqual(row.props.children.map(n=>n.type),['Spacer','Image','Text','Spacer'])
+  }
   assert.equal(enabledRow.props.opacity, 1)
   assert.equal(disabledRow.props.opacity, 0.45)
   assert.equal(app.safeRemoteTestError('parrot', '管理密钥无效'), '管理密钥无效')
@@ -327,7 +336,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 2.14 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 2.15 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')

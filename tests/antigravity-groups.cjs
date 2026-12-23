@@ -53,7 +53,7 @@ function assertDetails(a,five,seven){
  const blocks=section.props.children,expected=five==null&&seven!=null?[['7 d',seven]]:[['5 h',five],['7 d',seven]]
  assert.equal(blocks.length,expected.length)
  for(const [i,[label,v]] of expected.entries()){
-  const text=walk(blocks[i]);assert.ok(text.includes(label),label);assert.ok(text.includes('剩余额度')&&text.includes(v==null?'未提供':Math.round(v)+'%'))
+  const text=walk(blocks[i]);assert.ok(text.includes(label),label);assert.ok(text.includes('剩余额度 '+(v==null?'未提供':Math.round(v)+'%')))
  }
 }
 function page(a,source='official',onSaved=()=>{}){hook=0;return walk(app.WidgetNamePage({account:a,source,onSaved}))}
@@ -156,7 +156,7 @@ async function main(){
  const missingGroup=make(A,[groups[0]]);windows(project(missingGroup),null,null);assert.match(api.antigravityModeHint(missingGroup),/所选 Claude and GPT models 分组未提供/);assert.equal(api.getAntigravityMode(A),'claude_gpt');assertWidgetTrees(missingGroup);assertModeSection(missingGroup)
  const unknownGroup=make(A,[{displayName:'Renamed group',buckets:groups[1].buckets},groups[0]]);windows(project(unknownGroup),null,null)
  api.saveAntigravityMode(A,'summary');const legacy={...a,antigravity:undefined,fiveHour:{remainingPercent:66,usedPercent:34,resetsAt:null}};assert.equal(project(legacy),legacy);api.saveAntigravityMode(A,'gemini');windows(project(legacy),null,null)
- seed([legacy]);const staleLegacy=api.managementAccounts()[0];windows(staleLegacy,null,null);api.saveAntigravityMode(A,'summary');states=[];const restoredPage=page(staleLegacy);assert.ok(restoredPage.includes('66%')&&restoredPage.includes('剩余额度'),'legacy summary restored from canonical cache even if open-page props were selected');assert.equal(calls.length,0)
+ seed([legacy]);const staleLegacy=api.managementAccounts()[0];windows(staleLegacy,null,null);api.saveAntigravityMode(A,'summary');states=[];const restoredPage=page(staleLegacy);assert.ok(restoredPage.includes('剩余额度 66%'),'legacy summary restored from canonical cache even if open-page props were selected');assert.equal(calls.length,0)
  console.log('PASS missing window/group/renamed group stay unknown without fallback; preference retained; default legacy standard windows retained and restored in open detail')
  reset();seed([make(A),make(B)]);api.saveAntigravityMode(A,'gemini','official');api.saveAntigravityMode(B,'claude_gpt','official');api.saveAntigravityMode(A,'claude_gpt','parrot');api.saveAntigravityMode(A,'gemini','sub2api');assert.equal(api.getAntigravityMode(A,'official'),'gemini');assert.equal(api.getAntigravityMode(A,'parrot'),'claude_gpt');assert.equal(api.getAntigravityMode(A,'sub2api'),'gemini');windows(project(make(A)),85,41);windows(project(make(B)),32,78)
  for(const source of ['parrot','sub2api']){api.saveSource(source);assert.equal(api.projectAntigravityAccount(a,source),a);states=[];assertModeSection(a,source);const tree=page(a,source);assert.equal(picker(tree),undefined);assert.ok(tree.some(n=>typeof n==='string'&&n.includes('不支持分组切换')));store.set(source==='parrot'?'ai_usage_cache_v1':'ai_usage_sub2api_quota_v1',usage([a]));assert.equal(api.cachedAccounts()[0].fiveHour.remainingPercent,a.fiveHour.remainingPercent);assert.equal(api.widgetAccounts([a])[0].fiveHour.remainingPercent,a.fiveHour.remainingPercent)}

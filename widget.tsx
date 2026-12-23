@@ -1,5 +1,5 @@
 import { Button, Gauge, HStack, VStack, ZStack, Text, Spacer, Image, SVG, RoundedRectangle, Rectangle, GeometryReader, Widget, VirtualNode, modifiers } from "scripting"
-import { tide, tideBanner, quotaTone, accountPlan, isWeeklyOnly, quotaForecast, forecastAmount, visibleAccounts, cachedLocalWidgetProjection, cachedWidgetUsage, loadUsage, LoadResult, Account, QuotaWindow, UsageData, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd, widgetAccounts, getRefreshMinutes, getWidgetName, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyCheckin, workBuddyBrandImage, antigravityBrandImage, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG } from "./api"
+import { tide, tideBanner, quotaTone, accountPlan, isWeeklyOnly, quotaForecast, forecastText, visibleAccounts, cachedLocalWidgetProjection, cachedWidgetUsage, loadUsage, LoadResult, Account, QuotaWindow, UsageData, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd, widgetAccounts, getRefreshMinutes, getWidgetName, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyCheckin, workBuddyBrandImage, antigravityBrandImage, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG } from "./api"
 
 import { RefreshUsageIntent } from "./app_intents"
 
@@ -147,18 +147,15 @@ function quotaRows(a: Account, render: (w: Win) => VirtualNode, rowHeight: numbe
   const height = 2 * rowHeight + gap
   const forecast = quotaForecast(a)
   // Extend only the forecast baseline to match the month digits (5px at 3x), never the countdown.
-  if (forecast) week.prediction = { text: forecastAmount(forecast), height: height + (alignForecast ? 5 / 3 : 0) }
+  if (forecast) week.prediction = { text: forecastText(forecast), height: height + (alignForecast ? 5 / 3 : 0) }
   return <VStack spacing={0} frame={{ height, alignment: "topLeading" as any }}>
     {render(week)}
   </VStack>
 }
 
-function forecastLine(amount: string, font: number) {
-  return <HStack spacing={3}>
-    <Text font={font} foregroundStyle={SUB} lineLimit={1}>7d 预测</Text>
-    <Spacer minLength={0} />
-    <Text font={font} monospacedDigit foregroundStyle={SUB} lineLimit={1} minScaleFactor={0.62}>{amount}</Text>
-  </HStack>
+function forecastLine(text: string, font: number) {
+  return <Text font={font} monospacedDigit foregroundStyle={SUB} lineLimit={1} minScaleFactor={0.62}
+    fixedSize={{ horizontal: false, vertical: true }}>{text}</Text>
 }
 
 // Keep the first row at the same top anchor as 5h. Share spare height on both sides of the bar.
