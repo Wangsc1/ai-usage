@@ -301,7 +301,7 @@ function AccountDashboardMeta({ acc }: { acc?: Account }) {
   if (acc?.readError) return <Text font={11} foregroundStyle={ORANGE} lineLimit={1}>{acc.readError}</Text>
   return <Text font={11} foregroundStyle={SUB} lineLimit={1}>暂未读取缓存 · 点此查看详情或设置名称</Text>
 }
-function AccountHeaderLine({ index, provider, name, fixed = false, alias = "", acc }: { index: number; provider: string; name: string; fixed?: boolean; alias?: string; acc?: Account }) {
+function AccountHeaderLine({ provider, name, fixed = false, alias = "", acc }: { provider: string; name: string; fixed?: boolean; alias?: string; acc?: Account }) {
   const label = alias || accountPlan(acc)
   const hasReset = typeof acc?.resetCredits === "number" && Number.isFinite(acc.resetCredits) && acc.resetCredits > 0
   const unavailable = !!acc && acc.enabled && !acc.available
@@ -316,10 +316,7 @@ function AccountHeaderLine({ index, provider, name, fixed = false, alias = "", a
         {label ? <Text font={11} fontWeight="medium" foregroundStyle={ACCENT} lineLimit={1} minScaleFactor={0.75}
           padding={{ horizontal: 6, vertical: 2 }} background={<RoundedRectangle cornerRadius={6} fill={PILL_BG} />}>{label}</Text> : null}
       </HStack>
-      <HStack spacing={4}>
-        <Text font={11} monospacedDigit foregroundStyle={SUB}>{`${index + 1}.`}</Text>
-        <Text font={12} foregroundStyle={muted ? SUB : FG} fixedSize={fixed ? { horizontal: false, vertical: true } : undefined} lineLimit={fixed ? undefined : 2} minScaleFactor={0.78}>{name}</Text>
-      </HStack>
+      <Text font={12} foregroundStyle={muted ? SUB : FG} fixedSize={fixed ? { horizontal: false, vertical: true } : undefined} lineLimit={fixed ? undefined : 2} minScaleFactor={0.78}>{name}</Text>
     </VStack>
     <Spacer minLength={1} />
     {hasReset ? <HStack spacing={3} padding={{ horizontal: 6, vertical: 3 }} background={<RoundedRectangle cornerRadius={7} fill={tide.tint} />}>
@@ -387,13 +384,12 @@ function providerIconCode(provider: string, muted = false) {
   return provider === "claude" ? CLAUDE_SVG : provider === "deepseek" ? DEEPSEEK_SVG : provider === "codex" || provider === "openai" ? OPENAI_SVG : null
 }
 function providerWord(provider: string) { return provider === "antigravity" ? "Antigravity" : provider === "workbuddy" ? "WorkBuddy" : provider === "deepseek" ? "DeepSeek" : provider === "claude" ? "Claude" : provider === "codex" || provider === "openai" ? "Codex" : provider }
-// "1. [icon] name"; unknown icon falls back to the original text label.
-function AccountLine({ index, provider, name, fixed = false, muted = false }: { index: number; provider: string; name: string; fixed?: boolean; muted?: boolean }) {
+// Compact row in the fallback reorder page.
+function AccountLine({ provider, name, fixed = false, muted = false }: { provider: string; name: string; fixed?: boolean; muted?: boolean }) {
   const code = providerIconCode(provider, muted)
   const nameText = <Text font={14} fontWeight="semibold" foregroundStyle={muted ? SUB : undefined} fixedSize={fixed ? { horizontal: false, vertical: true } : undefined}>{name}</Text>
-  if (!code && provider !== "workbuddy" && provider !== "antigravity") return <Text font={14} fontWeight="semibold" foregroundStyle={muted ? SUB : undefined} fixedSize={fixed ? { horizontal: false, vertical: true } : undefined}>{`${index + 1}. ${providerWord(provider)} ${name}`}</Text>
+  if (!code && provider !== "workbuddy" && provider !== "antigravity") return <Text font={14} fontWeight="semibold" foregroundStyle={muted ? SUB : undefined} fixedSize={fixed ? { horizontal: false, vertical: true } : undefined}>{`${providerWord(provider)} ${name}`}</Text>
   return <HStack spacing={6}>
-    <Text font={12} fontWeight="medium" monospacedDigit>{`${index + 1}.`}</Text>
     {provider === "antigravity" ? <Image image={antigravityBrandImage(muted)} renderingMode="original" resizable frame={{ width: ICON_SIZE, height: ICON_SIZE }} /> : provider === "workbuddy"
       ? <Image image={workBuddyBrandImage(muted)} renderingMode="original" resizable frame={{ width: ICON_SIZE, height: ICON_SIZE }} />
       : <SVG code={code!} resizable frame={{ width: ICON_SIZE, height: ICON_SIZE }} />}
@@ -424,13 +420,13 @@ function AccountOrderPage({ source, onSaved, expectedScope }: { source: DataSour
     <VStack alignment="leading" spacing={12} padding>
       <HStack spacing={8} padding={{ horizontal: 12, vertical: 10 }} frame={{ maxWidth: "infinity", alignment: "leading" as any }} background={<RoundedRectangle cornerRadius={10} fill={TILE_BG} />}>
         <Image systemName="arrow.up.arrow.down" font={13} foregroundStyle={SUB} />
-        <Text font={12} foregroundStyle={SUB}>长按账号卡片拖到新位置，松手即保存。小号默认显示前 2 个、中大号前 4 个；数字参数按此序号。</Text>
+        <Text font={12} foregroundStyle={SUB}>长按账号卡片拖到新位置，松手即保存。小号默认显示前 2 个、中大号前 4 个；小组件参数按列表从上到下，从 1 开始计数。</Text>
       </HStack>
       {data.value.length ? <LazyVGrid columns={[{ size: { type: "flexible" } }]} spacing={8}>
         <ReorderableForEach
           active={active}
           data={data.value}
-          builder={(a: Account, i: number) => <HStack
+          builder={(a: Account) => <HStack
             key={a.id}
             spacing={8}
             modifiers={modifiers()
@@ -440,7 +436,7 @@ function AccountOrderPage({ source, onSaved, expectedScope }: { source: DataSour
                 fill={active.value?.id === a.id ? "tertiarySystemFill" : "secondarySystemGroupedBackground"} />)
               .contentShape({ kind: "dragPreview", shape: { type: "rect", cornerRadius: 12 } })}
           >
-            <AccountLine index={i} provider={a.provider} name={a.name} />
+            <AccountLine provider={a.provider} name={a.name} />
             <Spacer />
             <Image systemName="line.3.horizontal" font={13} foregroundStyle={SUB} />
           </HStack>}
@@ -1152,7 +1148,7 @@ function SettingsView() {
   const subRows = useSortableRows(source === "sub2api" ? visible : [], source === "sub2api",
     (ids, previous) => commitRemote(ids, previous, "sub2api", listScope))
   const remoteRows = source === "sub2api" ? subRows : parrotRows
-  const remoteRow = (a: Account, i: number) => <HStack key={a.id} listRowSeparator="hidden" listRowBackground={separatedCard()} trailingSwipeActions={{ allowsFullSwipe: false, actions: [
+  const remoteRow = (a: Account) => <HStack key={a.id} listRowSeparator="hidden" listRowBackground={separatedCard()} trailingSwipeActions={{ allowsFullSwipe: false, actions: [
     <Button title="隐藏" role="destructive" disabled={busy} action={async () => {
       if (busy || !hideAccount(a.id, source, listScope)) return
       setAccounts(cachedAccounts())
@@ -1161,7 +1157,7 @@ function SettingsView() {
   ] }}>
     <NavigationLink destination={<WidgetNamePage account={a} source={source} expectedScope={listScope} onSaved={() => { if (getSource() === source && accountScope(source) === listScope) setAccounts(cachedAccounts()) }} />}>
       <VStack alignment="leading" spacing={10} padding={{ vertical: 8 }}>
-        <AccountHeaderLine index={i} provider={a.provider} name={a.name} alias={widgetNames[a.id] || ""} acc={a} />
+        <AccountHeaderLine provider={a.provider} name={a.name} alias={widgetNames[a.id] || ""} acc={a} />
         <AccountDashboardMeta acc={a} />
       </VStack>
     </NavigationLink>
@@ -1179,7 +1175,7 @@ function SettingsView() {
     await test("parrot")
   }
 
-  const loginRow = (a: ReturnType<typeof officialAccounts>[number], i: number) => {
+  const loginRow = (a: ReturnType<typeof officialAccounts>[number]) => {
     const detailAcc = loginAccountById.get(a.id) ?? { id: a.id, name: a.name, provider: a.provider, enabled: true, available: true, fiveHour: { usedPercent: null, remainingPercent: null, resetsAt: null }, sevenDay: { usedPercent: null, remainingPercent: null, resetsAt: null }, resetCredits: null }
     const identity = typeof accountIdentityRevision === "function" ? accountIdentityRevision(a.id) : 0
     const epoch = auth.epoch
@@ -1207,7 +1203,7 @@ function SettingsView() {
         ] }}>
           <NavigationLink destination={<WidgetNamePage account={detailAcc} source="official" onSaved={() => setAccounts(cachedAccounts())} />}>
             <VStack alignment="leading" spacing={10} padding={{ vertical: 8 }}>
-              <AccountHeaderLine index={i} provider={a.provider} name={a.provider === "claude" ? a.email || "邮箱未提供" : a.name} fixed alias={widgetNames[a.id] || ""} acc={detailAcc} />
+              <AccountHeaderLine provider={a.provider} name={a.provider === "claude" ? a.email || "邮箱未提供" : a.name} fixed alias={widgetNames[a.id] || ""} acc={detailAcc} />
               <AccountDashboardMeta acc={detailAcc} />
             </VStack>
           </NavigationLink>

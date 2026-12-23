@@ -157,15 +157,16 @@ async function main() {
   // Settings account line: HStack[Text '1.', SVG icon, Text name]; returns index text, icon identity and name.
   const iconKey=code=>JSON.stringify(code)
   const ICONS={codex:iconKey(api.OPENAI_SVG),claude:iconKey(api.CLAUDE_SVG),deepseek:iconKey(api.DEEPSEEK_SVG)}
-  const isLine=n=>n?.type==='HStack' && (n.props.children?.[0]?.type==='ZStack'&&n.props.children[0].props.children.type.name==='ProviderMark' || Array.isArray(n.props.children)&&n.props.children.map(c=>c?.type).join()==='Text,SVG,Text')
+  const isLine=n=>n?.type==='HStack' && (n.props.children?.[0]?.type==='ZStack'&&n.props.children[0].props.children.type.name==='ProviderMark' || Array.isArray(n.props.children)&&n.props.children.map(c=>c?.type).join()==='SVG,Text'&&n.props.children[0].props.frame?.width===17)
   const lineParts=h=>{
     const [badge,group]=h.props.children
     if(badge.type!=='ZStack')return h.props.children
-    const [n,name]=group.props.children[1].props.children
+    const name=group.props.children[1]
+    assert.equal(name.type,'Text');assert.equal(group.props.children.length,2)
     const brand=badge.props.children.type(badge.props.children.props)
-    return [n,brand,name]
+    return [brand,name]
   }
-  const lineOf=h=>{const [n,brand,email]=lineParts(h);return {n:n.props.children,icon:Object.keys(ICONS).find(k=>ICONS[k]===iconKey(brand.props.code))||'?',frame:brand.props.frame,resizable:brand.props.resizable,name:email.props.children}}
+  const lineOf=h=>{const [brand,email]=lineParts(h);return {icon:Object.keys(ICONS).find(k=>ICONS[k]===iconKey(brand.props.code))||'?',frame:brand.props.frame,resizable:brand.props.resizable,name:email.props.children}}
   const linesIn=tree=>tree.filter(isLine).map(lineOf)
   let proposedStatsWidth=null
   function expand(n) { if(n==null)return [];if(Array.isArray(n))return n.flatMap(expand);if(typeof n!=='object')return [n];if(typeof n.type==='function')return expand(n.type(n.props));if(n.type==='ForEach')return [n,...expand(modern.rows(n.props))];if(n.type==='GeometryReader')return [n,...expand(n.props.children({size:{width:n.props.frame?.height===5?330:proposedStatsWidth??(scripting.Widget.family==='systemSmall'?130:330),height:n.props.frame?.height??134}}))];return [n,...expand(n.props?.children),...expand(n.props?.toolbar?.topBarTrailing?.props?.destination)] }
@@ -749,10 +750,10 @@ async function main() {
   assert.ok(!ui.some(x=>x.type==='Toggle'))
   assert.ok(ui.some(x=>x.type==='Section'&&expand(x.props.header).includes('目前账号')))
   assert.ok(!ui.some(x=>x.type==='Section'&&x.props.header?.props?.children==='小组件账号（最多4个）'))
-  assert.deepEqual(linesIn(ui).slice(0,2).map(l=>[l.n,l.icon,l.name]),[['1.','codex','匿名0'],['2.','codex','匿名1']]);assert.ok(!ui.some(x=>typeof x==='string'&&/^\d+\. Codex/.test(x)),'text brand label replaced by icon')
+  assert.deepEqual(linesIn(ui).slice(0,2).map(l=>[l.icon,l.name]),[['codex','匿名0'],['codex','匿名1']]);assert.ok(!ui.some(x=>typeof x==='string'&&/^\d+\. Codex/.test(x)),'text brand label replaced by icon')
   assert.ok(!ui.some(x=>typeof x==='string'&&x.includes('已停用')))
   assert.ok(linesIn(ui).every(l=>l.frame.width===23&&l.frame.height===23&&l.resizable===true),'icon 23pt resizable')
-  assert.ok(ui.filter(isLine).every(h=>lineParts(h)[2].props.foregroundStyle===api.tide.ink),'account line colors unchanged')
+  assert.ok(ui.filter(isLine).every(h=>lineParts(h)[1].props.foregroundStyle===api.tide.ink),'account line colors unchanged')
   assert.ok(!ui.some(x=>x.type==='Button'&&['上移','下移'].includes(x.props.title)))
   // Native list editing is preferred; absent exports retain the separate long-press page.
   assert.ok(ui.some(x=>x.type==='ForEach' && x.props.editActions==='move'));assert.ok(expand(ui.find(x=>x.type==='Section'&&expand(x.props.header).includes('目前账号')).props.header).some(x=>x?.type==='EditButton'))
@@ -780,7 +781,7 @@ async function main() {
   assert.equal(typeof reorder.props.onMove,'function');assert.equal(reorder.props.active.value,null)
   assert.deepEqual(Array.from(reorder.props.data,a=>a.id),['p0','p1','p2','p3'])
   const card=reorder.props.builder(reorder.props.data[0],0)
-  assert.equal(card.key,'p0');assert.ok(expand(card).includes('1.')&&expand(card).includes('匿名0'))
+  assert.equal(card.key,'p0');assert.ok(!expand(card).includes('1.')&&expand(card).includes('匿名0'))
   const cardMods=card.props.modifiers.calls
   assert.equal(JSON.stringify(cardMods.find(c=>c[0]==='contentShape')[1]),JSON.stringify({kind:'dragPreview',shape:{type:'rect',cornerRadius:12}}))
   assert.equal(cardMods.find(c=>c[0]==='background')[1].props.cornerRadius,12)
@@ -792,8 +793,8 @@ async function main() {
   const move=(from,to)=>{page=pageTree(dest);reorder=page.find(x=>x.type==='ReorderableForEach');reorder.props.onMove(from,to);page=pageTree(dest);reorder=page.find(x=>x.type==='ReorderableForEach')}
   move([0],2) // down
   assert.deepEqual(ids(),['p1','p2','p0','p3']);assert.deepEqual(Array.from(reorder.props.data,a=>a.id),ids())
-  {const moved=expand(reorder.props.builder(reorder.props.data[2],2));assert.ok(moved.includes('3.')&&moved.includes('匿名0'))}
-  assert.ok(linesIn(render()).some(l=>l.n==='3.'&&l.icon==='codex'&&l.name==='匿名0')) // Form summary updated via onSaved
+  {const moved=expand(reorder.props.builder(reorder.props.data[2],2));assert.ok(!moved.includes('3.')&&moved.includes('匿名0'))}
+  assert.ok(linesIn(render())[2].icon==='codex'&&linesIn(render())[2].name==='匿名0') // Form summary updated via onSaved
   assert.deepEqual(Array.from(api.widgetAccounts(accounts),a=>a.id),['p1','p2','p0','p3'])
   assert.deepEqual(Array.from(api.widgetAccounts(accounts,'3,1'),a=>a.id),['p0','p1'])
   move([3],0) // up
@@ -813,10 +814,10 @@ async function main() {
   const statusUI=render()
   for(let i=0;i<statusAccounts.length;i++){
     const a=statusAccounts[i]
-    const appRow=statusUI.filter(isLine).find(h=>{const l=lineOf(h);return l.n===`${i+1}.`&&l.name===a.name})
+    const appRow=statusUI.filter(isLine)[i]
     assert.ok(appRow)
-    const [number,brand,email]=lineParts(appRow),brandPath=a.provider==='claude'?api.CLAUDE_PATH:api.OPENAI_PATH
-    assert.equal(number.props.foregroundStyle,api.tide.secondary)
+    const [brand,email]=lineParts(appRow),brandPath=a.provider==='claude'?api.CLAUDE_PATH:api.OPENAI_PATH
+    assert.equal(email.props.children,a.name)
     assert.equal(brand.props.code.light,api.iconSvg(brandPath,gray.light))
     assert.equal(brand.props.code.dark,api.iconSvg(brandPath,gray.dark))
     assert.deepEqual({...email.props.foregroundStyle},gray)
@@ -1439,11 +1440,12 @@ async function main() {
   const listRecords=api.officialAccounts();assert.ok(listRecords.some(a=>a.provider==='claude'))
   const exitRow=(tree,id)=>tree.find(x=>x.type==='HStack'&&x.key===id)
   let exitUI=render()
+  assert.deepEqual(exitUI.filter(n=>n?.props?.trailingSwipeActions).map(n=>n.key),Array.from(api.sortAccounts(listRecords,'official'),a=>a.id))
   for(const a of listRecords){
     const row=exitRow(exitUI,a.id);assert.ok(row)
     const children=Array.from(row.props.children)
-    assert.deepEqual(children.map(x=>x.type),['NavigationLink','Spacer']);const lineHStack=expand(children[0]).find(isLine),l=lineOf(lineHStack),text=lineParts(lineHStack)[2]
-    assert.deepEqual([l.n,l.icon,l.name],[(api.sortAccounts(listRecords,'official').findIndex(r=>r.id===a.id)+1)+'.',a.provider==='claude'?'claude':'codex',a.provider==='claude'?(a.email||'邮箱未提供'):a.name])
+    assert.deepEqual(children.map(x=>x.type),['NavigationLink','Spacer']);const lineHStack=expand(children[0]).find(isLine),l=lineOf(lineHStack),text=lineParts(lineHStack)[1]
+    assert.deepEqual([l.icon,l.name],[a.provider==='claude'?'claude':'codex',a.provider==='claude'?(a.email||'邮箱未提供'):a.name])
     assert.equal(text.props.action,undefined);assert.equal(text.props.onTapGesture,undefined);assert.equal(row.props.action,undefined)
     assert.equal(text.props.lineLimit,undefined);assert.equal(text.props.fixedSize.vertical,true);assert.equal(text.props.minScaleFactor,0.78)
     assert.equal(row.props.trailingSwipeActions.allowsFullSwipe,false);assert.equal(row.props.trailingSwipeActions.actions.length,1);const del=row.props.trailingSwipeActions.actions[0];assert.equal(del.props.title,'删除');assert.equal(del.props.role,'destructive');assert.equal(del.props.tint,'systemRed');assert.equal(del.props.disabled,false);assert.equal(row.props.onTapGesture,undefined)
@@ -1452,7 +1454,7 @@ async function main() {
   // Long complete email stays in the label; wrapping is allowed and never squeezes away button text.
   const longEmail='very-long-account-'.repeat(12)+'@example.test',longRows=JSON.parse(kc.get('ai_usage_official_oauth_v1'))
   longRows[0].email=longEmail;kc.set('ai_usage_official_oauth_v1',JSON.stringify(longRows));states.length=0
-  exitUI=render();assert.deepEqual((()=>{const l=lineOf(expand(exitRow(exitUI,legacyCodex.id)).find(isLine));return [l.n,l.icon,l.name]})(),[(api.sortAccounts(api.officialAccounts(),'official').findIndex(r=>r.id===legacyCodex.id)+1)+'.','codex',longEmail])
+  exitUI=render();assert.deepEqual((()=>{const l=lineOf(expand(exitRow(exitUI,legacyCodex.id)).find(isLine));return [l.icon,l.name]})(),['codex',longEmail])
   // Identical disabling rules during either login flow, plus a held busy refresh.
   handler=async(u,o)=>u.startsWith('https://api.anthropic.com/')||u.startsWith('https://platform.claude.com/')?claudeHandler(u,o):combinedHandler(u,o)
   await prepareCodexUI(exitUI);exitUI=render()
@@ -1854,13 +1856,13 @@ async function main() {
       await completingBrowser
     }
     for(let i=0;i<100;i++)await Promise.resolve()
-    authUI=render();const expectedLabel=[(api.sortAccounts(api.officialAccounts(),'official').findIndex(r=>r.id===targetID)+1)+'.','claude',claudeEmail]
-    assert.equal(authUI.filter(isLine).map(lineOf).filter(l=>l.icon===expectedLabel[1]&&l.n===expectedLabel[0]&&l.name===expectedLabel[2]).length,1)
+    authUI=render();const expectedLabel=['claude',claudeEmail]
+    assert.equal(authUI.filter(isLine).map(lineOf).filter(l=>l.icon===expectedLabel[0]&&l.name===expectedLabel[1]).length,1)
     assert.equal(authUI.filter(x=>x.type==='HStack'&&x.key===targetID).length,1)
     assert.ok(!authUI.some(x=>x.type==='Text'&&typeof x.props.children==='string'&&x.props.children.includes('已保存')))
     const completedRow=authUI.find(x=>x.type==='HStack'&&x.key===targetID),rowChildren=completedRow.props.children
     assert.deepEqual(Array.from(rowChildren).map(x=>x.type),['NavigationLink','Spacer'])
-    assert.deepEqual((l=>[l.n,l.icon,l.name])(lineOf(expand(completedRow).find(isLine))),expectedLabel);assert.equal(completedRow.props.trailingSwipeActions.actions[0].props.title,'删除');assert.equal(completedRow.props.trailingSwipeActions.actions[0].props.disabled,false)
+    assert.deepEqual((l=>[l.icon,l.name])(lineOf(expand(completedRow).find(isLine))),expectedLabel);assert.equal(completedRow.props.trailingSwipeActions.actions[0].props.title,'删除');assert.equal(completedRow.props.trailingSwipeActions.actions[0].props.disabled,false)
     assert.equal(api.officialAccounts().at(-1).id,lastCompletion.id);assert.equal(kc.get('ai_usage_official_oauth_v1'),otherCredKey)
     const remainingIDs=api.officialAccounts().filter(a=>a.id!==targetID).map(a=>a.id)
     await completedRow.props.trailingSwipeActions.actions[0].props.action()
@@ -1877,7 +1879,7 @@ async function main() {
     }else claudeServers.at(-1).handlers['/callback'](callback(uiAttempt().state))
     for(let i=0;i<100;i++)await Promise.resolve()
     authUI=render();const missingRow=authUI.find(x=>x.type==='HStack'&&x.key===targetID)
-    assert.ok(missingRow);assert.deepEqual((l=>[l.n,l.icon,l.name])(lineOf(expand(missingRow).find(isLine))),[(api.sortAccounts(api.officialAccounts(),'official').findIndex(r=>r.id===targetID)+1)+'.','claude','邮箱未提供'])
+    assert.ok(missingRow);assert.deepEqual((l=>[l.icon,l.name])(lineOf(expand(missingRow).find(isLine))),['claude','邮箱未提供'])
     assert.equal(authUI.filter(isLine).map(lineOf).filter(l=>l.icon==='claude'&&l.name==='邮箱未提供').length,1)
     assert.equal(api.officialAccounts().find(a=>a.id===targetID).email,'')
     await missingRow.props.trailingSwipeActions.actions[0].props.action();assert.ok(!api.officialAccounts().some(a=>a.id===targetID))
@@ -2825,8 +2827,8 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
     const before=calls.length;let managementUI=render();assert.equal(calls.length,before);assert.equal(api.cachedAccounts().length,0)
     assert.ok(!managementUI.some(n=>n?.type==='Section'&&expand(n.props.header).includes('目前账号')))
     const rows=()=>render().filter(n=>n?.type==='HStack'&&n.props.trailingSwipeActions)
-    const ids=()=>Array.from(rows(),n=>n.key),labels=()=>rows().map(n=>{const l=lineOf(expand(n).find(isLine));return l.n+' '+l.icon+' '+l.name})
-    assert.deepEqual(ids(),[ds,'manage-codex','claude:manage:org']);assert.deepEqual(labels(),['1. deepseek Manage DeepSeek','2. codex manage@codex.test','3. claude manage@claude.test'])
+    const ids=()=>Array.from(rows(),n=>n.key),labels=()=>rows().map(n=>{const l=lineOf(expand(n).find(isLine));return l.icon+' '+l.name})
+    assert.deepEqual(ids(),[ds,'manage-codex','claude:manage:org']);assert.deepEqual(labels(),['deepseek Manage DeepSeek','codex manage@codex.test','claude manage@claude.test'])
     // Native (exports present): header EditButton, single modern ForEach data binding, no official sub-page entry; rows keep swipe/name link.
     const loginSec=()=>render().find(n=>n?.type==='Section'&&n.props.header?.props.children?.[0]?.props?.children==='登录账号')
     assert.deepEqual(Array.from(loginSec().props.header.props.children.filter(Boolean),n=>n.type),['Text','Spacer','EditButton'])
@@ -2855,7 +2857,7 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
      const destination=orderLink.props.destination;obsStore=[];obsIndex=0;const orderTree=expand(destination.type(destination.props));assert.ok(orderTree.some(n=>n?.type==='ScrollView'))
      assert.deepEqual(Array.from(orderTree.find(n=>n?.type==='ReorderableForEach').props.data,n=>n.id),['claude:manage:org',ds,'manage-codex'])}
     states.length=0
-    assert.deepEqual(ids(),['claude:manage:org',ds,'manage-codex']);assert.deepEqual(storage.get('ai_usage_official_order_v1'),ids());assert.deepEqual(labels(),['1. claude manage@claude.test','2. deepseek Manage DeepSeek','3. codex manage@codex.test']);assert.equal(calls.length,before,'sorting metadata-only list is local')
+    assert.deepEqual(ids(),['claude:manage:org',ds,'manage-codex']);assert.deepEqual(storage.get('ai_usage_official_order_v1'),ids());assert.deepEqual(labels(),['claude manage@claude.test','deepseek Manage DeepSeek','codex manage@codex.test']);assert.equal(calls.length,before,'sorting metadata-only list is local')
     const nameDestination=rows()[0].props.children[0].props.destination;assert.equal(nameDestination.type.name,'WidgetNamePage');assert.equal(nameDestination.props.account.id,'claude:manage:org');assert.equal(nameDestination.props.account.fiveHour.usedPercent,null)
     const viewStates=states.slice();states.length=0;hook=0;let nameTree=expand(nameDestination.type(nameDestination.props));nameTree.find(n=>n?.type==='TextField'&&n.props.title==='自定义小组件用户名').props.onChanged('Management Alias');hook=0;nameTree=expand(nameDestination.type(nameDestination.props));await nameTree.find(n=>n?.type==='Button'&&n.props.title==='保存').props.action();states.length=0;states.push(...viewStates)
     assert.equal(api.getWidgetName('claude:manage:org','official'),'Management Alias');assert.ok(render().includes('Management Alias'));assert.equal(calls.length,before)
@@ -2863,8 +2865,8 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
     assert.deepEqual(Array.from(api.widgetAccounts(api.cachedAccounts(),'3,1'),n=>n.id),['manage-codex','claude:manage:org'])
     handler=async()=>resp(503,{})
     const deleting=rows()[1];assert.equal(deleting.key,ds);assert.equal(deleting.props.action,undefined);assert.equal(deleting.props.onTapGesture,undefined);await deleting.props.trailingSwipeActions.actions[0].props.action()
-    assert.deepEqual(ids(),['claude:manage:org','manage-codex']);assert.deepEqual(labels(),['1. claude manage@claude.test','2. codex manage@codex.test']);assert.equal(api.getWidgetName('claude:manage:org','official'),'Management Alias');assert.ok(!api.cachedAccounts().some(n=>n.id===ds))
-    const added=api.addDeepSeekAccount('New Manage','api','SYNTHETIC-MANAGE-NEW');states.length=0;assert.deepEqual(ids(),['claude:manage:org','manage-codex',added]);assert.ok(labels()[2].startsWith('3. deepseek'))
+    assert.deepEqual(ids(),['claude:manage:org','manage-codex']);assert.deepEqual(labels(),['claude manage@claude.test','codex manage@codex.test']);assert.equal(api.getWidgetName('claude:manage:org','official'),'Management Alias');assert.ok(!api.cachedAccounts().some(n=>n.id===ds))
+    const added=api.addDeepSeekAccount('New Manage','api','SYNTHETIC-MANAGE-NEW');states.length=0;assert.deepEqual(ids(),['claude:manage:org','manage-codex',added]);assert.ok(labels()[2].startsWith('deepseek'))
     for(const source of ['parrot','sub2api']){api.saveSource(source);states.length=0;assert.ok(render().some(n=>n?.type==='Section'&&expand(n.props.header).includes('目前账号')));assert.ok(!render().some(n=>n?.type==='Section'&&(n.props.header?.props.children==='登录账号'||n.props.header?.props.children?.[0]?.props?.children==='登录账号')))}
     kc.clear();for(const[k,v]of previousKC)kc.set(k,v);storage.clear();for(const[k,v]of previousStore)storage.set(k,v);handler=previousHandler;states.length=0
     console.log('PASS: official only duplicate Section removed; sorted continuous three-provider labels; no-usage metadata supports existing name editor and header EditButton + same-page ForEach.data/editActions=move (supported Observable methods) and original long-press sub-page (exports missing); actual move persists+updates login list; aliases retained; widget sequence matches; reordered swipe deletes exact ID and renumbers; new IDs append; nonofficial module retained; local operations no network')
@@ -2890,15 +2892,15 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
   {
     const {AccountLine}=load('index.tsx');assert.equal(typeof AccountLine,'function')
     for(const [provider,icon] of [['codex','codex'],['openai','codex'],['claude','claude'],['deepseek','deepseek']]){
-      const h=expand(AccountLine({index:2,provider,name:'N-'+provider})).find(isLine);assert.ok(h,provider);const l=lineOf(h)
-      assert.deepEqual([l.n,l.icon,l.name],['3.',icon,'N-'+provider]);assert.deepEqual({...l.frame},{width:17,height:17});assert.equal(l.resizable,true)
+      const h=expand(AccountLine({provider,name:'N-'+provider})).find(isLine);assert.ok(h,provider);const l=lineOf(h)
+      assert.deepEqual([l.icon,l.name],[icon,'N-'+provider]);assert.deepEqual({...l.frame},{width:17,height:17});assert.equal(l.resizable,true)
     }
     assert.deepEqual(ICONS.codex,iconKey({light:api.iconSvg(api.OPENAI_PATH,'#1C1C1E'),dark:api.iconSvg(api.OPENAI_PATH,'#FFFFFF')}),'OpenAI light/dark pair')
     assert.ok(typeof api.OPENAI_SVG.light==='string'&&typeof api.OPENAI_SVG.dark==='string'&&api.OPENAI_SVG.light!==api.OPENAI_SVG.dark)
-    const fb=expand(AccountLine({index:0,provider:'mystery',name:'X'}));assert.ok(fb.includes('1. Codex X')||fb.some(n=>typeof n==='string'&&n.startsWith('1. ')&&n.endsWith(' X')),'unknown provider falls back to text');assert.ok(!fb.some(n=>n?.type==='SVG'))
+    const fb=expand(AccountLine({provider:'mystery',name:'X'}));assert.ok(fb.includes('mystery X'),'unknown provider falls back to text');assert.ok(!fb.some(n=>n?.type==='SVG'))
     // Non-official list (Parrot/Sub2API) uses the same line.
     const savedSource=api.getSource();for(const src of ['parrot','sub2api']){api.saveSource(src);states.length=0;storage.set(src==='parrot'?'ai_usage_cache_v1':'ai_usage_sub2api_quota_v1',{...data,accounts:[{...accounts[0],id:'ico-a',provider:'claude',name:'IcoA'},{...accounts[0],id:'ico-b',provider:'deepseek',name:'IcoB'},{...accounts[0],id:'ico-c',provider:'openai',name:'IcoC'}]});api.saveAccountOrder(['ico-a','ico-b','ico-c'],src)
-      const ui=render();assert.deepEqual(linesIn(ui).map(l=>[l.n,l.icon,l.name]),[['1.','claude','IcoA'],['2.','deepseek','IcoB'],['3.','codex','IcoC']].map(r=>r),src+' list')
+      const ui=render();assert.deepEqual(linesIn(ui).map(l=>[l.icon,l.name]),[['claude','IcoA'],['deepseek','IcoB'],['codex','IcoC']].map(r=>r),src+' list')
       assert.ok(!ui.some(x=>typeof x==='string'&&/^\d+\. (Claude|Codex|DeepSeek)/.test(x)))}
     api.saveSource(savedSource)
     // Assert the current public icon contract without an untracked /tmp historical checkout.
@@ -2911,8 +2913,8 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
         assert.equal(JSON.stringify(n.props.code),JSON.stringify(expected))
       }
     }
-    assert.equal(api.DEEPSEEK_SVG.includes('fill="#4D6BFE"'),true);assert.equal(expand(AccountLine({index:0,provider:'deepseek',name:'X'})).find(n=>n?.type==='SVG').props.code,api.DEEPSEEK_SVG,'settings list uses the same blue icon')
-    console.log('PASS: settings account line = number + shared brand SVG(17pt resizable) + name for codex(OpenAI light/dark)/claude/deepseek in official and Parrot/Sub2API lists; unknown provider falls back to text; widget ProviderIcon exact shared-path/fill/frame contract for all providers x muted')
+    assert.equal(api.DEEPSEEK_SVG.includes('fill="#4D6BFE"'),true);assert.equal(expand(AccountLine({provider:'deepseek',name:'X'})).find(n=>n?.type==='SVG').props.code,api.DEEPSEEK_SVG,'settings list uses the same blue icon')
+    console.log('PASS: settings account line = shared brand SVG(17pt resizable) + name for codex(OpenAI light/dark)/claude/deepseek in official and Parrot/Sub2API lists; unknown provider falls back to text; widget ProviderIcon exact shared-path/fill/frame contract for all providers x muted')
   }
   // Official Codex browser PKCE: only documented global APIs, never real sockets/network.
   {

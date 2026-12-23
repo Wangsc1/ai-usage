@@ -199,7 +199,10 @@ async function main(){
   modern.unmount();assert.equal(binding.listenerCount(),0);states=[];tree=render();binding=find(tree,'ForEach').props.data
   assert.deepEqual(ids(binding.value),before);assert.equal(api.getWidgetName(initial[0],source),'Alias survives')
   const indexLabels=tree.filter(n=>n?.type==='Text'&&/^\d+\.$/.test(n.props.children)).map(n=>n.props.children)
-  assert.deepEqual(indexLabels,Array.from({length:before.length},(_,i)=>(i+1)+'.'),'row numbers follow current data indices')
+  assert.deepEqual(indexLabels,[],'account rows have no ordinal prefixes')
+  assert.deepEqual(swipes(tree).map(row=>row.key),before,'display order survives reopening')
+  assert.deepEqual(ids(api.widgetAccounts(api.managementAccounts())),before.slice(0,4),'default widget uses top-to-bottom order')
+  assert.deepEqual(ids(api.widgetAccounts(api.managementAccounts(),'2,1')),[before[1],before[0]],'explicit positions still apply')
   // Change the authoritative list without moving: refresh must synchronize the SAME Observable after render.
   if(source==='official') {
    const rows=creds();kc.set(KEY,JSON.stringify([...rows,{id:'antigravity:new-fixture',email:'new@example.test',access:'SYNTHETIC',refresh:'SYNTHETIC',expiresAt:now+3600000}]))
