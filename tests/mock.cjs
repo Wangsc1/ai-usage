@@ -2999,10 +2999,58 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
     assert.equal(calls.slice(start).filter(c=>c.url.endsWith('/wham/usage')).length,1,'immediate widget reload shares the same quota')
     assert.ok(shows(render()),'home after saving Parrot');assert.ok(shows(widgetTree),'widget after saving Parrot')
     now+=16000;assert.equal(api.cachedLocalWidgetProjection(),null,'normal timeline resumes after immediate reload')
+    const predictions=()=>widgetTree.filter(n=>typeof n==='string'&&n.includes('7d 额度预测'))
+    const click=async()=>{
+      const intent=widgetTree.find(n=>n?.props?.intent?.name==='RefreshUsageIntent').props.intent
+      await registeredIntents.get(intent.name).perform(intent.params)
+    }
+    const lookups=n=>calls.slice(n).filter(c=>c.url.includes('/oauth/accounts')).length
+    let n=calls.length
+    await click();assert.ok(shows(widgetTree));assert.equal(lookups(n),0,'same week and percentage reuse the cache')
+    const key='ai_usage_forecast_official_v1', old=storage.get(key)
+    const sibling={...old.entries[0],id:'another-account'}
+    storage.set(key,{...old,entries:[...old.entries,sibling]})
+    n=calls.length;used=11;await click()
+    assert.deepEqual(predictions(),['7d 额度预测 845.5M · $454.55'])
+    assert.equal(lookups(n),1);assert.equal(calls.slice(n).filter(c=>c.url.endsWith('/wham/usage')).length,1)
+    assert.ok(storage.get(key).entries.some(e=>e.id===sibling.id),'subset refresh preserves other accounts')
+    assert.ok(render().includes(predictions()[0]),'same prediction on App home')
+    now+=16000;used=12;n=calls.length;await scripting.Widget.reloadAll()
+    assert.deepEqual(predictions(),['7d 额度预测 775.0M · $416.67']);assert.equal(lookups(n),1)
+    assert.equal(api.cachedLocalWidgetProjection(),null,'timeline lookup must not suppress other widgets')
+    n=calls.length;await scripting.Widget.reloadAll();assert.equal(lookups(n),0)
+    used=13;offline=true;await click();assert.deepEqual(predictions(),[],'no stale projection after 503 and changed percent')
+    assert.ok(widgetTree.includes('7d'));offline=false;duplicate=true;n=calls.length;await click()
+    assert.deepEqual(predictions(),[]);assert.equal(lookups(n),1,'duplicate emails never qualify; reload does not retry')
+    duplicate=false;used=10;await click();assert.ok(shows(widgetTree))
+    now+=16000
+    console.log('PASS weekly forecast: manual + immediate reload, scheduled, reuse, isolated cache, 503 and duplicate')
     offline=true;await refresh();assert.ok(shows(render()),'directory 503 must not erase a verified, still-matching week');assert.ok(shows(widgetTree))
     used++;await refresh();assert.ok(!shows(render())&&!shows(widgetTree),'never use previous totals at another percentage')
     offline=false;await refresh();assert.ok(render().some(n=>typeof n==='string'&&n.includes('845.5M')))
     duplicate=true;await refresh();assert.ok(!render().concat(widgetTree).some(n=>typeof n==='string'&&n.includes('845.5M')))
+    // Official accounts + Sub2API. A custom widget has a different order than the App.
+    api.saveSub2APIConfig('https://weekly-sub.fixture.invalid','mock-admin','Asia/Shanghai')
+    api.saveStatisticsSource('sub2api');now+=16000
+    const local=JSON.parse(kc.get('ai_usage_official_oauth_v1'))[0]
+    kc.set('ai_usage_official_oauth_v1',JSON.stringify([local,{...local,id:'second',accountId:'two',name:'two@example.test',email:'two@example.test',access:token('two','u')}]))
+    const upstream=handler
+    handler=async(u,o)=>{
+      if(u.endsWith('/wham/usage'))return upstream(u,o)
+      if(u.includes('/usage/stats?'))return resp(503)
+      if(u.includes('/accounts?lite'))return resp(200,{code:0,data:{items:[name,'two@example.test'].map((email,i)=>({id:71+i,platform:'openai',type:'oauth',credentials:{email}})),pages:1}})
+      if(u.endsWith('/accounts/72/usage'))return resp(200,{code:0,data:{seven_day:{resets_at:iso(reset),window_stats:{tokens:used*10000,cost:used}}}})
+      throw Error('unexpected fixture URL')
+    }
+    scripting.Widget.parameter='2，2 bad';used=17;n=calls.length;await scripting.Widget.reloadAll()
+    const ids=()=>calls.slice(n).filter(c=>c.url.includes('/accounts/')&&c.url.endsWith('/usage')).map(c=>c.url.split('/').at(-2))
+    assert.deepEqual(ids(),['72']);assert.deepEqual(predictions(),['7d 额度预测 1.0M · $100.00'])
+    const intent=widgetTree.find(n=>n?.props?.intent?.name==='RefreshUsageIntent').props.intent
+    assert.deepEqual({...intent.params},{positions:'2'},'intent passes neither raw parameter nor account details')
+    used++;n=calls.length;await click();assert.deepEqual(ids(),['72']);assert.equal(predictions().length,1)
+    assert.equal(storage.get(key).entries[0].data.sevenDay.used,18)
+    assert.ok(!JSON.stringify(storage.get(key)).includes('example.test'))
+    console.log('PASS official + Sub2API: selected slot only, manual and scheduled, stats unavailable')
     kc.clear();storage.clear();for(const [k,v] of oldKC)kc.set(k,v);for(const [k,v] of oldStore)storage.set(k,v)
     Object.assign(scripting.Widget,oldWidget);now=oldNow;handler=oldHandler;states.length=0
     console.log('PASS weekly forecast via settings save + homepage + widget; transient failure, changed percentage and ambiguous identity')

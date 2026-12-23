@@ -1,5 +1,5 @@
 import { Button, Gauge, HStack, VStack, ZStack, Text, Spacer, Image, SVG, RoundedRectangle, Rectangle, GeometryReader, Widget, VirtualNode, modifiers } from "scripting"
-import { tide, tideBanner, quotaTone, accountPlan, isWeeklyOnly, quotaForecast, forecastText, visibleAccounts, cachedLocalWidgetProjection, cachedWidgetUsage, loadUsage, LoadResult, Account, QuotaWindow, UsageData, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd, widgetAccounts, getRefreshMinutes, getWidgetName, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyCheckin, workBuddyBrandImage, antigravityBrandImage, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG } from "./api"
+import { tide, tideBanner, quotaTone, accountPlan, isWeeklyOnly, quotaForecast, forecastText, visibleAccounts, cachedLocalWidgetProjection, cachedWidgetUsage, loadUsage, getSource, refreshWidgetForecasts, LoadResult, Account, QuotaWindow, UsageData, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd, widgetAccounts, getRefreshMinutes, getWidgetName, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyCheckin, workBuddyBrandImage, antigravityBrandImage, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG } from "./api"
 
 import { RefreshUsageIntent } from "./app_intents"
 
@@ -127,9 +127,19 @@ function AccountTitle({ acc, font }: { acc: Account; font: number }) {
   </HStack>
 }
 
+// Pass only visible 1-based positions to the intent, never account IDs, names or raw widget parameters.
+function forecastPositions(data: UsageData): string {
+  const family = String(Widget.family)
+  const count = family === "systemSmall" ? 2 : family === "accessoryRectangular" ? 1 : 4
+  if (!Widget.parameter?.trim()) return count === 4 ? "" : count === 2 ? "1,2" : "1"
+  const selected = widgetAccounts(data.accounts, Widget.parameter).slice(0, count)
+  return selected.map(a => data.accounts.findIndex(item => item.id === a.id) + 1).join(",") || "0"
+}
+
 function RefreshTime({ data }: { data: UsageData }) {
+  const positions = forecastPositions(data)
   // Grow inward from the old footer anchor; keep the visible icon slot and time unchanged.
-  return <Button intent={RefreshUsageIntent(undefined)} buttonStyle="plain">
+  return <Button intent={RefreshUsageIntent(positions ? { positions } : undefined)} buttonStyle="plain">
     <HStack spacing={3} frame={{ width: 60, height: 32, alignment: "bottomTrailing" }}
       contentShape={{ kind: "interaction", shape: "rect" }}>
       <Image systemName="arrow.triangle.2.circlepath" font={9} foregroundStyle={SUB} frame={{ width: 12, height: 12 }} />
@@ -489,8 +499,19 @@ async function run() {
   let fallback = false
   try {
     // Install before invoking any cache/config/network initialization; catch synchronous failures too.
-    const deadline = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), WIDGET_LOAD_BUDGET_MS) })
-    const read = Promise.resolve().then(() => cachedLocalWidgetProjection() ?? loadUsage())
+    let expired = false
+    const deadline = new Promise<null>(resolve => { timer = setTimeout(() => {
+      expired = true
+      resolve(null)
+    }, WIDGET_LOAD_BUDGET_MS) })
+    const readFresh = async () => {
+      const source = getSource(), result = await loadUsage()
+      if (!expired && result.data && Widget.family !== "accessoryCircular" && Widget.family !== "accessoryInline") {
+        await refreshWidgetForecasts(result, source, forecastPositions(result.data), () => !expired).catch(() => {})
+      }
+      return source === getSource() ? result : cachedWidgetUsage()
+    }
+    const read = Promise.resolve().then(() => cachedLocalWidgetProjection() ?? readFresh())
     const result = await Promise.race([read, deadline])
     if (result == null) fallback = true
     r = result ?? { data: null, stale: false, error: null }

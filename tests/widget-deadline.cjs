@@ -141,6 +141,40 @@ async function main(){
     const marker=r.cache('official',789);pending.resolve(quota());await flush()
     assert.equal(r.store.get(keys.official),marker);assert.equal(JSON.parse(r.kc.get('ai_usage_official_oauth_v1'))[0].refresh,'FIXTURE-RELOGIN');assert.equal(r.presented.length,1)
   }
+  // The optional manager lookup is inside the same presentation budget as the quota.
+  {const r=runtime(),pending=deferred(),reset=r.now()/1000+3600,iso=new Date(reset*1000).toISOString()
+    r.configure('parrot');r.handler(url=>{
+      if(url.includes('/stats/summary'))return ok({data:{overall:{total:1,costTicks:0}}})
+      if(url.endsWith('/wham/usage'))return ok({rate_limit:{primary_window:{limit_window_seconds:604800,used_percent:30,reset_at:reset}}})
+      if(url.includes('/oauth/accounts?'))return pending.promise
+      throw Error('unexpected fixture URL')
+    })
+    const job=r.widget.run();await flush();assert.equal(r.calls.filter(c=>c.url.includes('/oauth/accounts?')).length,1)
+    assert.equal(r.presented.length,0);await r.tick(8000);await job
+    assert.equal(r.presented.length,1);assert.equal(r.presented[0].tree.props.data.accounts[0].sevenDay.remainingPercent,70)
+    const key='ai_usage_forecast_official_v1',marker={backend:'parrot',scope:r.api.accountScope('parrot'),entries:[]};r.store.set(key,marker)
+    pending.resolve(ok({data:{items:[{identity:'fixture@example.test',provider:'openai',accountId:'remote',card:{usageSections:[{id:'windows',items:[{label:'7 天',usedPercent:30,resetsAt:iso}]}],weeklyProjection:{tokens:1000}}}]}}))
+    await flush();assert.equal(r.store.get(key),marker,'late forecast never overwrites newer results');assert.equal(r.presented.length,1);assert.equal(r.timers.size,0)
+  }
+  // Sub2API reads /usage only for selected weekly Codex slots; the quota endpoint is distinct.
+  for(const [family,expected] of [['systemSmall',[1,2]],['systemMedium',[1,2,3]],['accessoryRectangular',[1]],['accessoryCircular',[]],['accessoryInline',[]]]){
+    const r=runtime('sub2api',family),reset=r.now()/1000+3600
+    let used=25,offset=0
+    r.handler(url=>{
+      if(url.includes('/accounts?lite'))return ok({code:0,data:{items:[1,2,3,4].map(id=>({id,name:'account '+id,type:'oauth',platform:'openai',status:'active'})),pages:1}})
+      if(url.endsWith('/quota'))return ok({code:0,data:{rate_limit:{primary_window:{limit_window_seconds:604800,used_percent:used,reset_at:reset},...(url.includes('/4/')?{secondary_window:{limit_window_seconds:18000,used_percent:10}}:{})}}})
+      if(url.endsWith('/usage'))return ok({code:0,data:{seven_day:{resets_at:new Date((reset+offset)*1000).toISOString(),window_stats:{tokens:50000,cost:7}}}})
+      throw Error('unexpected fixture URL')
+    })
+    const ids=()=>r.calls.filter(c=>c.url.endsWith('/usage')).map(c=>Number(c.url.split('/').at(-2)))
+    const view=()=>JSON.stringify(r.expand(r.presented.at(-1).tree))
+    await r.widget.run();assert.deepEqual(ids(),expected);assert.equal(view().includes('7d 额度预测 200.0K · $28.00'),!!expected.length)
+    await r.widget.run();assert.deepEqual(ids(),expected,'no new usage reads when cached projections match')
+    if(family==='systemSmall'){
+      used=50;await r.widget.run();assert.match(view(),/7d 额度预测 100.0K · \$14.00/)
+      used=51;offset=60;await r.widget.run();assert.doesNotMatch(view(),/额度预测/)
+    }
+  }
   // Time budget is NOT a cancellation of valid token rotation. Save a late, correctly rotated refresh token.
   {const r=runtime(),pending=deferred();r.cache();const key='ai_usage_official_oauth_v1',old=JSON.parse(r.kc.get(key))[0];old.expiresAt=r.now()-1;r.kc.set(key,JSON.stringify([old]))
     r.handler(url=>url.endsWith('/oauth/token')?pending.promise:quota());const job=r.widget.run();await flush();assert.equal(r.calls.length,1)

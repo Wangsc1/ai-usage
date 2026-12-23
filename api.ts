@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "2.21"
+export const VERSION = "2.22"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -292,7 +292,7 @@ export function widgetAccounts(accounts: Account[], parameter = ""): Account[] {
     // Default follows the complete ordered list, including disabled accounts.
     accounts = accounts.slice(0, 4)
   }
-  // App-only manager lookups are never repeated by the widget. Attach a matching local snapshot after selection.
+  // Rendering only reads local snapshots. Optional network matching runs before presentation.
   return accounts.some(a => isWeeklyOnly(a) && !a.forecasts) ? withForecasts(accounts, source) : accounts
 }
 
@@ -477,7 +477,7 @@ function subForecasts(a: Account, usage: any): Forecasts {
   return result ? { sevenDay: result } : {}
 }
 
-// Only the app requests extra lookup data. Keep it separate from widget quota snapshots,
+// Keep manager lookups separate from quota snapshots shared with the widget,
 // with no external account names, directory rows, credentials or URLs in local storage.
 const forecastKey = (source: DataSource) => `ai_usage_forecast_${source}_v1`
 type ForecastCache = { backend: StatisticsSource; scope: number; entries: { id: string; provider: string; data: Forecasts }[] }
@@ -527,7 +527,36 @@ async function forecastDirectory(backend: StatisticsSource, read: (path: string)
   }
   return [] // An incomplete directory cannot prove a unique match.
 }
-export async function refreshAppForecasts(accounts: Account[], source: DataSource, active: () => boolean, single = false) {
+function shareWidgetSnapshot(source: DataSource) {
+  const key = localWidgetKey(source)
+  Storage.set(key, Math.max(Storage.get<number>(key) ?? 0, Date.now() + 15000))
+}
+
+// A widget can update a subset, just like a detail refresh. Never replace the
+// full App cache with one widget's slots or start a local-only window on a timer.
+export async function refreshWidgetForecasts(result: LoadResult, source: DataSource, positions: string,
+  active: () => boolean, manual = false) {
+  if (!result.data || (result.stale && !result.partialRefresh) || !active() || source !== getSource()) return
+  const accounts = result.data.accounts
+  const selected = widgetAccounts(accounts, positions)
+  const weekly = selected.filter(a => isWeeklyOnly(a) && !a.readError && liveWeek(a.sevenDay))
+  if (!weekly.length) return
+  if (source === "parrot") {
+    // The full Parrot read already includes per-account window statistics.
+    if (manual) shareWidgetSnapshot(source)
+    return
+  }
+  // widgetAccounts includes the last projection, even if it is now invalid.
+  // Match using the fresh, unmodified response, not the attached cached copy.
+  const missing = new Set(weekly.filter(a => !quotaForecast(a)).map(a => a.id))
+  const targets = accounts.filter(a => missing.has(a.id) && !a.forecasts)
+  const scope = accountScope(source), stats = getStatisticsSource()
+  const current = () => active() && source === getSource() && scope === accountScope(source) && stats === getStatisticsSource()
+  if (targets.length) await refreshAppForecasts(targets, source, current, true)
+  if (manual && current()) shareWidgetSnapshot(source)
+}
+
+export async function refreshAppForecasts(accounts: Account[], source: DataSource, active: () => boolean, partial = false) {
   if (source === "parrot" || !active()) return
   const official = source === "official", backend = official ? getStatisticsSource() : "sub2api"
   const scope = accountScope(backend), rev = officialIdentityRevision, sourceRev = officialRenewalScope
@@ -596,18 +625,15 @@ export async function refreshAppForecasts(accounts: Account[], source: DataSourc
   } catch { /* Unsupported directory or missing permission: no cross-account fallback. */ }
   finally {
     if (valid()) {
-      const kept = single || interrupted.size ? forecastCache(source, backend).filter(e => {
+      const kept = partial || interrupted.size ? forecastCache(source, backend).filter(e => {
         const a = accounts.find(item => item.id === e.id)
-        if (!a) return single
+        if (!a) return partial
         return interrupted.has(e.id) && a.provider === e.provider && !!quotaForecast({ ...a, forecasts: e.data })
       }) : []
       Storage.set(forecastKey(source), { backend, scope, entries: [...kept, ...entries] })
       // A reload issued immediately by the App must not fetch a second, newer quota
       // before the widget can display the just-matched forecast. Keep manual refresh live.
-      if (!single && (entries.length || kept.length) && accounts.some(isWeeklyOnly)) {
-        const key = localWidgetKey(source)
-        Storage.set(key, Math.max(Storage.get<number>(key) ?? 0, Date.now() + 15000))
-      }
+      if (!partial && (entries.length || kept.length) && accounts.some(isWeeklyOnly)) shareWidgetSnapshot(source)
     }
   }
 }
