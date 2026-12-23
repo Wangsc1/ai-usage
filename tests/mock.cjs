@@ -1944,10 +1944,14 @@ async function main() {
       }
       const bottom={regions:'container',edges:'bottom'}
       assert.deepEqual({...home.props.ignoresSafeArea},bottom,'home scroll viewport reaches bottom, not keyboard or top')
-      const paper=home.props.background
-      assert.equal(home.props.scrollContentBackground,'hidden');assert.equal(paper.type,'Rectangle')
-      assert.deepEqual({...paper.props.fill},{light:'#F0F4F6',dark:'#0E161C'})
-      assert.deepEqual({...paper.props.ignoresSafeArea},bottom)
+      for(const page of [home,home.props.toolbar.topBarTrailing.props.destination]){
+        const {background:paper,toolbarBackground:bar,toolbarBackgroundVisibility:visibility}=page.props
+        assert.equal(page.props.scrollContentBackground,'hidden');assert.equal(paper.type,'Rectangle')
+        assert.deepEqual({...paper.props.fill},{light:'#F0F4F6',dark:'#0E161C'})
+        assert.deepEqual({...paper.props.ignoresSafeArea},{regions:'container',edges:'vertical'})
+        assert.equal(bar.style,paper.props.fill);assert.deepEqual([...bar.bars],['navigationBar'])
+        assert.equal(visibility.visibility,'visible');assert.deepEqual([...visibility.bars],['navigationBar'])
+      }
       for(const k of ['safeAreaInset','overlay','padding'])assert.equal(home.props[k],undefined,'no fixed bottom strip')
       const settings=home.props.toolbar.topBarTrailing
       assert.equal(settings.props.destination.props.ignoresSafeArea,undefined)

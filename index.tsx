@@ -65,6 +65,17 @@ const SOFT_BG = {
 } as const
 const quotaColor = quotaTone
 const banner = tideBanner(0)
+// Extend only the backdrop behind the status bar; the native navigation controls
+// and the first row keep their system insets in both color schemes.
+function pageSurface() {
+  const bars: ["navigationBar"] = ["navigationBar"]
+  return {
+    scrollContentBackground: "hidden" as const,
+    background: <Rectangle fill={tide.paper} ignoresSafeArea={{ regions: "container", edges: "vertical" }} />,
+    toolbarBackground: { style: tide.paper, bars },
+    toolbarBackgroundVisibility: { visibility: "visible" as const, bars },
+  }
+}
 const rowPaper = () => <Rectangle fill={tide.card} />
 const separatedCard = () => <VStack padding={{ vertical: 5 }}><RoundedRectangle cornerRadius={19} fill={tide.card} /></VStack>
 
@@ -500,7 +511,7 @@ function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: 
   }
   const sourceLabel = source === "official" ? "官方直连" : source === "sub2api" ? "Sub2API" : "Parrot"
   const plan = accountPlan(detailAccount)
-  return <Form scrollContentBackground="hidden" background={tide.paper} tint={ACCENT} navigationTitle="账号详情" navigationBarTitleDisplayMode="inline"
+  return <Form {...pageSurface()} tint={ACCENT} navigationTitle="账号详情" navigationBarTitleDisplayMode="inline"
     onAppear={detailAppeared} onDisappear={detailDisappeared}
     toolbar={{ primaryAction: <Button title={refreshing ? "刷新中…" : "刷新"} systemImage="arrow.clockwise" disabled={refreshing || loadingCards} action={refresh} /> }}>
     <Section listRowBackground={rowPaper()}>
@@ -1175,7 +1186,7 @@ function SettingsView() {
   }
 
   const preferences = <Form navigationTitle="设置" navigationBarTitleDisplayMode="inline"
-    scrollContentBackground="hidden" background={tide.paper} tint={ACCENT}>
+    {...pageSurface()} tint={ACCENT}>
       <Section listRowBackground={rowPaper()} header={<Text>数据来源</Text>}>
         <Picker
           label={<SettingControlLabel icon="person.2" title="账号来源" fgColor={ACCENT} bgColor={SOFT_BG.blue} />}
@@ -1276,8 +1287,7 @@ function SettingsView() {
   const bottomEdge = { regions: "container", edges: "bottom" } as const
   const showAddAccount = !dsAdding && (!claude || claude.manual && !busy) && !codexBrowser && !workbuddy && !wbPreparing && !agBrowser
   return <NavigationStack>
-    <Form scrollContentBackground="hidden" tint={ACCENT} ignoresSafeArea={bottomEdge}
-      background={<Rectangle fill={tide.paper} ignoresSafeArea={bottomEdge} />}
+    <Form {...pageSurface()} tint={ACCENT} ignoresSafeArea={bottomEdge}
       // The editing list owner must receive the binding, not only its child Section.
       environments={source === "official" && loginRows && officialEditMode ? { editMode: officialEditMode } : undefined}
       navigationDestination={{
