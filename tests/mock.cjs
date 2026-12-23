@@ -403,10 +403,19 @@ async function main() {
     }
   }
   scripting.Widget.displaySize={width:358,height:376}
-  for(const remaining of [null,0,1,20,21,50,51,60,100]){
+  for(const [values,light,dark] of [
+    [[null,0],'#60737D','#A7BAC3'],[[0.1,1,10,19.99],'#C3383E','#FF7979'],
+    [[20,30,49.99],'#D47B18','#F7B564'],[[50,60,79.99],'#4175DF','#8EAFFF'],
+    [[80,90,100],'#079988','#4DDAC0']
+  ])for(const remaining of values){
+    const pct=Percent({value:remaining,height:11})
+    assert.deepEqual({...pct.props.foregroundStyle},{light,dark})
     const cells=expand(SegBar({remaining,count:20,height:5})).filter(x=>x.type==='RoundedRectangle');assert.equal(cells.length,20)
-    const lit=Math.round((remaining??0)/5),head=remaining<=20?'#D47B18':remaining<=50?'#4175DF':'#079988'
-    for(const [i,c] of cells.entries()){assert.equal(c.props.frame.height,5);assert.equal(c.props.fill.light,i<lit?head:'#E5ECEE')}
+    const lit=Math.round((remaining??0)/5)
+    for(const [i,c] of cells.entries()){
+      assert.equal(c.props.frame.height,5)
+      assert.deepEqual({...c.props.fill},i<lit?{light,dark}:{light:'#E5ECEE',dark:'#32454E'})
+    }
   }
   const largeContainer=largeTree.find(x=>x.type==='VStack'&&x.props.children?.[0]?.type?.name==='PeriodStats')
   assert.ok(largeContainer);assert.equal(largeContainer.props.spacing,8)

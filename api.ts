@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "2.16"
+export const VERSION = "2.17"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -1032,11 +1032,12 @@ export const tide = {
   paper: tone("#F0F4F6", "#0E161C"), card: tone("#FFFFFF", "#19252E"),
   soft: tone("#F1F5F6", "#23323C"), accent: tone("#007D70", "#5DE1C6"), tint: tone("#E1F6F1", "#153E3D"),
   high: tone("#079988", "#4DDAC0"), mid: tone("#4175DF", "#8EAFFF"), low: tone("#D47B18", "#F7B564"),
+  critical: tone("#C3383E", "#FF7979"),
   track: tone("#E5ECEE", "#32454E"), rule: tone("#DFE8EB", "#31434D"),
 }
 export function quotaTone(value: number | null) {
   return value == null || !Number.isFinite(value) || value === 0 ? tide.secondary
-    : value <= 20 ? tide.low : value <= 50 ? tide.mid : tide.high
+    : value >= 80 ? tide.high : value >= 50 ? tide.mid : value >= 20 ? tide.low : tide.critical
 }
 export function tideBanner(radius: number) {
   const lines = Array.from({ length: 24 }, (_, i) =>
