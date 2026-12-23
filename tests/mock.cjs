@@ -247,6 +247,10 @@ async function main() {
   for(const compact of [false,true]){
     const stats=PeriodStats({columns:exampleColumns,compact})
     assert.deepEqual(checkStatsLayout(expand(stats),6),[exampleToday,exampleMonth])
+    for(const period of [exampleToday,exampleMonth])for(const [i,amount] of period.entries()){
+      const value=expand(stats).find(n=>n.type==='Text'&&n.props.children===amount)
+      assert.equal(value.props.font,(compact?9:10.5)-(i===5?1:0))
+    }
     if(!compact)assert.match(stats.props.background.props.code,/linearGradient/)
     else assert.equal(stats.props.background,undefined)
   }
@@ -522,6 +526,10 @@ async function main() {
     const small=expand(Root({data:input,stale:false,error:null})).find(x=>x.props?.children?.type?.name==='SmallStats')?.props.children
     assert.ok(small)
     assert.deepEqual(rows,checkStatsLayout(expand(small),4))
+    for(const section of [statsTree,expand(small)]){
+      const costs=section.filter(n=>n.type==='Text'&&String(n.props.children).startsWith('$'))
+      assert.equal(costs.length,2);assert.ok(costs.every(n=>n.props.font===10&&n.props.fontWeight==='bold'))
+    }
     assert.ok(!statsTree.some(x=>x.type==='GeometryReader'))
     assert.equal(cells[0].props.padding.bottom,7)
     assert.equal(statsTree[0].type,'VStack');assert.equal(statsTree[0].props.frame.maxWidth,'infinity')
@@ -1419,7 +1427,7 @@ async function main() {
     assert.deepEqual([l.n,l.icon,l.name],[(api.sortAccounts(listRecords,'official').findIndex(r=>r.id===a.id)+1)+'.',a.provider==='claude'?'claude':'codex',a.provider==='claude'?(a.email||'邮箱未提供'):a.name])
     assert.equal(text.props.action,undefined);assert.equal(text.props.onTapGesture,undefined);assert.equal(row.props.action,undefined)
     assert.equal(text.props.lineLimit,undefined);assert.equal(text.props.fixedSize.vertical,true);assert.equal(text.props.minScaleFactor,0.78)
-    assert.equal(row.props.trailingSwipeActions.allowsFullSwipe,false);assert.equal(row.props.trailingSwipeActions.actions.length,1);const del=row.props.trailingSwipeActions.actions[0];assert.equal(del.props.title,'删除');assert.equal(del.props.role,'destructive');assert.equal(del.props.disabled,false);assert.equal(row.props.onTapGesture,undefined)
+    assert.equal(row.props.trailingSwipeActions.allowsFullSwipe,false);assert.equal(row.props.trailingSwipeActions.actions.length,1);const del=row.props.trailingSwipeActions.actions[0];assert.equal(del.props.title,'删除');assert.equal(del.props.role,'destructive');assert.equal(del.props.tint,'systemRed');assert.equal(del.props.disabled,false);assert.equal(row.props.onTapGesture,undefined)
   }
   assert.ok(!exitUI.some(x=>x.type==='Button'&&x.props.title?.startsWith('退出 ')))
   // Long complete email stays in the label; wrapping is allowed and never squeezes away button text.

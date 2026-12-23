@@ -179,7 +179,7 @@ function PeriodStats({ columns, compact = false }: { columns: StatColumn[]; comp
     {[{ label: "", today: "今日", month: "本月" }, ...columns].map((c, i) => <VStack key={String(i)} alignment={i ? "trailing" : "leading"} spacing={4}
       frame={i ? { maxWidth: "infinity" } : { width: 23 }}>
       <Text font={label} foregroundStyle={heading} lineLimit={1} opacity={i ? 1 : 0}>{c.label || "日"}</Text>
-      {[c.today, c.month].map((v,j) => <Text key={String(j)} font={i ? value : label} fontWeight="semibold" monospacedDigit
+      {[c.today, c.month].map((v,j) => <Text key={String(j)} font={i === 0 ? label : i === columns.length ? value - 1 : value} fontWeight="semibold" monospacedDigit
         lineLimit={1} minScaleFactor={0.58} foregroundStyle={ink}>{v}</Text>)}
     </VStack>)}
   </HStack>
@@ -195,7 +195,7 @@ function SmallStats({ data, medium = false }: { data: UsageData; medium?: boolea
       <Rectangle fill={key === "today" ? tide.high : SUB} frame={{ width: 2.5, height: 8 }} />
       <Text font={9} fontWeight="semibold" foregroundStyle={FG}>{key === "today" ? "今日" : "本月"}</Text>
       <Spacer minLength={1} />
-      <Text font={11} fontWeight="bold" monospacedDigit foregroundStyle={FG} lineLimit={1} minScaleFactor={0.72}>{columns[5][key]}</Text>
+      <Text font={10} fontWeight="bold" monospacedDigit foregroundStyle={FG} lineLimit={1} minScaleFactor={0.72}>{columns[5][key]}</Text>
     </HStack>
     <HStack spacing={4}>
       {columns.slice(2, 5).map(c => <HStack key={c.label} spacing={2}>

@@ -185,12 +185,13 @@ function forecastDetails(f: QuotaForecast) {
   return metrics
 }
 
-// Draw only numeric geometry; email, aliases and provider data stay in native Text nodes.
+// Anchor the countdown to the bottom of the taller percentage row.
+const HOME_QUOTA_GAP = 4
 function MiniQuotaBlock({ label, remaining, resetsAt, fmt, muted = false }: { label: string; remaining: number | null; resetsAt: string | null; fmt: (iso: string | null) => string; muted?: boolean }) {
   const countdown = fmt(resetsAt)
   const showReset = countdown !== "--"
-  return <VStack alignment="leading" spacing={4} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
-    <HStack spacing={3}>
+  return <VStack alignment="leading" spacing={HOME_QUOTA_GAP} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
+    <HStack alignment="bottom" spacing={3}>
       <Text font={11} fontWeight="semibold" monospaced foregroundStyle={SUB} lineLimit={1}>{label}</Text>
       {showReset ? <Text font={10} monospacedDigit foregroundStyle={SUB} minScaleFactor={0.72} lineLimit={1}>{`· ${countdown}`}</Text> : null}
       <Spacer minLength={1} />
@@ -242,9 +243,8 @@ function AccountDashboardMeta({ acc }: { acc?: Account }) {
   }
   if (acc && (acc.fiveHour?.remainingPercent != null || acc.sevenDay?.remainingPercent != null)) {
     const prediction = quotaForecast(acc)
-    // The 11pt prediction has 1pt less visible inset than the quota header above the bar.
-    return <VStack alignment="leading" spacing={prediction ? 5 : 4}>
-      <HStack spacing={14}>
+    return <VStack alignment="leading" spacing={HOME_QUOTA_GAP}>
+      <HStack alignment="bottom" spacing={14}>
         {!isWeeklyOnly(acc) ? <MiniQuotaBlock label="5h" remaining={acc.fiveHour?.remainingPercent ?? null} resetsAt={acc.fiveHour?.resetsAt ?? null} fmt={fmtReset} muted={exhausted} /> : null}
         <MiniQuotaBlock label="7d" remaining={acc.sevenDay?.remainingPercent ?? null} resetsAt={acc.sevenDay?.resetsAt ?? null} fmt={fmtResetDays} muted={exhausted} />
       </HStack>
@@ -1144,7 +1144,7 @@ function SettingsView() {
     const epoch = auth.epoch
     const deleteDisabled = busy || !!claude || !!codexBrowser || !!workbuddy || !!agBrowser
     return <HStack key={a.id} listRowSeparator="hidden" listRowBackground={separatedCard()} trailingSwipeActions={officialRemovalActive ? undefined : { allowsFullSwipe: false, actions: [
-          <Button title="删除" role="destructive" disabled={deleteDisabled} action={async () => {
+          <Button title="删除" role="destructive" tint="systemRed" disabled={deleteDisabled} action={async () => {
           if (deleteDisabled || officialRemoval.pending || officialSwipeRevision !== officialRemoval.revision
             || !auth.alive || auth.running || auth.epoch !== epoch || getSource() !== "official"
             || (typeof accountIdentityRevision === "function" && accountIdentityRevision(a.id) !== identity)
