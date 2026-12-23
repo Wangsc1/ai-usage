@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '2.25')
+assert.equal(api.VERSION, '2.26')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -165,7 +165,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
     assert.equal(bg.type, 'Image'); assert.equal(bg.props.resizable, true); assert.equal(bg.props.renderingMode, 'original')
     const png = Buffer.from(bg.props.image.base64, 'base64')
     assert.equal(png.readUInt32BE(16), 1110); assert.equal(png.readUInt32BE(20), 402)
-    assert.equal(require('node:crypto').createHash('sha256').update(png).digest('hex'), 'ec9e4b450db2c856fea4fdea297683f3bb417e5242b803c5fba217415da2dcd5')
+    assert.equal(require('node:crypto').createHash('sha256').update(png).digest('hex'), 'e411a16412ade7c56da874ba6bd074537485c5937d544e86fc725120b444b79e')
   }
   assert.ok(emptyHero.includes('暂未缓存') && !emptyHero.includes('$0.0'))
   // Only the footer owns the clock. Do not merge unrelated cache times, even on different dates.
@@ -366,7 +366,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 2.25 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 2.26 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')
