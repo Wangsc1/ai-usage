@@ -99,7 +99,8 @@ function pageSurface() {
   }
 }
 const rowPaper = () => <Rectangle fill={tide.card} />
-const separatedCard = () => <VStack padding={{ vertical: 5 }}><RoundedRectangle cornerRadius={19} fill={tide.card} /></VStack>
+const ACCOUNT_CARD_INSET = 5
+const separatedCard = () => <VStack padding={{ vertical: ACCOUNT_CARD_INSET }}><RoundedRectangle cornerRadius={19} fill={tide.card} /></VStack>
 
 function isAccountExhausted(acc?: Account): boolean {
   if (!acc) return false
@@ -1334,6 +1335,9 @@ function SettingsView() {
   // Keep the Form's normal trailing content margin and the keyboard safe area.
   const bottomEdge = { regions: "container", edges: "bottom" } as const
   const showAddAccount = !dsAdding && (!claude || claude.manual && !busy) && !codexBrowser && !workbuddy && !wbPreparing && !agBrowser
+  // The next account supplies the other half of the 10pt inter-card gap.
+  const addInset = showAddAccount && sortedLogins.length && !claude && !browserError &&
+    !(loginProvider === "claude" && (claudeCooling || claudeProgress)) ? { bottom: ACCOUNT_CARD_INSET } : undefined
   return <NavigationStack>
     <Form {...pageSurface()} tint={ACCENT} ignoresSafeArea={bottomEdge}
       // The editing list owner must receive the binding, not only its child Section.
@@ -1371,9 +1375,11 @@ function SettingsView() {
           setSortUI({ editing: next.isEditing, failed: false })
         } catch { setSortUI({ editing: false, failed: true }) }
       }} /> : <EditButton /> : null}</HStack>}>
-        <HStack frame={{ maxWidth: "infinity" }}
+        <HStack frame={{ maxWidth: "infinity" }} padding={addInset}
           listRowSeparator={showAddAccount ? "hidden" : undefined}
-          listRowBackground={showAddAccount ? <RoundedRectangle cornerRadius={30} fill={C("secondarySystemGroupedBackground", tide.card.dark)} /> : undefined}>
+          listRowBackground={showAddAccount ? <VStack padding={addInset}>
+            <RoundedRectangle cornerRadius={30} fill={C("secondarySystemGroupedBackground", tide.card.dark)} />
+          </VStack> : undefined}>
           {showAddAccount
             ? <Button title={"添加账号"} systemImage="plus.circle.fill" action={addOfficial} disabled={busy || (loginProvider === "claude" && claudeCooling)} />
             : <Text foregroundStyle="secondaryLabel">{loginProvider === "deepseek" ? "API Key" : "授权进行中"}</Text>}

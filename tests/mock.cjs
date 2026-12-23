@@ -1949,10 +1949,15 @@ async function main() {
       if(selected==='official'){
         const add=ui.find(n=>n?.type==='HStack'&&n.props.children?.[0]?.props?.title==='添加账号')
         assert.ok(add);assert.equal(add.props.listRowSeparator,'hidden')
-        assert.equal(add.props.listRowBackground.type,'RoundedRectangle')
-        assert.equal(add.props.listRowBackground.props.cornerRadius,30)
-        assert.equal(add.props.listRowBackground.props.fill.light,'secondarySystemGroupedBackground')
-        assert.equal(add.props.listRowBackground.props.fill.dark,api.tide.card.dark)
+        const bg=add.props.listRowBackground, shape=bg.props.children
+        assert.equal(bg.type,'VStack');assert.equal(shape.type,'RoundedRectangle')
+        assert.equal(shape.props.cornerRadius,30)
+        assert.equal(shape.props.fill.light,'secondarySystemGroupedBackground')
+        assert.equal(shape.props.fill.dark,api.tide.card.dark)
+        const first=ui.find(n=>n?.props?.trailingSwipeActions)
+        assert.ok(first);const inset=first.props.listRowBackground.props.padding.vertical
+        assert.equal(inset,5);assert.equal(bg.props.padding.bottom+inset,10)
+        assert.equal(add.props.padding.bottom,bg.props.padding.bottom,'extra spacing must not shrink the add card')
         assert.equal(add.props.children[2].type,'Picker')
       }
       const bottom={regions:'container',edges:'bottom'}
