@@ -506,8 +506,9 @@ async function run() {
     }, WIDGET_LOAD_BUDGET_MS) })
     const readFresh = async () => {
       const source = getSource(), result = await loadUsage()
-      if (!expired && result.data && Widget.family !== "accessoryCircular" && Widget.family !== "accessoryInline") {
-        await refreshWidgetForecasts(result, source, forecastPositions(result.data), () => !expired).catch(() => {})
+      if (!expired && result.data) {
+        const positions = Widget.family === "accessoryCircular" || Widget.family === "accessoryInline" ? null : forecastPositions(result.data)
+        await refreshWidgetForecasts(result, source, positions, () => !expired).catch(() => {})
       }
       return source === getSource() ? result : cachedWidgetUsage()
     }

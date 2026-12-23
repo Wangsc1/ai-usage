@@ -27,7 +27,7 @@ function load(name) {
   let code = fs.readFileSync(name === 'renewal-fresh-api.ts' ? path.join(root,'api.ts') : name === 'background-baseline-api.ts' ? path.join(path.dirname(process.env.BACKGROUND_BASELINE_PATH),'api.ts') : name === 'background-baseline.tsx' ? process.env.BACKGROUND_BASELINE_PATH : name === 'gradient-baseline.tsx' ? process.env.GRADIENT_BASELINE_PATH : name === 'pre-accessory-widget.tsx' ? process.env.PRE_ACCESSORY_WIDGET_PATH : name === 'baseline-widget.tsx' ? process.env.BASELINE_WIDGET_PATH : path.join(root,name),'utf8')
   if (name === 'widget.tsx') code = code.replace(/\nrun\(\)\s*$/, '\nexport { ProviderIcon, Root, PeriodStats, SegBar, Percent, smallRegionLayout, AccountTitle, mediumTwoLayout, BalanceRows, run as runWidget }')
   if (name === 'background-baseline.tsx' || name === 'baseline-widget.tsx' || name === 'gradient-baseline.tsx' || name === 'pre-accessory-widget.tsx') code = code.replace(/\nrun\(\)\s*$/, '\nexport { Root }')
-  if (name === 'index.tsx') code = code.replace(/\nrun\(\)\s*$/, '\nexport { SettingsView, WidgetNamePage, presentIsolatedAuthorization, AccountLine, run as runApp }')
+  if (name === 'index.tsx') code = code.replace(/\nrun\(\)\s*$/, '\nexport { AccountCacheSections, SettingsView, WidgetNamePage, presentIsolatedAuthorization, AccountLine, run as runApp }')
   const out = ts.transpileModule(code, { fileName:name, compilerOptions: {target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,jsxImportSource:'scripting'}, reportDiagnostics:true })
   assert.equal((out.diagnostics || []).filter(x=>x.category===ts.DiagnosticCategory.Error).length,0,name+' syntax')
   const req = n => n === 'scripting' ? scripting : n === 'scripting/jsx-runtime' ? {jsx,jsxs:jsx,Fragment:'Fragment'} : name === 'background-baseline.tsx' && n === './api' ? load('background-baseline-api.ts') : load(n.replace('./','') + (fs.existsSync(path.join(root,n.replace('./','')+'.tsx'))?'.tsx':'.ts'))
@@ -2981,11 +2981,11 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
     const iso=t=>new Date(t*1000).toISOString(),stats={promptTokens:90000000,outputTokens:3000000,costTicks:500000000000}
     const card={usageSections:[{id:'windows',items:[{label:'7 天',usedPercent:10,resetsAt:iso(reset)}]}],windowStats:{sevenDay:{since:iso(reset-604800),stats}}}
     const row={provider:'openai',accountId:'openai:remote',identity:name,card}
-    let offline=false,widgetTree=[],duplicate=false,used=10
+    let offline=false,widgetTree=[],duplicate=false,used=10,fiveUsed=null
     handler=async(u,o)=>{
       if(u.endsWith('/auth/sessions'))return resp(201,{data:{credential:'combined-session'}})
       if(u.includes('/stats/summary'))return resp(200,{data:{overall:{total:23,inputTokens:12,outputTokens:34,cacheReadTokens:0,cacheCreationTokens:0,costTicks:500000000000}}})
-      if(u.endsWith('/wham/usage'))return resp(200,{plan_type:'prolite',rate_limit:{primary_window:{limit_window_seconds:604800,used_percent:used,reset_at:reset}},rate_limit_reset_credits:{available_count:0}})
+      if(u.endsWith('/wham/usage'))return resp(200,{plan_type:'prolite',rate_limit:{primary_window:{limit_window_seconds:604800,used_percent:used,reset_at:reset},secondary_window:fiveUsed==null?null:{limit_window_seconds:18000,used_percent:fiveUsed,reset_at:reset-419000}},rate_limit_reset_credits:{available_count:0}})
       if(u.includes('/oauth/accounts?pageSize=50'))return offline?resp(503):resp(200,{data:{items:duplicate?[row,{...row,accountId:'other'}]:[row]}})
       throw Error('unexpected fixture URL')
     }
@@ -3029,6 +3029,28 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
     used++;await refresh();assert.ok(!shows(render())&&!shows(widgetTree),'never use previous totals at another percentage')
     offline=false;await refresh();assert.ok(render().some(n=>typeof n==='string'&&n.includes('845.5M')))
     duplicate=true;await refresh();assert.ok(!render().concat(widgetTree).some(n=>typeof n==='string'&&n.includes('845.5M')))
+    // A changed 7d window on a dual account must remain visible in BOTH App views,
+    // even though the widget itself shows only 5h + 7d bars.
+    const checkDual=amount=>{
+      const a=api.managementAccounts().find(a=>a.id===id)
+      assert.equal(a.fiveHour.usedPercent,fiveUsed);assert.equal(a.sevenDay.usedPercent,used)
+      const detail=expand(load('index.tsx').AccountCacheSections({account:a,source:'official'}))
+      for(const tree of [render(),detail]){
+        assert.ok(tree.includes('7d 额度预测 '+amount),amount)
+        assert.ok(!tree.some(x=>typeof x==='string'&&x.includes('5h 额度预测')))
+      }
+      assert.deepEqual(predictions(),[])
+    }
+    duplicate=false;fiveUsed=16;used=10;n=calls.length;await refresh();checkDual('930.0M · $500.00')
+    assert.equal(calls.slice(n).filter(c=>c.url.endsWith('/wham/usage')).length,1,'dual-only home refresh shares the same snapshot')
+    used=11;n=calls.length;await click();checkDual('845.5M · $454.55');assert.equal(lookups(n),1)
+    assert.ok(widgetTree.includes('5h')&&widgetTree.includes('7d'))
+    now+=16000;used=12;n=calls.length;await scripting.Widget.reloadAll();checkDual('775.0M · $416.67');assert.equal(lookups(n),1)
+    fiveUsed=0;n=calls.length;await click();checkDual('775.0M · $416.67');assert.equal(lookups(n),0,'only 5h changed')
+    now+=16000;scripting.Widget.parameter='3';used=15;n=calls.length;await scripting.Widget.reloadAll()
+    checkDual('620.0M · $333.33');assert.equal(lookups(n),1,'off-widget App forecast follows the shared quota cache')
+    scripting.Widget.parameter='';fiveUsed=null
+    console.log('PASS dual App home and detail: manual, scheduled, unselected, depleted 5h, no widget forecast')
     // Official accounts + Sub2API. A custom widget has a different order than the App.
     api.saveSub2APIConfig('https://weekly-sub.fixture.invalid','mock-admin','Asia/Shanghai')
     api.saveStatisticsSource('sub2api');now+=16000

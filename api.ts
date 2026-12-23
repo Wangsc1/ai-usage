@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "2.22"
+export const VERSION = "2.23"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -534,26 +534,31 @@ function shareWidgetSnapshot(source: DataSource) {
 
 // A widget can update a subset, just like a detail refresh. Never replace the
 // full App cache with one widget's slots or start a local-only window on a timer.
-export async function refreshWidgetForecasts(result: LoadResult, source: DataSource, positions: string,
+export async function refreshWidgetForecasts(result: LoadResult, source: DataSource, positions: string | null,
   active: () => boolean, manual = false) {
   if (!result.data || (result.stale && !result.partialRefresh) || !active() || source !== getSource()) return
   const accounts = result.data.accounts
-  const selected = widgetAccounts(accounts, positions)
-  const weekly = selected.filter(a => isWeeklyOnly(a) && !a.readError && liveWeek(a.sevenDay))
-  if (!weekly.length) return
+  // Every full quota read updates the App's accounts, not just this widget's slots.
+  // Refresh selected accounts first, then maintain existing dual-window App forecasts
+  // even when a different widget caused the quota change. Never guess a new ratio.
+  const selected = new Set(positions == null ? [] : widgetAccounts(accounts, positions).map(a => a.id))
+  const candidates = withForecasts(accounts, source).filter(a => !a.readError && liveWeek(a.sevenDay) &&
+    (selected.has(a.id) || (!isWeeklyOnly(a) && a.forecasts?.sevenDay)))
+  if (!candidates.length) return
+  const needsSnapshot = (list: Account[]) => list.some(a => isWeeklyOnly(a) || !!a.forecasts?.sevenDay)
   if (source === "parrot") {
     // The full Parrot read already includes per-account window statistics.
-    if (manual) shareWidgetSnapshot(source)
+    if (manual && needsSnapshot(candidates)) shareWidgetSnapshot(source)
     return
   }
-  // widgetAccounts includes the last projection, even if it is now invalid.
-  // Match using the fresh, unmodified response, not the attached cached copy.
-  const missing = new Set(weekly.filter(a => !quotaForecast(a)).map(a => a.id))
+  // Only attach cache entries for comparison; match using fresh quota responses.
+  const missing = new Set(candidates.filter(a => !quotaForecast(a)).map(a => a.id))
   const targets = accounts.filter(a => missing.has(a.id) && !a.forecasts)
+    .sort((a, b) => Number(selected.has(b.id)) - Number(selected.has(a.id)))
   const scope = accountScope(source), stats = getStatisticsSource()
   const current = () => active() && source === getSource() && scope === accountScope(source) && stats === getStatisticsSource()
   if (targets.length) await refreshAppForecasts(targets, source, current, true)
-  if (manual && current()) shareWidgetSnapshot(source)
+  if (manual && current() && (needsSnapshot(candidates) || needsSnapshot(withForecasts(targets, source)))) shareWidgetSnapshot(source)
 }
 
 export async function refreshAppForecasts(accounts: Account[], source: DataSource, active: () => boolean, partial = false) {
@@ -633,7 +638,7 @@ export async function refreshAppForecasts(accounts: Account[], source: DataSourc
       Storage.set(forecastKey(source), { backend, scope, entries: [...kept, ...entries] })
       // A reload issued immediately by the App must not fetch a second, newer quota
       // before the widget can display the just-matched forecast. Keep manual refresh live.
-      if (!partial && (entries.length || kept.length) && accounts.some(isWeeklyOnly)) shareWidgetSnapshot(source)
+      if (!partial && (entries.length || kept.length)) shareWidgetSnapshot(source)
     }
   }
 }

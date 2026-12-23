@@ -156,8 +156,8 @@ async function main(){
     pending.resolve(ok({data:{items:[{identity:'fixture@example.test',provider:'openai',accountId:'remote',card:{usageSections:[{id:'windows',items:[{label:'7 天',usedPercent:30,resetsAt:iso}]}],weeklyProjection:{tokens:1000}}}]}}))
     await flush();assert.equal(r.store.get(key),marker,'late forecast never overwrites newer results');assert.equal(r.presented.length,1);assert.equal(r.timers.size,0)
   }
-  // Sub2API reads /usage only for selected weekly Codex slots; the quota endpoint is distinct.
-  for(const [family,expected] of [['systemSmall',[1,2]],['systemMedium',[1,2,3]],['accessoryRectangular',[1]],['accessoryCircular',[]],['accessoryInline',[]]]){
+  // Sub2API reads /usage for selected weekly and dual Codex slots; the quota endpoint is distinct.
+  for(const [family,expected] of [['systemSmall',[1,2]],['systemMedium',[1,2,3,4]],['accessoryRectangular',[1]],['accessoryCircular',[]],['accessoryInline',[]]]){
     const r=runtime('sub2api',family),reset=r.now()/1000+3600
     let used=25,offset=0
     r.handler(url=>{
@@ -170,6 +170,13 @@ async function main(){
     const view=()=>JSON.stringify(r.expand(r.presented.at(-1).tree))
     await r.widget.run();assert.deepEqual(ids(),expected);assert.equal(view().includes('7d 额度预测 200.0K · $28.00'),!!expected.length)
     await r.widget.run();assert.deepEqual(ids(),expected,'no new usage reads when cached projections match')
+    if(family==='systemMedium'){
+      const dual=()=>r.api.managementAccounts().find(a=>a.id==='sub2api:4')
+      assert.equal(r.api.quotaForecast(dual()).tokens,200000)
+      assert.equal(view().split('7d 额度预测').length-1,3,'no fourth forecast in widget')
+      used=50;await r.widget.run();assert.equal(r.api.quotaForecast(dual()).tokens,100000)
+      assert.equal(view().split('7d 额度预测').length-1,3)
+    }
     if(family==='systemSmall'){
       used=50;await r.widget.run();assert.match(view(),/7d 额度预测 100.0K · \$14.00/)
       used=51;offset=60;await r.widget.run();assert.doesNotMatch(view(),/额度预测/)
