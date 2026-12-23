@@ -25,7 +25,7 @@ function load(name) {
   if (modules[name]) return modules[name].exports
   const m = modules[name] = {exports:{}}
   let code = fs.readFileSync(name === 'renewal-fresh-api.ts' ? path.join(root,'api.ts') : name === 'background-baseline-api.ts' ? path.join(path.dirname(process.env.BACKGROUND_BASELINE_PATH),'api.ts') : name === 'background-baseline.tsx' ? process.env.BACKGROUND_BASELINE_PATH : name === 'gradient-baseline.tsx' ? process.env.GRADIENT_BASELINE_PATH : name === 'pre-accessory-widget.tsx' ? process.env.PRE_ACCESSORY_WIDGET_PATH : name === 'baseline-widget.tsx' ? process.env.BASELINE_WIDGET_PATH : path.join(root,name),'utf8')
-  if (name === 'widget.tsx') code = code.replace(/\nrun\(\)\s*$/, '\nexport { ProviderIcon, Root, PeriodStats, SegBar, Percent, smallRegionLayout, AccountTitle, mediumTwoLayout, BalanceRows, run as runWidget }')
+  if (name === 'widget.tsx') code = code.replace(/\nrun\(\)\s*$/, '\nexport { ProviderIcon, Root, PeriodStats, SegBar, Percent, smallRegionLayout, AccountTitle, mediumSummaryLayout, BalanceRows, run as runWidget }')
   if (name === 'background-baseline.tsx' || name === 'baseline-widget.tsx' || name === 'gradient-baseline.tsx' || name === 'pre-accessory-widget.tsx') code = code.replace(/\nrun\(\)\s*$/, '\nexport { Root }')
   if (name === 'index.tsx') code = code.replace(/\nrun\(\)\s*$/, '\nexport { AccountCacheSections, SettingsView, WidgetNamePage, presentIsolatedAuthorization, AccountLine, run as runApp }')
   const out = ts.transpileModule(code, { fileName:name, compilerOptions: {target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,jsxImportSource:'scripting'}, reportDiagnostics:true })
@@ -152,7 +152,7 @@ async function main() {
   assert.ok(!api.widgetAccounts(official.officialCached().accounts).some(a=>a.id===first.id))
   assert.equal(kc.get('parrot_management_key'),'mock-management'); api.saveSource('parrot'); assert.equal(storage.get('ai_usage_selected_accounts_v1')[0],'parrot-account')
   // JSX tree simulation verifies official stats not rendered as zero and unchanged family geometry.
-  const {Root,PeriodStats,SegBar,Percent,smallRegionLayout,AccountTitle,mediumTwoLayout}=load('widget.tsx')
+  const {Root,PeriodStats,SegBar,Percent,smallRegionLayout,AccountTitle,mediumSummaryLayout}=load('widget.tsx')
   scripting.Widget.displaySize={width:358,height:376}
   // Settings account line: HStack[Text '1.', SVG icon, Text name]; returns index text, icon identity and name.
   const iconKey=code=>JSON.stringify(code)
@@ -563,13 +563,30 @@ async function main() {
   }
   proposedStatsWidth=null
   scripting.Widget.family='systemMedium';scripting.Widget.displaySize={width:358,height:170}
-  const findTwo=tree=>{
+  const findSummary=tree=>{
     const grid=tree.find(x=>x.type==='ZStack'&&x.props.frame?.width===330&&x.props.frame?.height===132)
     assert.ok(grid);return {grid,upper:grid.props.children[2].props.children[0],lower:grid.props.children[2].props.children[1]}
   }
+  // One final account, whether by default, explicit position or deduplication: no empty cells.
+  for(const [parameter,input,id] of [['',{...singleData,accounts:[accounts[0]]},'p0'],['2',singleData,'p1'],['3,3,9',singleData,'p2']]){
+    scripting.Widget.parameter=parameter
+    const tree=expand(Root({data:input,error:null})),{grid,upper,lower}=findSummary(tree)
+    assert.equal(grid.props.children[0],null,'no vertical divider')
+    assert.equal(JSON.stringify(grid.props.children[1].props.modifiers.calls),JSON.stringify([['frame',{height:1}],['frame',{maxWidth:'infinity'}]]))
+    assert.deepEqual(checkStatsLayout(expand(upper.props.children),6,7,8,2,0)[0],['100','200','70','17.6%','370','$0.1'])
+    assert.equal(lower.props.children.length,1)
+    const cell=lower.props.children[0].props
+    assert.equal(cell.children.props.acc.id,id);assert.equal(cell.frame.maxWidth,'infinity')
+    assert.equal(cell.padding.leading,0);assert.equal(cell.padding.trailing,0)
+    assert.equal(tree.filter(x=>x.type==='HStack'&&x.props.children?.[0]?.type?.name==='ProviderIcon').length,1)
+    const missing=findSummary(expand(Root({data:{...input,month:null},error:null})))
+    assert.equal(missing.upper.props.children.props.children,'今日/本月统计未提供')
+    assert.equal(missing.lower.props.children[0].props.children.props.acc.id,id)
+  }
+  console.log('PASS medium single: full-width statistics above one full-width account, no vertical divider; default, parameter, dedup and missing stats')
   for(const [parameter,input] of [['',{...singleData,accounts:accounts.slice(0,2)}],['4,2',singleData],['4,x,4,2,9',singleData]]){
     scripting.Widget.parameter=parameter
-    const tree=expand(Root({data:input,stale:false,error:null})),{grid,upper,lower}=findTwo(tree)
+    const tree=expand(Root({data:input,stale:false,error:null})),{grid,upper,lower}=findSummary(tree)
     const selected=Array.from(api.widgetAccounts(input.accounts,parameter),a=>a.id)
     assert.equal(selected.length,2);assert.deepEqual(Array.from(lower.props.children,c=>c.props.children.props.acc.id),selected)
     const vertical=grid.props.children[0];assert.equal(vertical.props.children[0].type,'Spacer');assert.equal(vertical.props.children[0].props.frame.height,66)
@@ -588,7 +605,7 @@ async function main() {
     assert.equal(JSON.stringify(upper.props.children.props.columns),JSON.stringify(largeStats.props.columns))
     scripting.Widget.family='systemMedium'
     for(const missing of [{...input,today:null},{...input,month:null},{...input,today:null,month:null}]){
-      const absent=findTwo(expand(Root({data:missing,stale:false,error:null})))
+      const absent=findSummary(expand(Root({data:missing,stale:false,error:null})))
       assert.equal(absent.upper.props.children.props.children,'今日/本月统计未提供')
       assert.deepEqual(Array.from(absent.lower.props.children,c=>c.props.children.props.acc.id),selected)
       assert.ok(!expand(absent.upper).some(x=>x.type==='GeometryReader'))
@@ -635,7 +652,7 @@ async function main() {
     scripting.Widget.family='systemMedium'
     for(const count of [1,2,3,4]){
       const list=accounts.slice(0,count)
-      const cells=tree=>count===2?findTwo(tree).lower.props.children:findCells(tree).cells
+      const cells=tree=>count<=2?findSummary(tree).lower.props.children:findCells(tree).cells
       const before=cells(render(list))
       for(let i=0;i<count;i++){
         const after=cells(render(list.map((a,j)=>i===j?weekly(a):a)))
@@ -679,7 +696,7 @@ async function main() {
     assert.ok(!render([dual]).includes(prediction));assert.ok(render([dual]).includes('5h'))
     assert.ok(render([{...a,forecasts:{sevenDay:{...forecast,cost:undefined}}}]).includes('7d 额度预测 1.2B'))
     for(const change of [{forecasts:undefined},{readError:'error'},{forecasts:{sevenDay:{...forecast,reset:weekReset-60000}}},{forecasts:{sevenDay:{...forecast,used:25}}}]){
-      const block=expand(findCells(render([{...a,...change}])).cells[0].props.children)
+      const block=expand(findSummary(render([{...a,...change}])).lower.props.children[0].props.children)
       assert.ok(!block.some(n=>typeof n==='string'&&n.includes('7d 额度预测')));assert.ok(block.includes('7d'))
     }
   }
@@ -700,15 +717,15 @@ async function main() {
   assert.equal(calls.length,beforePredictions)
   console.log('PASS 2.14: weekly-only forecast below bar; original alignment, all slots, local matches, no added requests')
   for(const height of [162,170,180]){
-    const budget=mediumTwoLayout(height)
+    const budget=mediumSummaryLayout(height)
     assert.equal(budget.half,(height-24-14)/2)
     assert.ok(8+2*11+8+4<=budget.half)
     // Unmodified lower Quad: title≈14.4 + gaps6 + 2×(digits11+gap2+bar4) + top inset7 =61.4pt MODEL.
     assert.ok(61.4<=budget.half)
-    console.log('MODEL: Medium two-account height='+height+', half='+budget.half+', compact stats=58+4, quota=61.4; NOT native pixel proof')
+    console.log('MODEL: Medium one/two-account height='+height+', half='+budget.half+', compact stats=58+4, quota=61.4; NOT native pixel proof')
   }
   for(const height of [162,166,170,180]){
-    const layout=mediumTwoLayout(height)
+    const layout=mediumSummaryLayout(height)
     scripting.Widget.displaySize={width:358,height};scripting.Widget.family='systemMedium';scripting.Widget.parameter='3,1,4'
     const {grid,cells}=findCells(expand(Root({data:singleData,stale:false,error:null})))
     const stats=expand(cells[0].props.children)

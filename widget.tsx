@@ -327,20 +327,21 @@ function summaryColumns(data: UsageData): StatColumn[] | null {
   return ["输入", "输出", "缓存", "缓存率", "Token", "花费"].map((label, i) => ({ label, today: today[i], month: month[i] }))
 }
 
-function mediumTwoLayout(height: number) {
+function mediumSummaryLayout(height: number) {
   // Root vertical padding 12×2 + refresh reservation 14; divider remains halfway.
   const contentHeight = Math.max(1, height - 38), half = contentHeight / 2
   return { contentHeight, half }
 }
-function MediumTwo({ data }: { data: UsageData }) {
+function MediumSummary({ data }: { data: UsageData }) {
   const width = Widget.displaySize.width - 28
-  const { contentHeight, half } = mediumTwoLayout(Widget.displaySize.height)
+  const { contentHeight, half } = mediumSummaryLayout(Widget.displaySize.height)
+  const split = data.accounts.length === 2
   const columns = summaryColumns(data)
   return <ZStack frame={{ width, height: contentHeight }}>
-    <VStack spacing={0}>
+    {split ? <VStack spacing={0}>
       <Spacer frame={{ height: half }} />
       <Rectangle fill={DIVIDER} modifiers={modifiers().frame({ width: 1, height: half })} />
-    </VStack>
+    </VStack> : null}
     <Rectangle fill={DIVIDER} modifiers={modifiers().frame({ height: 1 }).frame({ maxWidth: "infinity" })} />
     <VStack spacing={0}>
       <VStack alignment="leading" spacing={0}
@@ -350,7 +351,7 @@ function MediumTwo({ data }: { data: UsageData }) {
       </VStack>
       <HStack spacing={0} modifiers={modifiers().frame({ height: half }).frame({ maxWidth: "infinity" })}>
         {data.accounts.map((acc, i) => <VStack
-          padding={{ top: 7, bottom: 0, leading: i === 0 ? 0 : 10, trailing: i === 0 ? 10 : 0 }}
+          padding={{ top: 7, bottom: 0, leading: split && i === 1 ? 10 : 0, trailing: split && i === 0 ? 10 : 0 }}
           frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" as any }}>
           <Quad acc={acc} s={MEDIUM_SCALE} fixedDigits alignCreditsBottom />
         </VStack>)}
@@ -359,9 +360,9 @@ function MediumTwo({ data }: { data: UsageData }) {
   </ZStack>
 }
 
-// ---------- 中号：四宫格，最多 4 个账号 ----------
+// ---------- 中号：1–2 个账号上方为统计，3–4 个账号使用四宫格 ----------
 function Medium({ data }: { data: UsageData }) {
-  if (data.accounts.length === 2) return <MediumTwo data={data} />
+  if (data.accounts.length <= 2) return <MediumSummary data={data} />
   if (data.accounts.length === 3) return <QuadGrid accounts={data.accounts} s={MEDIUM_SCALE} fixedDigits statsData={data} />
   return <QuadGrid accounts={data.accounts} s={MEDIUM_SCALE} fixedDigits />
 }
