@@ -1355,7 +1355,7 @@ function SettingsView() {
       }} /> : <EditButton /> : null}</HStack>}>
         <HStack frame={{ maxWidth: "infinity" }}
           listRowSeparator={showAddAccount ? "hidden" : undefined}
-          listRowBackground={showAddAccount ? <RoundedRectangle cornerRadius={30} fill="secondarySystemGroupedBackground" /> : undefined}>
+          listRowBackground={showAddAccount ? <RoundedRectangle cornerRadius={30} fill={C("secondarySystemGroupedBackground", tide.card.dark)} /> : undefined}>
           {showAddAccount
             ? <Button title={"添加账号"} systemImage="plus.circle.fill" action={addOfficial} disabled={busy || (loginProvider === "claude" && claudeCooling)} />
             : <Text foregroundStyle="secondaryLabel">{loginProvider === "deepseek" ? "API Key" : "授权进行中"}</Text>}

@@ -1949,7 +1949,8 @@ async function main() {
         assert.ok(add);assert.equal(add.props.listRowSeparator,'hidden')
         assert.equal(add.props.listRowBackground.type,'RoundedRectangle')
         assert.equal(add.props.listRowBackground.props.cornerRadius,30)
-        assert.equal(add.props.listRowBackground.props.fill,'secondarySystemGroupedBackground')
+        assert.equal(add.props.listRowBackground.props.fill.light,'secondarySystemGroupedBackground')
+        assert.equal(add.props.listRowBackground.props.fill.dark,api.tide.card.dark)
         assert.equal(add.props.children[2].type,'Picker')
       }
       const bottom={regions:'container',edges:'bottom'}
