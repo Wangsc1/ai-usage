@@ -172,7 +172,7 @@ async function main() {
   function expand(n) { if(n==null)return [];if(Array.isArray(n))return n.flatMap(expand);if(typeof n!=='object')return [n];if(typeof n.type==='function')return expand(n.type(n.props));if(n.type==='ForEach')return [n,...expand(modern.rows(n.props))];if(n.type==='GeometryReader')return [n,...expand(n.props.children({size:{width:n.props.frame?.height===5?330:proposedStatsWidth??(scripting.Widget.family==='systemSmall'?130:330),height:n.props.frame?.height??134}}))];return [n,...expand(n.props?.children),...expand(n.props?.toolbar?.topBarTrailing?.props?.destination)] }
   const accounts=Array.from({length:4},(_,i)=>({id:'p'+i,name:'匿名'+i,provider:'openai',enabled:i!==0,available:true,...mapped}))
   const data={today:null,month:null,accounts,fetchedAt:now,todayByFamily:{},monthByFamily:{}}
-  const expectedLight={gradient:[{color:'#E3F3FF',location:0},{color:'#A7C9EB',location:1}],startPoint:{x:0,y:0},endPoint:{x:1,y:1}}
+  const expectedLight={gradient:[{color:'#FFFFFF',location:0},{color:'#FFFFFF',location:1}],startPoint:{x:0,y:0},endPoint:{x:1,y:1}}
   const expectedDark={gradient:[{color:'#313131',location:0},{color:'#0C0C0C',location:1}],startPoint:{x:0,y:0},endPoint:{x:1,y:1}}
   for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge']){
     scripting.Widget.family=family
@@ -190,7 +190,7 @@ async function main() {
       assert.equal(JSON.stringify(expand(current)),JSON.stringify(expand(previous)),family+' '+parameter+' only light widget BG changed')
     }
     scripting.Widget.parameter=''
-    console.log('PASS: gradient stop checks and 16 no-alias layout trees equal supplied pre-change baseline; G62 light and G53 dark')
+    console.log('PASS: gradient stop checks and 16 no-alias layout trees equal supplied pre-change baseline; solid white light and G53 dark')
   }
   for (const family of ['systemSmall','systemMedium','systemLarge']) {
     scripting.Widget.family=family

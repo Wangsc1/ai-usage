@@ -7,9 +7,9 @@ import { RefreshUsageIntent } from "./app_intents"
 type DC = { light: string; dark: string }
 const C = (light: string, dark: string): DC => ({ light, dark })
 
-// G62 晨雾蓝 / G53 墨炭黑
+// 纯白 / G53 墨炭黑
 const BG = {
-  light: { gradient: [{ color: "#E3F3FF", location: 0 }, { color: "#A7C9EB", location: 1 }], startPoint: { x: 0, y: 0 }, endPoint: { x: 1, y: 1 } },
+  light: { gradient: [{ color: "#FFFFFF", location: 0 }, { color: "#FFFFFF", location: 1 }], startPoint: { x: 0, y: 0 }, endPoint: { x: 1, y: 1 } },
   dark: { gradient: [{ color: "#313131", location: 0 }, { color: "#0C0C0C", location: 1 }], startPoint: { x: 0, y: 0 }, endPoint: { x: 1, y: 1 } },
 } as any
 const FG = tide.ink, SUB = tide.secondary, SEG_OFF = tide.track, DIVIDER = tide.rule
