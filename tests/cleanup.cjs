@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '2.39')
+assert.equal(api.VERSION, '2.40')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -165,9 +165,21 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
     assert.equal(bg.type, 'Image'); assert.equal(bg.props.resizable, true); assert.equal(bg.props.renderingMode, 'original')
     const png = Buffer.from(bg.props.image.base64, 'base64')
     assert.equal(png.readUInt32BE(16), 1110); assert.equal(png.readUInt32BE(20), 402)
-    assert.equal(require('node:crypto').createHash('sha256').update(png).digest('hex'), '600155c50cef7a9c275ed0b608926abc7ae64ae1338517d4682d2749b3b1f57d')
+    assert.equal(require('node:crypto').createHash('sha256').update(png).digest('hex'), 'aaa66a4e4ff91b666de9f5381e8ecf734a4e839cca2b26f559a286da4ec099e9')
   }
   assert.ok(emptyHero.includes('暂未缓存') && !emptyHero.includes('$0.0'))
+  for (const [screen, name] of [[hero,'Parrot'], [emptyHero,'Sub2API']]) {
+    const title = JSON.parse(screen).props.children[0].props.children[0].props
+    assert.equal(title.fixedSize.horizontal,true);assert.equal(title.frame,undefined)
+    assert.deepEqual(title.children.map(n=>n.type),['Image','Text'])
+    assert.equal(title.children[0].props.systemName,'square.3.layers.3d')
+    assert.equal(title.children[1].props.children,name)
+    assert.equal(title.blur,undefined);assert.equal(title.children[1].props.blur,undefined)
+    const layer=title.background.props, tile=Buffer.from(layer.image.base64,'base64')
+    assert.equal(layer.resizable,true);assert.equal(layer.renderingMode,'original')
+    assert.equal(layer.frame,undefined);assert.deepEqual(layer.padding,{horizontal:-8,vertical:-5})
+    assert.equal(tile.readUInt32BE(16),90);assert.equal(tile.readUInt32BE(20),26);assert.equal(tile[25],6)
+  }
   // Text owns every soft background independently. Never set widths on the columns or count digits.
   {
     const r=runtime(root), ui=r.load('index.tsx')
@@ -202,7 +214,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
       r.store.set('ai_usage_official_cache_v1', {accounts:[account], fetchedAt:quota})
       const card = ui.DashboardHeroCard({source:'official', statisticsSource:'parrot', accountCount:2, hiddenCount:1})
       const [top,,bottom] = card.props.children
-      assert.deepEqual(Array.from(top.props.children[0].props.children,n=>n.type),['Image','Text','Spacer'])
+      assert.deepEqual(Array.from(top.props.children[0].props.children,n=>n.type),['Image','Text'])
       const [icon,label] = bottom.props.children.at(-1).props.children
       assert.equal(icon.props.systemName,'clock');assert.equal(label.props.lineLimit,1)
       return label.props.children
@@ -394,7 +406,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 2.39 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 2.40 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')
