@@ -206,7 +206,7 @@ async function main() {
     if(family==='systemLarge'){
       assert.ok(texts.includes('今日/本月统计未提供'));assert.ok(!texts.includes('$0.00'))
       const labels=tree.filter(x=>x.type==='HStack' && x.props.spacing===0 && Array.isArray(x.props.children) && ['5h','7d'].includes(x.props.children[0]?.props?.children))
-      assert.equal(labels.length,8);assert.ok(labels.every(x=>x.props.children.length===2 && x.props.children.every(t=>t.type==='Text' && t.props.font===9 && t.props.monospaced && t.props.lineLimit===1)));assert.ok(labels.every(x=>x.props.children[1].props.children.startsWith(' · ')))
+      assert.equal(labels.length,8);assert.ok(labels.every(x=>x.props.children.length===2 && x.props.children.every(t=>t.type==='Text' && t.props.font===12 && t.props.monospaced && t.props.lineLimit===1)));assert.ok(labels.every(x=>x.props.children[1].props.children.startsWith(' · ')))
     }
   }
   // Original Parrot managementKey grant and actual toMetric total, then six-column JSX.
@@ -346,7 +346,7 @@ async function main() {
   const double=expand(Root({data:singleData,stale:false,error:null}))
   assert.ok(!double.some(x=>x.type==='GeometryReader'&&x.props.frame?.height!=null));assert.ok(!double.some(x=>x==='今日'||x==='本月'))
   assert.equal(double.filter(x=>x==='Codex').length,2)
-  // Small double (baseline), Small single and Medium: identical 8pt label/time, literal single-space separator, no per-text scaling.
+  // Small double (baseline), Small single and Medium: identical 10pt label/time, literal single-space separator, no per-text scaling.
   function quotaHeaders(tree){return tree.filter(x=>x.type==='HStack'&&x.props.alignment==='bottom'&&x.props.spacing===0&&x.props.children?.[1]?.props?.monospacedDigit)}
   const headerStyle=h=>{const [label,time]=h.props.children;return JSON.stringify([label.props.font,label.props.frame,label.props.foregroundStyle,label.props.lineLimit,label.props.minScaleFactor,time.props.font,time.props.monospacedDigit,time.props.foregroundStyle,time.props.lineLimit,time.props.minScaleFactor,time.props.frame])}
   let baselineStyle=null
@@ -360,7 +360,7 @@ async function main() {
       const headers=quotaHeaders(tree);assert.equal(headers.length,count)
       for(const h of headers){
         const [label,time]=h.props.children
-        assert.equal(label.props.monospaced,true);assert.equal(label.props.font,8);assert.equal(time.props.font,8);assert.equal(label.props.frame,undefined);assert.equal(time.props.monospaced,true)
+        assert.equal(label.props.monospaced,true);assert.equal(label.props.font,10);assert.equal(time.props.font,10);assert.equal(label.props.frame,undefined);assert.equal(time.props.monospaced,true)
         assert.equal(label.props.minScaleFactor,undefined);assert.equal(time.props.minScaleFactor,undefined)
         assert.equal(time.props.monospacedDigit,true)
         baselineStyle??=headerStyle(h);assert.equal(headerStyle(h),baselineStyle,family+parameter)
@@ -397,7 +397,7 @@ async function main() {
     assert.equal(rows.length,8)
     for(const row of rows){
       const [time,bar,pct]=row.props.children
-      assert.equal(row.props.frame.height,14);assert.equal(pct.props.children.type.name,'Percent')
+      assert.equal(row.props.frame.height,20);assert.equal(pct.props.children.type.name,'Percent')
       const available=width-28-time.props.frame.width-pct.props.frame.width-2*row.props.spacing
       const cells=expand(bar).filter(x=>x.type==='RoundedRectangle');assert.equal(cells.length,Math.round(available/10))
       assert.ok((available-(cells.length-1)*2.25)/cells.length>=7)
@@ -632,14 +632,14 @@ async function main() {
   const checkPredictionGap=tree=>{
     const stacks=tree.filter(n=>n.type==='VStack'&&n.props.children?.[4]?.props?.children===prediction)
     if(scripting.Widget.family.includes('Large')){
-      const wide=tree.find(n=>n.type==='VStack'&&n.props.children?.[1]?.props?.padding?.leading===106)
+      const wide=tree.find(n=>n.type==='VStack'&&n.props.children?.[1]?.props?.padding?.leading===118)
       assert.ok(wide);assert.equal(wide.props.children[0].props.children[1].type.name,'LargeSegBar')
-      assert.equal(wide.props.children[1].props.padding.leading,106)
-      assert.equal(weeklyFrame(tree).props.frame.height,31);assert.equal(wide.props.children[1].props.frame.height,14)
+      assert.equal(wide.props.children[1].props.padding.leading,118)
+      assert.equal(weeklyFrame(tree).props.frame.height,43);assert.equal(wide.props.children[1].props.frame.height,20)
       return
     }
     assert.ok(stacks.length>0)
-    const heights={systemSmall:43,systemMedium:37,systemLarge:31,systemExtraLarge:31,accessoryRectangular:34}
+    const heights={systemSmall:43,systemMedium:37,systemLarge:43,systemExtraLarge:43,accessoryRectangular:34}
     const height=heights[scripting.Widget.family]
     assert.equal(weeklyFrame(tree).props.frame.height,height)
     for(const n of stacks){
@@ -713,29 +713,29 @@ async function main() {
       const long={...dual,id:accounts[1].id,sevenDay:{...dual.sevenDay,resetsAt:new Date(reset).toISOString()},forecasts:{sevenDay:{...forecast,reset}}}
       const mixed=render([a,long,{...dual,id:accounts[2].id,forecasts:undefined}])
       const rows=mixed.filter(x=>x.type==='HStack'&&x.props.children?.[1]?.type?.name==='LargeSegBar')
-      assert.deepEqual(rows.map(x=>x.props.frame.height),[14,9,9,14,14])
+      assert.deepEqual(rows.map(x=>x.props.frame.height),[20,13,13,20,20])
       assert.ok(mixed.includes(' · 6d 23h 59m'))
       for(const row of rows){
         const timer=row.props.children[0].props
-        assert.equal(timer.frame.width,100);assert.equal(timer.fixedSize.vertical,true)
+        assert.equal(timer.frame.width,112);assert.equal(timer.fixedSize.vertical,true)
         for(const text of timer.children){
-          assert.equal(text.props.font,9);assert.equal(text.props.monospaced,true)
+          assert.equal(text.props.font,12);assert.equal(text.props.monospaced,true)
           assert.equal(text.props.lineLimit,1)
         }
         assert.equal(timer.children[1].props.minScaleFactor,0.74)
         const pct=row.props.children[2].props, number=expand(pct.children)[0].props
-        assert.equal(pct.frame.alignment,'trailing');assert.equal(pct.frame.width,35)
-        assert.equal(number.font,9);assert.equal(number.fontWeight,'bold');assert.equal(number.fixedSize.vertical,true)
-        assert.equal(number.frame.height,row.props.frame.height===9?9:12)
+        assert.equal(pct.frame.alignment,'trailing');assert.equal(pct.frame.width,42)
+        assert.equal(number.font,12);assert.equal(number.fontWeight,'bold');assert.equal(number.fixedSize.vertical,true)
+        assert.equal(number.frame.height,row.props.frame.height===13?13:14)
       }
       const forecasts=mixed.filter(x=>x.type==='Text'&&x.props.children===prediction)
       assert.equal(forecasts.length,2)
       for(const line of forecasts){
-        assert.equal(line.props.font,9);assert.equal(line.props.fixedSize.vertical,true)
+        assert.equal(line.props.font,12);assert.equal(line.props.fixedSize.vertical,true)
         assert.equal(line.props.lineLimit,1);assert.equal(line.props.minScaleFactor,0.62)
       }
     }
-    for(const [family,height] of Object.entries({systemSmall:43,systemMedium:37,systemLarge:31,systemExtraLarge:31,accessoryRectangular:34})){
+    for(const [family,height] of Object.entries({systemSmall:43,systemMedium:37,systemLarge:43,systemExtraLarge:43,accessoryRectangular:34})){
       scripting.Widget.family=family
       const tree=render([dual]),large=family.includes('Large')
       assert.deepEqual(tree.filter(x=>x==='5h'||x==='7d'||x===prediction),['5h','7d',prediction])
@@ -751,7 +751,7 @@ async function main() {
         const stack=expand(row)[0].props
         const [time,bar]=stack.children
         total+=time.props.frame.height
-        if(large){assert.equal(time.props.children[1].type.name,'LargeSegBar');assert.equal(line.props.padding.leading,106)}
+        if(large){assert.equal(time.props.children[1].type.name,'LargeSegBar');assert.equal(line.props.padding.leading,118)}
         else{
           assert.equal(bar.type.name,'SegBar');assert.equal(stack.spacing,slot.spacing)
           total+=stack.spacing+bar.props.height
@@ -768,6 +768,23 @@ async function main() {
       const tree=render(list);assert.equal(tree.filter(x=>x===prediction).length,count)
       assert.equal(tree.filter(x=>x==='5h').length,Math.ceil(count/2))
     }
+    // Check actual Text props, not the declared scale: Percent used to derive its size from its frame.
+    for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge','accessoryRectangular']){
+      scripting.Widget.family=family
+      const expected=family.includes('Large')?12:family==='accessoryRectangular'?8:10
+      for(const fixture of [a,dual,{...a,forecasts:undefined},{...dual,forecasts:undefined}]){
+        const tree=render([fixture]), single=fixture.fiveHour.usedPercent==null
+        const text=tree.filter(n=>n.type==='Text'&&typeof n.props.children==='string').map(n=>n.props)
+        const timers=text.filter(t=>/^([57][hd]$| · )/.test(t.children))
+        const pct=text.filter(t=>['72%','0%'].includes(t.children)&&t.fontWeight==='bold')
+        const predicted=text.filter(t=>t.children===prediction)
+        assert.equal(timers.length,single?2:4);assert.equal(pct.length,single?1:2)
+        assert.equal(predicted.length,fixture.forecasts?1:0)
+        for(const t of timers.concat(predicted))assert.equal(t.font,expected,family)
+        for(const t of pct)assert.equal(t.font,family==='accessoryRectangular'?(!single&&fixture.forecasts?10:12):expected,family)
+      }
+    }
+    scripting.Widget.family='systemMedium'
     // Inspect both rows at the screenshot height and shorter/taller sizes.
     for(const h of [158,162,164,170,180]){
       scripting.Widget.displaySize={width:349,height:h}
@@ -776,13 +793,21 @@ async function main() {
         const slots=tree.filter(x=>x.type==='VStack'&&x.props.children?.[0]?.props?.label==='5h')
         assert.equal(slots.length,count)
         const extra=Math.min(8,(h-148)/2), grid=count>=3
-        const gap=1+extra/(grid?8:4)
+        const slotHeight=37+extra/(grid?2:1)
+        const bar=slotHeight<42?2:3
+        const gap=Math.max(1,(slotHeight-33-2*bar)/4)
         const body=tree.find(x=>x.type==='ZStack'&&x.props.padding?.bottom!=null)
         assert.equal(body.props.padding.bottom,grid?14-extra:14)
         for(const {props} of slots){
-          assert.equal(props.spacing,gap)
-          for(const row of props.children.slice(0,2))assert.equal(expand(row)[0].props.spacing,gap)
-          assert.equal(props.frame.height,33+4*gap)
+          assert.ok(Math.abs(props.spacing-gap)<1e-6)
+          const line=props.children[2].props.frame.height
+          assert.ok(line>=10)
+          for(const row of props.children.slice(0,2)){
+            const stack=expand(row)[0].props
+            assert.equal(stack.spacing,props.spacing);assert.equal(stack.children[1].props.height,bar)
+            assert.equal(stack.children[0].props.frame.height,line)
+          }
+          assert.ok(Math.abs(props.frame.height-(3*line+2*bar+4*gap))<1e-6)
           if(grid){
             // Both rows get half the recovered space, with no second extension below.
             assert.equal(props.frame.height,37+extra/2)
