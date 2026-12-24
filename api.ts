@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "2.50"
+export const VERSION = "2.51"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -520,7 +520,7 @@ export function forecastMoney(n: number | null) {
   return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 export function forecastText(f: QuotaForecast) {
-  return `7d 额度预测 ${forecastTokens(f.tokens)}${f.cost == null ? "" : ` · ${forecastMoney(f.cost)}`}`
+  return `周额度预估 ${forecastTokens(f.tokens)}${f.cost == null ? "" : ` · ${forecastMoney(f.cost)}`}`
 }
 function projection(w: QuotaWindow, facts: Partial<QuotaForecast>, weekly?: any): QuotaForecast | undefined {
   const used = w.usedPercent!, total = facts.total, serverTokens = countOf(weekly?.tokens)

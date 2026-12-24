@@ -626,7 +626,7 @@ async function main() {
   }
   // Weekly-only widgets add a single forecast below the bar, with the original slot alignment.
   const weekReset=now+3600000, forecast={used:28,reset:weekReset,tokens:1154736250,cost:1034.55}
-  const prediction='7d 额度预测 1.2B · $1,034.55'
+  const prediction='周额度预估 1.2B · $1,034.55'
   const beforePredictions=calls.length
   const weeklyFrame=tree=>tree.find(n=>n?.type==='VStack' && n.props.children?.props?.label==='7d' && n.props.frame?.alignment==='topLeading')
   const checkPredictionGap=tree=>{
@@ -842,10 +842,10 @@ async function main() {
     assert.deepEqual(selectedIds('  '),selectedIds('1,2,3,4'))
     assert.deepEqual(selectedIds('4,2,1,3'),['p3','p1','p0','p2'])
     scripting.Widget.parameter=''
-    assert.ok(render([{...a,forecasts:{sevenDay:{...forecast,cost:undefined}}}]).includes('7d 额度预测 1.2B'))
+    assert.ok(render([{...a,forecasts:{sevenDay:{...forecast,cost:undefined}}}]).includes('周额度预估 1.2B'))
     for(const change of [{forecasts:undefined},{readError:'error'},{forecasts:{sevenDay:{...forecast,reset:weekReset-60000}}},{forecasts:{sevenDay:{...forecast,used:25}}}]){
       const block=expand(findSummary(render([{...a,...change}])).lower.props.children[0].props.children)
-      assert.ok(!block.some(n=>typeof n==='string'&&n.includes('7d 额度预测')));assert.ok(block.includes('7d'))
+      assert.ok(!block.some(n=>typeof n==='string'&&n.includes('周额度预估')));assert.ok(block.includes('7d'))
     }
   }
   const forecastStorage=new Map(storage)
@@ -3185,7 +3185,7 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
     assert.equal(calls.slice(start).filter(c=>c.url.endsWith('/wham/usage')).length,1,'immediate widget reload shares the same quota')
     assert.ok(shows(render()),'home after saving Parrot');assert.ok(shows(widgetTree),'widget after saving Parrot')
     now+=16000;assert.equal(api.cachedLocalWidgetProjection(),null,'normal timeline resumes after immediate reload')
-    const predictions=()=>widgetTree.filter(n=>typeof n==='string'&&n.includes('7d 额度预测'))
+    const predictions=()=>widgetTree.filter(n=>typeof n==='string'&&n.includes('周额度预估'))
     const click=async()=>{
       const intent=widgetTree.find(n=>n?.props?.intent?.name==='RefreshUsageIntent').props.intent
       await registeredIntents.get(intent.name).perform(intent.params)
@@ -3197,12 +3197,12 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
     const sibling={...old.entries[0],id:'another-account'}
     storage.set(key,{...old,entries:[...old.entries,sibling]})
     n=calls.length;used=11;await click()
-    assert.deepEqual(predictions(),['7d 额度预测 845.5M · $454.55'])
+    assert.deepEqual(predictions(),['周额度预估 845.5M · $454.55'])
     assert.equal(lookups(n),1);assert.equal(calls.slice(n).filter(c=>c.url.endsWith('/wham/usage')).length,1)
     assert.ok(storage.get(key).entries.some(e=>e.id===sibling.id),'subset refresh preserves other accounts')
     assert.ok(render().includes(predictions()[0]),'same prediction on App home')
     now+=16000;used=12;n=calls.length;await scripting.Widget.reloadAll()
-    assert.deepEqual(predictions(),['7d 额度预测 775.0M · $416.67']);assert.equal(lookups(n),1)
+    assert.deepEqual(predictions(),['周额度预估 775.0M · $416.67']);assert.equal(lookups(n),1)
     assert.equal(api.cachedLocalWidgetProjection(),null,'timeline lookup must not suppress other widgets')
     n=calls.length;await scripting.Widget.reloadAll();assert.equal(lookups(n),0)
     used=13;offline=true;await click();assert.deepEqual(predictions(),[],'no stale projection after 503 and changed percent')
@@ -3221,10 +3221,10 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
       assert.equal(a.fiveHour.usedPercent,fiveUsed);assert.equal(a.sevenDay.usedPercent,used)
       const detail=expand(load('index.tsx').AccountCacheSections({account:a,source:'official'}))
       for(const tree of [render(),detail]){
-        assert.ok(tree.includes('7d 额度预测 '+amount),amount)
+        assert.ok(tree.includes('周额度预估 '+amount),amount)
         assert.ok(!tree.some(x=>typeof x==='string'&&x.includes('5h 额度预测')))
       }
-      assert.deepEqual(predictions(),scripting.Widget.parameter==='3'?[]:['7d 额度预测 '+amount])
+      assert.deepEqual(predictions(),scripting.Widget.parameter==='3'?[]:['周额度预估 '+amount])
     }
     duplicate=false;fiveUsed=16;used=10;n=calls.length;await refresh();checkDual('930.0M · $500.00')
     assert.equal(calls.slice(n).filter(c=>c.url.endsWith('/wham/usage')).length,1,'dual-only home refresh shares the same snapshot')
@@ -3251,7 +3251,7 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
     }
     scripting.Widget.parameter='2，2 bad';used=17;n=calls.length;await scripting.Widget.reloadAll()
     const ids=()=>calls.slice(n).filter(c=>c.url.includes('/accounts/')&&c.url.endsWith('/usage')).map(c=>c.url.split('/').at(-2))
-    assert.deepEqual(ids(),['72']);assert.deepEqual(predictions(),['7d 额度预测 1.0M · $100.00'])
+    assert.deepEqual(ids(),['72']);assert.deepEqual(predictions(),['周额度预估 1.0M · $100.00'])
     const intent=widgetTree.find(n=>n?.props?.intent?.name==='RefreshUsageIntent').props.intent
     assert.deepEqual({...intent.params},{positions:'2'},'intent passes neither raw parameter nor account details')
     used++;n=calls.length;await click();assert.deepEqual(ids(),['72']);assert.equal(predictions().length,1)
