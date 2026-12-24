@@ -706,6 +706,31 @@ async function main() {
     }
     scripting.Widget.family='systemMedium'
     const dual={...a,fiveHour:{usedPercent:100,remainingPercent:0,resetsAt:a.sevenDay.resetsAt}}
+    // Weekly, dual with prediction and dual without prediction must share one timer style.
+    for(const family of ['systemLarge','systemExtraLarge']){
+      scripting.Widget.family=family
+      const reset=now+((6*24+23)*60+59)*60000
+      const long={...dual,id:accounts[1].id,sevenDay:{...dual.sevenDay,resetsAt:new Date(reset).toISOString()},forecasts:{sevenDay:{...forecast,reset}}}
+      const mixed=render([a,long,{...dual,id:accounts[2].id,forecasts:undefined}])
+      const rows=mixed.filter(x=>x.type==='HStack'&&x.props.children?.[1]?.type?.name==='LargeSegBar')
+      assert.deepEqual(rows.map(x=>x.props.frame.height),[14,9,9,14,14])
+      assert.ok(mixed.includes(' · 6d 23h 59m'))
+      for(const row of rows){
+        const timer=row.props.children[0].props
+        assert.equal(timer.frame.width,100);assert.equal(timer.fixedSize.vertical,true)
+        for(const text of timer.children){
+          assert.equal(text.props.font,9);assert.equal(text.props.monospaced,true)
+          assert.equal(text.props.lineLimit,1)
+        }
+        assert.equal(timer.children[1].props.minScaleFactor,0.74)
+      }
+      const forecasts=mixed.filter(x=>x.type==='Text'&&x.props.children===prediction)
+      assert.equal(forecasts.length,2)
+      for(const line of forecasts){
+        assert.equal(line.props.font,9.5);assert.equal(line.props.fixedSize.vertical,true)
+        assert.equal(line.props.lineLimit,1);assert.equal(line.props.minScaleFactor,0.62)
+      }
+    }
     for(const [family,height] of Object.entries({systemSmall:43,systemMedium:37,systemLarge:31,systemExtraLarge:31,accessoryRectangular:34})){
       scripting.Widget.family=family
       const tree=render([dual]),large=family.includes('Large')

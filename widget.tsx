@@ -179,7 +179,7 @@ function quotaRows(a: Account, render: (w: Win) => VirtualNode, rowHeight: numbe
     const bar = large ? 0 : stackedBar - 1
     const expanded = height + extra
     const compactDual = { bar, gap: (expanded - 3 * DUAL_LINE - 2 * bar) / (large ? 2 : 4) }
-    const line = forecastLine(forecastText(forecast), large ? 8.5 : QUOTA_TEXT_FONT)
+    const line = forecastLine(forecastText(forecast), large ? LARGE_FORECAST_FONT : QUOTA_TEXT_FONT)
     const rows = <VStack alignment="leading" spacing={compactDual.gap} frame={{ height: expanded }}>
       {render({ ...five, compactDual })}
       {render({ ...week, compactDual })}
@@ -419,20 +419,19 @@ function Medium({ data, share }: { data: UsageData; share: number }) {
 }
 
 // ---------- 大号：顶部今日统计 + 从上到下四个账号 ----------
-const LARGE_ROW_HEIGHT = 14
+const LARGE_ROW_HEIGHT = 14, LARGE_TIME_FONT = 9, LARGE_FORECAST_FONT = 9.5
 function LargeQuota({ label, w, fmt, prediction, compactDual, muted = false }: Win) {
-  const font = compactDual ? 8 : 9
   return <VStack spacing={3} alignment="leading">
     <HStack spacing={COLUMN_GAP} frame={{ height: compactDual ? DUAL_LINE : LARGE_ROW_HEIGHT, maxWidth: "infinity" }}>
-      <HStack spacing={0} frame={{ width: TIME_WIDTH, alignment: "leading" as any }}>
-        <Text font={font} monospaced fontWeight="semibold" foregroundStyle={muted ? SUB : FG} lineLimit={1}>{label}</Text>
-        <Text font={font} monospaced monospacedDigit foregroundStyle={SUB} lineLimit={1} minScaleFactor={0.74}>{` · ${fmt(w.resetsAt)}`}</Text>
+      <HStack spacing={0} fixedSize={{ horizontal: false, vertical: true }} frame={{ width: TIME_WIDTH, alignment: "leading" as any }}>
+        <Text font={LARGE_TIME_FONT} monospaced fontWeight="semibold" foregroundStyle={muted ? SUB : FG} lineLimit={1}>{label}</Text>
+        <Text font={LARGE_TIME_FONT} monospaced monospacedDigit foregroundStyle={SUB} lineLimit={1} minScaleFactor={0.74}>{` · ${fmt(w.resetsAt)}`}</Text>
       </HStack>
       <LargeSegBar remaining={w.remainingPercent} muted={muted} />
       <HStack frame={{ width: PCT_WIDTH, alignment: "trailing" as any }}><Percent value={w.remainingPercent} height={compactDual ? DUAL_LINE : 12} muted={muted} /></HStack>
     </HStack>
     {prediction ? <VStack padding={{ leading: TIME_WIDTH + COLUMN_GAP, trailing: PCT_WIDTH + COLUMN_GAP }} frame={{ height: LARGE_ROW_HEIGHT }}>
-      {forecastLine(prediction.text, 9.5)}
+      {forecastLine(prediction.text, LARGE_FORECAST_FONT)}
     </VStack> : null}
   </VStack>
 }
