@@ -727,7 +727,7 @@ async function main() {
       const forecasts=mixed.filter(x=>x.type==='Text'&&x.props.children===prediction)
       assert.equal(forecasts.length,2)
       for(const line of forecasts){
-        assert.equal(line.props.font,9.5);assert.equal(line.props.fixedSize.vertical,true)
+        assert.equal(line.props.font,9);assert.equal(line.props.fixedSize.vertical,true)
         assert.equal(line.props.lineLimit,1);assert.equal(line.props.minScaleFactor,0.62)
       }
     }
