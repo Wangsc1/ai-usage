@@ -378,7 +378,7 @@ async function main() {
     scripting.Widget.family='systemSmall';scripting.Widget.parameter=parameter
     const rows=quotaRows(expand(Root({data:singleData,stale:false,error:null})));assert.equal(rows.length,parameter==='1'?2:4)
     for(const row of rows){
-      assert.equal(row.props.spacing,mediumRowGap);assert.equal(row.props.children[0].props.alignment,'bottom')
+      assert.equal(row.props.spacing,5);assert.equal(row.props.children[0].props.alignment,'bottom')
       const digits=row.props.children[0].props.children.at(-1);assert.equal(digits.type.name,'Percent')
       const label=expand(digits)[0];assert.equal(label.type,'Text');assert.equal(label.props.frame.height,digits.props.height)
     }
@@ -419,33 +419,43 @@ async function main() {
     }
   }
   const largeContainer=largeTree.find(x=>x.type==='VStack'&&x.props.children?.[0]?.type?.name==='PeriodStats')
-  assert.ok(largeContainer);assert.equal(largeContainer.props.spacing,8)
+  assert.ok(largeContainer);assert.equal(largeContainer.props.spacing,0)
   const [stats,accountList]=largeContainer.props.children
-  const wave=expand(stats)[0].props.background
-  assert.equal(wave.type,'Image');assert.equal(wave.props.resizable,true);assert.equal(wave.props.renderingMode,'original')
-  assert.equal(wave.props.image.format,'PNG')
-  assert.equal(largeContainer.props.fixedSize.vertical,true);assert.equal(largeContainer.props.frame.alignment,'topLeading')
-  assert.equal(accountList.props.fixedSize.vertical,true);assert.equal(accountList.props.children.length,4)
-  for(const [i,block] of accountList.props.children.entries()){
-    assert.equal(block.props.fixedSize.vertical,true);assert.equal(block.props.children[2].props.spacing,3)
-    assert.equal(block.props.children[2].props.children.length,2);assert.equal(!!block.props.children[0],i>0)
+  const artwork=expand(stats)[0].props.background
+  assert.equal(artwork.type,'Image');assert.equal(artwork.props.resizable,true);assert.equal(artwork.props.renderingMode,'original')
+  assert.equal(artwork.props.image.format,'PNG')
+  assert.deepEqual({...artwork.props.clipShape},{type:'rect',cornerRadius:16,style:'continuous'})
+  assert.equal(largeContainer.props.fixedSize,undefined);assert.equal(largeContainer.props.frame.alignment,'topLeading')
+  assert.equal(accountList.props.fixedSize,undefined);assert.equal(accountList.props.frame.maxHeight,'infinity')
+  const parts=accountList.props.children
+  assert.equal(parts.length,23)
+  for(let i=0;i<4;i++){
+    const [above,title,inner,content,below,divider]=parts.slice(i*6,i*6+6)
+    assert.equal(above.type,'Spacer');assert.equal(above.props.minLength,1);assert.deepEqual(above,below)
+    assert.equal(title.props.children.type.name,'AccountTitle');assert.equal(title.props.fixedSize.vertical,true)
+    assert.equal(inner.type,'Spacer');assert.equal(inner.props.frame.maxHeight,5)
+    assert.equal(content.props.spacing,3);assert.equal(content.props.fixedSize.vertical,true)
+    assert.equal(content.props.children.length,2)
+    if(i<3)assert.equal(divider.type,'Rectangle');else assert.equal(divider,undefined)
   }
   for(const bar of largeTree.filter(x=>x.type==='RoundedRectangle')){
     assert.deepEqual({...bar.props.frame},{maxWidth:'infinity',minHeight:5,maxHeight:5})
   }
   const sourceWidget=fs.readFileSync(path.join(root,'widget.tsx'),'utf8')
   assert.ok(!sourceWidget.includes('largeHeightBudget'))
-  for(const height of [132,134,142]){
-    const region=smallRegionLayout(height);assert.equal(region.fits,true);assert.ok(region.dividerY-66>=3);assert.ok(region.lowerY+52<=height)
+  for(const height of [120,126,128,134,140,150]){
+    const {half,inset,statsGap,gap}=smallRegionLayout(height)
+    assert.equal(2*half+1,height);assert.ok(inset>=2 && inset<=5)
+    assert.equal(42+statsGap*3,half-inset)
+    assert.equal(41.5+gap*4,half-inset)
   }
-  assert.equal(smallRegionLayout(120).fits,false)
   const smallRegions=[]
   for(const parameter of ['1','1,2']){
     scripting.Widget.family='systemSmall';scripting.Widget.parameter=parameter
     const tree=expand(Root({data:singleData,stale:false,error:null}))
     const shared=tree.find(x=>x.type==='VStack'&&x.props.spacing===0&&x.props.frame?.width===130&&x.props.frame?.height===134)
     assert.ok(shared);const [upper,divider,lower]=shared.props.children
-    assert.equal(divider.type,'Rectangle');assert.equal(divider.props.frame.height,1);assert.equal(lower.props.padding.top,4)
+    assert.equal(divider.type,'Rectangle');assert.equal(divider.props.frame.height,1);assert.equal(lower.props.padding.top,5);assert.equal(upper.props.padding.bottom,5);assert.equal(upper.props.frame.height,lower.props.frame.height)
     assert.equal(upper.props.frame.alignment,'topLeading');assert.equal(lower.props.frame.alignment,'topLeading')
     smallRegions.push([upper.props.frame.height,upper.props.frame.height+1+lower.props.padding.top,lower.props.frame.height])
   }
@@ -545,8 +555,8 @@ async function main() {
     assert.equal(day.props.children.length,2);assert.equal(month.props.children.length,2)
     const extra=3*gap-(1+6+1), bottomShift=7-cells[0].props.padding.bottom
     assert.ok(Math.abs((extra-bottomShift)*3-8)<1e-6);assert.ok(Math.abs(bottomShift*3-8)<1e-6)
-    assert.equal(expand(small)[0].props.spacing,6)
-    assert.ok(expand(small)[0].props.children.every(period=>period.props.spacing===1))
+    assert.equal(expand(small)[0].props.spacing,6.5)
+    assert.ok(expand(small)[0].props.children.every(period=>period.props.spacing===6.5))
     for(const section of [statsTree,expand(small)]){
       const costs=section.filter(n=>n.type==='Text'&&String(n.props.children).startsWith('$'))
       assert.equal(costs.length,2);assert.ok(costs.every(n=>n.props.font===10&&n.props.fontWeight==='bold'))
@@ -629,7 +639,7 @@ async function main() {
       return
     }
     assert.ok(stacks.length>0)
-    const heights={systemSmall:35,systemMedium:37,systemLarge:31,systemExtraLarge:31,accessoryRectangular:34}
+    const heights={systemSmall:43,systemMedium:37,systemLarge:31,systemExtraLarge:31,accessoryRectangular:34}
     const height=heights[scripting.Widget.family]
     assert.equal(weeklyFrame(tree).props.frame.height,height)
     for(const n of stacks){
@@ -650,7 +660,7 @@ async function main() {
     for(const list of [[weekly(accounts[0])],[weekly(accounts[0]),weekly(accounts[1])]]){
       const [top,divider,bottom]=render(list).find(x=>x.type==='VStack'&&x.props.frame?.width===130&&x.props.frame?.height===134).props.children
       assert.equal(top.props.frame.alignment,'topLeading');assert.equal(render(list).filter(x=>x===prediction).length,list.length);checkPredictionGap(render(list))
-      assert.equal(divider.props.frame.height,1);assert.equal(bottom.props.padding.top,4);assert.equal(bottom.props.frame.alignment,'topLeading')
+      assert.equal(divider.props.frame.height,1);assert.equal(bottom.props.padding.top,5);assert.equal(bottom.props.frame.alignment,'topLeading')
     }
     scripting.Widget.family='systemMedium'
     for(const count of [1,2,3,4]){
@@ -696,7 +706,7 @@ async function main() {
     }
     scripting.Widget.family='systemMedium'
     const dual={...a,fiveHour:{usedPercent:100,remainingPercent:0,resetsAt:a.sevenDay.resetsAt}}
-    for(const [family,height] of Object.entries({systemSmall:35,systemMedium:37,systemLarge:31,systemExtraLarge:31,accessoryRectangular:34})){
+    for(const [family,height] of Object.entries({systemSmall:43,systemMedium:37,systemLarge:31,systemExtraLarge:31,accessoryRectangular:34})){
       scripting.Widget.family=family
       const tree=render([dual]),large=family.includes('Large')
       assert.deepEqual(tree.filter(x=>x==='5h'||x==='7d'||x===prediction),['5h','7d',prediction])
