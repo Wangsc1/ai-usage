@@ -723,6 +723,10 @@ async function main() {
           assert.equal(text.props.lineLimit,1)
         }
         assert.equal(timer.children[1].props.minScaleFactor,0.74)
+        const pct=row.props.children[2].props, number=expand(pct.children)[0].props
+        assert.equal(pct.frame.alignment,'trailing');assert.equal(pct.frame.width,35)
+        assert.equal(number.font,9);assert.equal(number.fontWeight,'bold');assert.equal(number.fixedSize.vertical,true)
+        assert.equal(number.frame.height,row.props.frame.height===9?9:12)
       }
       const forecasts=mixed.filter(x=>x.type==='Text'&&x.props.children===prediction)
       assert.equal(forecasts.length,2)

@@ -28,8 +28,9 @@ function statsBackground() {
     : <RoundedRectangle cornerRadius={16} fill="#104F50" />
 }
 
-function Percent({ value, height, muted = false }: { value: number | null; height: number; muted?: boolean }) {
-  return <Text font={height + 1} fontWeight="bold" monospacedDigit foregroundStyle={muted ? SUB : levelColor(value)}
+function Percent({ value, height, font, muted = false }: { value: number | null; height: number; font?: number; muted?: boolean }) {
+  return <Text font={font ?? height + 1} fontWeight="bold" monospacedDigit foregroundStyle={muted ? SUB : levelColor(value)}
+    fixedSize={font != null ? { horizontal: false, vertical: true } : undefined}
     frame={{ height }} lineLimit={1} minScaleFactor={0.78}>{fmtPct(value)}</Text>
 }
 
@@ -428,7 +429,7 @@ function LargeQuota({ label, w, fmt, prediction, compactDual, muted = false }: W
         <Text font={LARGE_QUOTA_FONT} monospaced monospacedDigit foregroundStyle={SUB} lineLimit={1} minScaleFactor={0.74}>{` · ${fmt(w.resetsAt)}`}</Text>
       </HStack>
       <LargeSegBar remaining={w.remainingPercent} muted={muted} />
-      <HStack frame={{ width: PCT_WIDTH, alignment: "trailing" as any }}><Percent value={w.remainingPercent} height={compactDual ? DUAL_LINE : 12} muted={muted} /></HStack>
+      <HStack frame={{ width: PCT_WIDTH, alignment: "trailing" as any }}><Percent value={w.remainingPercent} height={compactDual ? DUAL_LINE : 12} font={LARGE_QUOTA_FONT} muted={muted} /></HStack>
     </HStack>
     {prediction ? <VStack padding={{ leading: TIME_WIDTH + COLUMN_GAP, trailing: PCT_WIDTH + COLUMN_GAP }} frame={{ height: LARGE_ROW_HEIGHT }}>
       {forecastLine(prediction.text, LARGE_QUOTA_FONT)}
