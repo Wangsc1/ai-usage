@@ -49,7 +49,7 @@ function SegBar({ remaining, count, height, fixedHeight = false, muted = false }
 
 // Keep a full 7d · 6d 23h 59m timer and the percentage clear of the bar.
 const TIME_WIDTH = 112, PCT_WIDTH = 42, COLUMN_GAP = 6
-const LARGE_QUOTA_FONT = 12, HOME_QUOTA_FONT = 10
+const LARGE_QUOTA_FONT = 10, HOME_QUOTA_FONT = 8
 const FORECAST_INSET = { leading: TIME_WIDTH + COLUMN_GAP }
 function LargeSegBar({ remaining, muted = false }: { remaining: number | null; muted?: boolean }) {
   const width = Widget.displaySize.width - 28 - TIME_WIDTH - PCT_WIDTH - 2 * COLUMN_GAP
@@ -543,7 +543,12 @@ function Root({ data, error }: { data: UsageData | null; error: string | null })
       footer = 6 // refresh glyphs sit 6pt below the body anchor
       body = <Small data={sorted} />
     }
-    else if (f === "systemLarge" || f === "systemExtraLarge") body = <Large data={sorted} />
+    else if (f === "systemLarge" || f === "systemExtraLarge") {
+      // 12pt refresh glyphs are offset down 6pt. Keep 2pt clear, plus the
+      // list's last flexible spacer, in both the quota and credit layouts.
+      footer = 8
+      body = <Large data={sorted} />
+    }
     else {
       // Grow the grid itself so the divider stays centered in the enlarged
       // area. The footer is an independent overlay and keeps its position.
@@ -561,7 +566,7 @@ function Root({ data, error }: { data: UsageData | null; error: string | null })
     {largeCredits ? <VStack alignment="leading" spacing={0}
       frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" as any }}>
       <VStack alignment="leading" spacing={0}
-        frame={{ height: Math.max(1, Widget.displaySize.height - 24 - 18), maxWidth: "infinity", alignment: "topLeading" as any }}>{body}</VStack>
+        frame={{ height: Math.max(1, Widget.displaySize.height - 24 - footer), maxWidth: "infinity", alignment: "topLeading" as any }}>{body}</VStack>
       <Spacer />
     </VStack> : <ZStack padding={{ bottom: footer }} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>{body}</ZStack>}
     {data ? <VStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>

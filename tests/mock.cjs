@@ -206,7 +206,7 @@ async function main() {
     if(family==='systemLarge'){
       assert.ok(texts.includes('今日/本月统计未提供'));assert.ok(!texts.includes('$0.00'))
       const labels=tree.filter(x=>x.type==='HStack' && x.props.spacing===0 && Array.isArray(x.props.children) && ['5h','7d'].includes(x.props.children[0]?.props?.children))
-      assert.equal(labels.length,8);assert.ok(labels.every(x=>x.props.children.length===2 && x.props.children.every(t=>t.type==='Text' && t.props.font===12 && t.props.monospaced && t.props.lineLimit===1)));assert.ok(labels.every(x=>x.props.children[1].props.children.startsWith(' · ')))
+      assert.equal(labels.length,8);assert.ok(labels.every(x=>x.props.children.length===2 && x.props.children.every(t=>t.type==='Text' && t.props.font===10 && t.props.monospaced && t.props.lineLimit===1)));assert.ok(labels.every(x=>x.props.children[1].props.children.startsWith(' · ')))
     }
   }
   // Original Parrot managementKey grant and actual toMetric total, then six-column JSX.
@@ -346,7 +346,7 @@ async function main() {
   const double=expand(Root({data:singleData,stale:false,error:null}))
   assert.ok(!double.some(x=>x.type==='GeometryReader'&&x.props.frame?.height!=null));assert.ok(!double.some(x=>x==='今日'||x==='本月'))
   assert.equal(double.filter(x=>x==='Codex').length,2)
-  // Small double (baseline), Small single and Medium: identical 10pt label/time, literal single-space separator, no per-text scaling.
+  // Small double (baseline), Small single and Medium: identical 8pt label/time, literal single-space separator, no per-text scaling.
   function quotaHeaders(tree){return tree.filter(x=>x.type==='HStack'&&x.props.alignment==='bottom'&&x.props.spacing===0&&x.props.children?.[1]?.props?.monospacedDigit)}
   const headerStyle=h=>{const [label,time]=h.props.children;return JSON.stringify([label.props.font,label.props.frame,label.props.foregroundStyle,label.props.lineLimit,label.props.minScaleFactor,time.props.font,time.props.monospacedDigit,time.props.foregroundStyle,time.props.lineLimit,time.props.minScaleFactor,time.props.frame])}
   let baselineStyle=null
@@ -360,7 +360,7 @@ async function main() {
       const headers=quotaHeaders(tree);assert.equal(headers.length,count)
       for(const h of headers){
         const [label,time]=h.props.children
-        assert.equal(label.props.monospaced,true);assert.equal(label.props.font,10);assert.equal(time.props.font,10);assert.equal(label.props.frame,undefined);assert.equal(time.props.monospaced,true)
+        assert.equal(label.props.monospaced,true);assert.equal(label.props.font,8);assert.equal(time.props.font,8);assert.equal(label.props.frame,undefined);assert.equal(time.props.monospaced,true)
         assert.equal(label.props.minScaleFactor,undefined);assert.equal(time.props.minScaleFactor,undefined)
         assert.equal(time.props.monospacedDigit,true)
         baselineStyle??=headerStyle(h);assert.equal(headerStyle(h),baselineStyle,family+parameter)
@@ -719,19 +719,19 @@ async function main() {
         const timer=row.props.children[0].props
         assert.equal(timer.frame.width,112);assert.equal(timer.fixedSize.vertical,true)
         for(const text of timer.children){
-          assert.equal(text.props.font,12);assert.equal(text.props.monospaced,true)
+          assert.equal(text.props.font,10);assert.equal(text.props.monospaced,true)
           assert.equal(text.props.lineLimit,1)
         }
         assert.equal(timer.children[1].props.minScaleFactor,0.74)
         const pct=row.props.children[2].props, number=expand(pct.children)[0].props
         assert.equal(pct.frame.alignment,'trailing');assert.equal(pct.frame.width,42)
-        assert.equal(number.font,12);assert.equal(number.fontWeight,'bold');assert.equal(number.fixedSize.vertical,true)
+        assert.equal(number.font,10);assert.equal(number.fontWeight,'bold');assert.equal(number.fixedSize.vertical,true)
         assert.equal(number.frame.height,row.props.frame.height===13?13:14)
       }
       const forecasts=mixed.filter(x=>x.type==='Text'&&x.props.children===prediction)
       assert.equal(forecasts.length,2)
       for(const line of forecasts){
-        assert.equal(line.props.font,12);assert.equal(line.props.fixedSize.vertical,true)
+        assert.equal(line.props.font,10);assert.equal(line.props.fixedSize.vertical,true)
         assert.equal(line.props.lineLimit,1);assert.equal(line.props.minScaleFactor,0.62)
       }
     }
@@ -771,7 +771,7 @@ async function main() {
     // Check actual Text props, not the declared scale: Percent used to derive its size from its frame.
     for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge','accessoryRectangular']){
       scripting.Widget.family=family
-      const expected=family.includes('Large')?12:family==='accessoryRectangular'?8:10
+      const expected=family.includes('Large')?10:8
       for(const fixture of [a,dual,{...a,forecasts:undefined},{...dual,forecasts:undefined}]){
         const tree=render([fixture]), single=fixture.fiveHour.usedPercent==null
         const text=tree.filter(n=>n.type==='Text'&&typeof n.props.children==='string').map(n=>n.props)

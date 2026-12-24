@@ -118,12 +118,12 @@ async function main(){
  for(const family of ['systemLarge','systemExtraLarge']) for(const height of [360,376,380]) {
   scripting.Widget.family=family;scripting.Widget.displaySize={width:358,height};scripting.Widget.parameter='';
   const accounts=[...Array.from({length:3},(_,i)=>({...shape,id:'quota-'+i,provider:i===2?'claude':'openai'})),shape];
-  const root=widget.Root({data:{accounts,fetchedAt:now},stale:false,error:null});assert.equal(root.type,'ZStack');assert.equal(root.props.children[0].props.children[0].props.frame.height,height-42);assert.equal(root.props.children[1].props.children[1].props.offset.x,3);assert.equal(root.props.children[1].props.children[1].props.offset.y,6);
+  const root=widget.Root({data:{accounts,fetchedAt:now},stale:false,error:null});assert.equal(root.type,'ZStack');assert.equal(root.props.children[0].props.children[0].props.frame.height,height-32);assert.equal(root.props.children[1].props.children[1].props.offset.x,3);assert.equal(root.props.children[1].props.children[1].props.offset.y,6);
   const tree=walk(root),credits=tree.find(x=>x?.type==='VStack'&&x.props?.frame?.alignment==='leading'&&x.props?.children?.[0]?.props?.children==='账户: 个人 · 中国区 | 已签到');assert.ok(credits);assert.equal(credits.props.frame.maxWidth,'infinity');assert.equal(credits.props.spacing,3);assert.equal(credits.props.children[0].props.font,11);assert.equal(credits.props.children[2].props.font,11);assert.equal(tree.filter(x=>x?.type==='Button'&&x.props.intent).length,1);
-  const quotaRoot=widget.Root({data:{accounts:accounts.slice(0,3),fetchedAt:now},stale:false,error:null});assert.equal(quotaRoot.type,'ZStack');
+  const quotaRoot=widget.Root({data:{accounts:accounts.slice(0,3),fetchedAt:now},stale:false,error:null});assert.equal(quotaRoot.type,'ZStack');assert.equal(quotaRoot.props.children[0].props.padding.bottom,8);
   const footer=root.props.children[1];for(const other of ['systemSmall','systemMedium']){scripting.Widget.family=other;const otherRoot=widget.Root({data:{accounts,fetchedAt:now},stale:false,error:null});assert.deepEqual(JSON.parse(JSON.stringify(otherRoot.props.children[1])),JSON.parse(JSON.stringify(footer)));}scripting.Widget.family=family;
  }
- console.log('PASS Large/ExtraLarge mixed four-account WorkBuddy full-width leading rows, preserved font, 18pt content reservation + footer tree identical to Small/Medium; non-WorkBuddy unchanged; NOT native pixel proof');
+ console.log('PASS Large/ExtraLarge mixed four-account WorkBuddy full-width leading rows, preserved font, 8pt content reservation + footer tree identical to Small/Medium; same reservation without WorkBuddy; NOT native pixel proof');
  for(const [family,count,shift] of [['systemMedium',4,2],['systemMedium',3,2],['systemMedium',2,2],['systemSmall',2,2],['systemSmall',1,2],['systemLarge',4,0]]) {
   scripting.Widget.family=family;scripting.Widget.parameter='';scripting.Widget.displaySize={width:358,height:family==='systemLarge'?376:170};
   const accounts=[...Array.from({length:count-1},(_,i)=>({...shape,id:'align-'+i,provider:'claude'})),shape];const tree=walk(widget.Root({data:{accounts,fetchedAt:now},stale:false,error:null}));
