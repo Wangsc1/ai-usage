@@ -634,7 +634,7 @@ async function main() {
       assert.equal(n.props.spacing,0);assert.equal(time.type,'HStack');assert.ok(expand(time).includes('7d'))
       assert.equal(upper.type,'Spacer');assert.equal(upper.props.minLength,2);assert.deepEqual(upper,lower)
       assert.ok(['SegBar','LargeSegBar'].includes(bar.type.name));assert.equal(line.type,'Text');assert.equal(line.props.children,prediction);assert.equal(line.props.lineLimit,1);assert.equal(line.props.fixedSize.vertical,true)
-      assert.ok(n.props.frame.height===height || (height===37&&n.props.frame.height===height+5/3))
+      assert.ok(n.props.frame.height===height || (height===37&&[37+5/3,45].includes(n.props.frame.height)))
     }
   }
   for(const provider of ['openai','claude','antigravity']){
@@ -663,7 +663,7 @@ async function main() {
         const align=count===3&&slot===1
         assert.equal(block[0].props.offset,undefined) // title stays fixed
         assert.equal(weeklyFrame(block).props.offset,undefined)
-        assert.equal(weeklyFrame(block).props.children.props.prediction.height,align?37+5/3:37)
+        assert.equal(weeklyFrame(block).props.children.props.prediction.height,align?37+5/3:count<=2||slot>=2?45:37)
         assert.equal(expand(before[slot].props.children)[0].props.offset,undefined)
         if(align){
           const topRight=data=>weeklyFrame(expand(cells(expand(Root({data,error:null})))[1].props.children))
@@ -700,7 +700,9 @@ async function main() {
       assert.ok(tree.includes('0%')&&tree.includes('72%'))
       const slot=tree.find(x=>x.type==='VStack'&&x.props.children?.[0]?.props?.label==='5h').props
       const [five,week,line]=slot.children
-      assert.equal(slot.frame.height,height);assert.equal(slot.frame.height,weeklyFrame(render([a])).props.frame.height)
+      const expected=family==='systemMedium'?45:height
+      assert.equal(slot.frame.height,expected);assert.equal(weeklyFrame(render([a])).props.frame.height,height)
+      if(family==='systemMedium')assert.equal(tree.find(x=>x.props?.children?.props===slot).props.frame.height,height)
       assert.ok(slot.spacing>0);assert.equal(line.props.children.props.lineLimit,1)
       let total=line.props.frame.height+2*slot.spacing
       for(const row of [five,week]){
@@ -713,7 +715,7 @@ async function main() {
           total+=stack.spacing+bar.props.height
         }
       }
-      assert.equal(total,height,'equal gaps must fit the exact quota slot')
+      assert.equal(total,expected,'equal gaps must fit the exact quota slot')
       for(const change of [{forecasts:undefined},{readError:'error'},{forecasts:{sevenDay:{...forecast,used:25}}}]){
         const fallback=render([{...dual,...change}]);assert.ok(fallback.includes('5h')&&fallback.includes('7d')&&!fallback.includes(prediction))
       }
@@ -724,6 +726,27 @@ async function main() {
       const tree=render(list);assert.equal(tree.filter(x=>x===prediction).length,count)
       assert.equal(tree.filter(x=>x==='5h').length,Math.ceil(count/2))
     }
+    // Inspect both rows at the screenshot height and shorter/taller sizes.
+    for(const h of [158,162,164,170,180]){
+      scripting.Widget.displaySize={width:349,height:h}
+      for(const count of [1,2,3,4]){
+        const tree=render(accounts.slice(0,count).map(x=>({...dual,id:x.id})))
+        const slots=tree.filter(x=>x.type==='VStack'&&x.props.children?.[0]?.props?.label==='5h')
+        assert.equal(slots.length,count)
+        for(const [i,{props}] of slots.entries()){
+          const lower=i>=count-2, gap=lower?Math.min(3,1+(h-148)/8):1
+          assert.equal(props.spacing,gap)
+          for(const row of props.children.slice(0,2))assert.equal(expand(row)[0].props.spacing,gap)
+          assert.equal(props.frame.height,33+4*gap)
+          if(lower) {
+            const anchor=tree.find(x=>x.props?.children?.props===props).props.frame
+            assert.equal(anchor.height,37);assert.equal(anchor.alignment,'topLeading')
+            assert.ok(7+14.5+3+props.frame.height<=(h-38)/2+8-1.5)
+          }
+        }
+      }
+    }
+    scripting.Widget.displaySize={width:358,height:170}
     assert.ok(render([{...a,forecasts:{sevenDay:{...forecast,cost:undefined}}}]).includes('7d 额度预测 1.2B'))
     for(const change of [{forecasts:undefined},{readError:'error'},{forecasts:{sevenDay:{...forecast,reset:weekReset-60000}}},{forecasts:{sevenDay:{...forecast,used:25}}}]){
       const block=expand(findSummary(render([{...a,...change}])).lower.props.children[0].props.children)

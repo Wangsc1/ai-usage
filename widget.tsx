@@ -153,7 +153,7 @@ function RefreshTime({ data }: { data: UsageData }) {
 const DUAL_LINE = 9
 type Win = { compactDual?: { bar: number; gap: number }; muted?: boolean; label: string; w: QuotaWindow; fmt: (iso: string | null) => string; prediction?: { text: string; height: number } }
 // Reserve the same two-window height even when the week has no forecast. Keep the title fixed.
-function quotaRows(a: Account, render: (w: Win) => VirtualNode, rowHeight: number, gap: number, stackedBar = 0, alignForecast = false) {
+function quotaRows(a: Account, render: (w: Win) => VirtualNode, rowHeight: number, gap: number, stackedBar = 0, alignForecast = false, extra = 0) {
   const muted = isQuotaExhausted(a)
   const week: Win = { label: "7d", w: a.sevenDay, muted, fmt: fmtResetDays }
   const height = 2 * rowHeight + gap
@@ -166,9 +166,10 @@ function quotaRows(a: Account, render: (w: Win) => VirtualNode, rowHeight: numbe
     // Large uses inline bars; smaller sizes stack two bars between three text lines.
     const large = stackedBar === 0
     const bar = large ? 0 : stackedBar - 1
-    const compactDual = { bar, gap: (height - 3 * DUAL_LINE - 2 * bar) / (large ? 2 : 4) }
+    const expanded = height + extra
+    const compactDual = { bar, gap: (expanded - 3 * DUAL_LINE - 2 * bar) / (large ? 2 : 4) }
     const line = forecastLine(forecastText(forecast), large ? 8.5 : QUOTA_TEXT_FONT)
-    return <VStack alignment="leading" spacing={compactDual.gap} frame={{ height }}>
+    const rows = <VStack alignment="leading" spacing={compactDual.gap} frame={{ height: expanded }}>
       {render({ ...five, compactDual })}
       {render({ ...week, compactDual })}
       <VStack spacing={0} alignment="leading" frame={{ height: DUAL_LINE, maxWidth: "infinity", alignment: "leading" as any }}
@@ -176,9 +177,12 @@ function quotaRows(a: Account, render: (w: Win) => VirtualNode, rowHeight: numbe
         {line}
       </VStack>
     </VStack>
+    // Keep the original measured slot and top anchor. Only the bottom row
+    // can draw into the clear space above the refresh label.
+    return extra ? <VStack spacing={0} frame={{ height, alignment: "topLeading" as any }}>{rows}</VStack> : rows
   }
-  // Extend only the forecast baseline to match the month digits (5px at 3x), never the countdown.
-  if (forecast) week.prediction = { text: forecastText(forecast), height: height + (alignForecast ? 5 / 3 : 0) }
+  // The top-right forecast shares the month baseline; lower slots share the same extension.
+  if (forecast) week.prediction = { text: forecastText(forecast), height: height + extra + (alignForecast ? 5 / 3 : 0) }
   return <VStack spacing={0} frame={{ height, alignment: "topLeading" as any }}>
     {render(week)}
   </VStack>
@@ -280,10 +284,10 @@ const MEDIUM_SCALE: Scale = { title: 12, label: 9, digits: 11, bar: 4, segs: 14,
 // "5h/7d" label and countdown use the Small two-account baseline in Small and Medium:
 // 8pt monospaced text, zero layout gap; the separator supplies exactly one space on either side.
 const QUOTA_TEXT_FONT = 8
-function quadRows(acc: Account, s: Scale, gap: number, fixedDigits = false, alignForecast = false) {
+function quadRows(acc: Account, s: Scale, gap: number, fixedDigits = false, alignForecast = false, extra = 0) {
   // Keep the quota region stable when a week is the only window.
   const rowHeight = Math.max(s.digits, 11) + MEDIUM_SCALE.gap + s.bar
-  return quotaRows(acc, x => <QuadWindow {...x} s={s} fixedDigits={fixedDigits} />, rowHeight, gap, s.bar, alignForecast)
+  return quotaRows(acc, x => <QuadWindow {...x} s={s} fixedDigits={fixedDigits} />, rowHeight, gap, s.bar, alignForecast, extra)
 }
 function QuadWindow({ label, w, fmt, prediction, s, compactDual, muted = false, fixedDigits = false }: Win & { s: Scale; fixedDigits?: boolean }) {
   const digits = <Percent value={w.remainingPercent} height={compactDual ? DUAL_LINE : Math.max(11, s.digits)} muted={muted} />
@@ -301,14 +305,15 @@ function QuadWindow({ label, w, fmt, prediction, s, compactDual, muted = false, 
   </VStack>
 }
 
-function Quad({ acc, s, fixedDigits = false, intrinsic = false, alignForecast = false, alignCreditsBottom = false }: { acc?: Account; s: Scale; fixedDigits?: boolean; intrinsic?: boolean; alignForecast?: boolean; alignCreditsBottom?: boolean }) {
+function Quad({ acc, s, fixedDigits = false, intrinsic = false, alignForecast = false, alignCreditsBottom = false, lower = false }: { acc?: Account; s: Scale; fixedDigits?: boolean; intrinsic?: boolean; alignForecast?: boolean; alignCreditsBottom?: boolean; lower?: boolean }) {
   if (!acc) return <VStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }}><Spacer /></VStack>
   const gap = s.gap + (acc.provider === "deepseek" ? 4 : 1)
+  const extra = lower ? mediumSummaryLayout(Widget.displaySize.height).forecastExtra : 0
   return <VStack alignment="leading" spacing={gap}
     fixedSize={intrinsic ? { horizontal: false, vertical: true } : undefined}
     frame={intrinsic ? { maxWidth: "infinity", alignment: "leading" as any } : { maxWidth: "infinity", maxHeight: "infinity", alignment: "leading" as any }}>
     <AccountTitle acc={acc} font={s.title} />
-    {acc.provider === "workbuddy" ? <CreditsRows acc={acc} font={7} compact alignExpiryBottom={alignCreditsBottom} /> : acc.provider === "deepseek" ? <BalanceRows acc={acc} font={8} /> : quadRows(acc, s, gap, fixedDigits, alignForecast)}
+    {acc.provider === "workbuddy" ? <CreditsRows acc={acc} font={7} compact alignExpiryBottom={alignCreditsBottom} /> : acc.provider === "deepseek" ? <BalanceRows acc={acc} font={8} /> : quadRows(acc, s, gap, fixedDigits, alignForecast, extra)}
   </VStack>
 }
 
@@ -323,7 +328,7 @@ function QuadGrid({ accounts, s, fixedDigits = false, statsData }: { accounts: A
       frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: statsData && top ? "bottomLeading" as any : "topLeading" as any }}
     >
       {statistics && statsData ? <SmallStats data={statsData} medium />
-        : statsData && top ? <Quad acc={acc} s={s} fixedDigits={fixedDigits} intrinsic alignForecast={!!statsData.today && !!statsData.month} alignCreditsBottom /> : <Quad acc={acc} s={s} fixedDigits={fixedDigits} alignCreditsBottom />}
+        : statsData && top ? <Quad acc={acc} s={s} fixedDigits={fixedDigits} intrinsic alignForecast={!!statsData.today && !!statsData.month} alignCreditsBottom /> : <Quad acc={acc} s={s} fixedDigits={fixedDigits} alignCreditsBottom lower={!top} />}
     </VStack>
   return <ZStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
     <Rectangle fill={DIVIDER} frame={{ width: 1, maxHeight: "infinity" }} />
@@ -349,7 +354,10 @@ function summaryColumns(data: UsageData): StatColumn[] | null {
 function mediumSummaryLayout(height: number) {
   // Root vertical padding 12×2 + refresh reservation 14; divider remains halfway.
   const contentHeight = Math.max(1, height - 38), half = contentHeight / 2
-  return { contentHeight, half }
+  // 164pt medium: 63pt per half, up to 2pt more per gap. Reclaim less
+  // on shorter displays so the last line stays clear of the footer.
+  const forecastExtra = Math.max(0, Math.min(8, half - 55))
+  return { contentHeight, half, forecastExtra }
 }
 function MediumSummary({ data }: { data: UsageData }) {
   const width = Widget.displaySize.width - 28
@@ -372,7 +380,7 @@ function MediumSummary({ data }: { data: UsageData }) {
         {data.accounts.map((acc, i) => <VStack
           padding={{ top: 7, bottom: 0, leading: split && i === 1 ? 10 : 0, trailing: split && i === 0 ? 10 : 0 }}
           frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" as any }}>
-          <Quad acc={acc} s={MEDIUM_SCALE} fixedDigits alignCreditsBottom />
+          <Quad acc={acc} s={MEDIUM_SCALE} fixedDigits alignCreditsBottom lower />
         </VStack>)}
       </HStack>
     </VStack>
