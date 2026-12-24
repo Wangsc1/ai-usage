@@ -173,9 +173,9 @@ async function main(){
     if(family==='systemMedium'){
       const dual=()=>r.api.managementAccounts().find(a=>a.id==='sub2api:4')
       assert.equal(r.api.quotaForecast(dual()).tokens,200000)
-      assert.equal(view().split('7d 额度预测').length-1,3,'no fourth forecast in widget')
+      assert.equal(view().split('7d 额度预测').length-1,4,'include the dual account forecast')
       used=50;await r.widget.run();assert.equal(r.api.quotaForecast(dual()).tokens,100000)
-      assert.equal(view().split('7d 额度预测').length-1,3)
+      assert.equal(view().split('7d 额度预测 100.0K · $14.00').length-1,4)
     }
     if(family==='systemSmall'){
       used=50;await r.widget.run();assert.match(view(),/7d 额度预测 100.0K · \$14.00/)

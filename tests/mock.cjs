@@ -693,7 +693,37 @@ async function main() {
     }
     scripting.Widget.family='systemMedium'
     const dual={...a,fiveHour:{usedPercent:100,remainingPercent:0,resetsAt:a.sevenDay.resetsAt}}
-    assert.ok(!render([dual]).includes(prediction));assert.ok(render([dual]).includes('5h'))
+    for(const [family,height] of Object.entries({systemSmall:35,systemMedium:37,systemLarge:31,systemExtraLarge:31,accessoryRectangular:34})){
+      scripting.Widget.family=family
+      const tree=render([dual]),large=family.includes('Large')
+      assert.deepEqual(tree.filter(x=>x==='5h'||x==='7d'||x===prediction),['5h','7d',prediction])
+      assert.ok(tree.includes('0%')&&tree.includes('72%'))
+      const slot=tree.find(x=>x.type==='VStack'&&x.props.children?.[0]?.props?.label==='5h').props
+      const [five,week,line]=slot.children
+      assert.equal(slot.frame.height,height);assert.equal(slot.frame.height,weeklyFrame(render([a])).props.frame.height)
+      assert.ok(slot.spacing>0);assert.equal(line.props.children.props.lineLimit,1)
+      let total=line.props.frame.height+2*slot.spacing
+      for(const row of [five,week]){
+        const stack=expand(row)[0].props
+        const [time,bar]=stack.children
+        total+=time.props.frame.height
+        if(large){assert.equal(time.props.children[1].type.name,'LargeSegBar');assert.equal(line.props.padding.leading,106)}
+        else{
+          assert.equal(bar.type.name,'SegBar');assert.equal(stack.spacing,slot.spacing)
+          total+=stack.spacing+bar.props.height
+        }
+      }
+      assert.equal(total,height,'equal gaps must fit the exact quota slot')
+      for(const change of [{forecasts:undefined},{readError:'error'},{forecasts:{sevenDay:{...forecast,used:25}}}]){
+        const fallback=render([{...dual,...change}]);assert.ok(fallback.includes('5h')&&fallback.includes('7d')&&!fallback.includes(prediction))
+      }
+    }
+    scripting.Widget.family='systemMedium'
+    for(const count of [1,2,3,4]){
+      const list=accounts.slice(0,count).map((a,i)=>i%2?weekly(a):{...dual,id:a.id})
+      const tree=render(list);assert.equal(tree.filter(x=>x===prediction).length,count)
+      assert.equal(tree.filter(x=>x==='5h').length,Math.ceil(count/2))
+    }
     assert.ok(render([{...a,forecasts:{sevenDay:{...forecast,cost:undefined}}}]).includes('7d 额度预测 1.2B'))
     for(const change of [{forecasts:undefined},{readError:'error'},{forecasts:{sevenDay:{...forecast,reset:weekReset-60000}}},{forecasts:{sevenDay:{...forecast,used:25}}}]){
       const block=expand(findSummary(render([{...a,...change}])).lower.props.children[0].props.children)
@@ -710,12 +740,15 @@ async function main() {
       storage.set(`ai_usage_forecast_${source}_v1`,cache)
       const view=()=>expand(Root({data:{...singleData,accounts:[a]},error:null}))
       assert.ok(view().includes(prediction));assert.equal(a.forecasts,undefined)
+      a.fiveHour={usedPercent:20,remainingPercent:80,resetsAt:a.sevenDay.resetsAt}
+      assert.ok(view().includes('5h')&&view().includes(prediction),'dual-only widget reads the matched forecast cache')
+      assert.equal(a.forecasts,undefined)
       cache.scope++;assert.ok(!view().includes(prediction));cache.scope--
       cache.entries[0].id='other';assert.ok(!view().includes(prediction))
     }
   } finally { storage.clear();for(const [k,v] of forecastStorage)storage.set(k,v) }
   assert.equal(calls.length,beforePredictions)
-  console.log('PASS 2.14: weekly-only forecast below bar; original alignment, all slots, local matches, no added requests')
+  console.log('PASS weekly + dual forecast below bar; original alignment, all slots, local matches, no added requests')
   for(const height of [162,170,180]){
     const budget=mediumSummaryLayout(height)
     assert.equal(budget.half,(height-24-14)/2)
@@ -3064,8 +3097,7 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
     used++;await refresh();assert.ok(!shows(render())&&!shows(widgetTree),'never use previous totals at another percentage')
     offline=false;await refresh();assert.ok(render().some(n=>typeof n==='string'&&n.includes('845.5M')))
     duplicate=true;await refresh();assert.ok(!render().concat(widgetTree).some(n=>typeof n==='string'&&n.includes('845.5M')))
-    // A changed 7d window on a dual account must remain visible in BOTH App views,
-    // even though the widget itself shows only 5h + 7d bars.
+    // A changed 7d window must reach both App views and the selected widget.
     const checkDual=amount=>{
       const a=api.managementAccounts().find(a=>a.id===id)
       assert.equal(a.fiveHour.usedPercent,fiveUsed);assert.equal(a.sevenDay.usedPercent,used)
@@ -3074,7 +3106,7 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
         assert.ok(tree.includes('7d 额度预测 '+amount),amount)
         assert.ok(!tree.some(x=>typeof x==='string'&&x.includes('5h 额度预测')))
       }
-      assert.deepEqual(predictions(),[])
+      assert.deepEqual(predictions(),scripting.Widget.parameter==='3'?[]:['7d 额度预测 '+amount])
     }
     duplicate=false;fiveUsed=16;used=10;n=calls.length;await refresh();checkDual('930.0M · $500.00')
     assert.equal(calls.slice(n).filter(c=>c.url.endsWith('/wham/usage')).length,1,'dual-only home refresh shares the same snapshot')
@@ -3085,7 +3117,7 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
     now+=16000;scripting.Widget.parameter='3';used=15;n=calls.length;await scripting.Widget.reloadAll()
     checkDual('620.0M · $333.33');assert.equal(lookups(n),1,'off-widget App forecast follows the shared quota cache')
     scripting.Widget.parameter='';fiveUsed=null
-    console.log('PASS dual App home and detail: manual, scheduled, unselected, depleted 5h, no widget forecast')
+    console.log('PASS dual App home and detail: manual, scheduled, unselected, depleted 5h, selected widget forecast')
     // Official accounts + Sub2API. A custom widget has a different order than the App.
     api.saveSub2APIConfig('https://weekly-sub.fixture.invalid','mock-admin','Asia/Shanghai')
     api.saveStatisticsSource('sub2api');now+=16000

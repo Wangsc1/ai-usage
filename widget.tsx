@@ -150,14 +150,33 @@ function RefreshTime({ data }: { data: UsageData }) {
   </Button>
 }
 
-type Win = { muted?: boolean; label: string; w: QuotaWindow; fmt: (iso: string | null) => string; prediction?: { text: string; height: number } }
+const DUAL_LINE = 9
+type Win = { compactDual?: { bar: number; gap: number }; muted?: boolean; label: string; w: QuotaWindow; fmt: (iso: string | null) => string; prediction?: { text: string; height: number } }
 // Reserve the same two-window height even when the week has no forecast. Keep the title fixed.
-function quotaRows(a: Account, render: (w: Win) => VirtualNode, rowHeight: number, gap: number, alignForecast = false) {
+function quotaRows(a: Account, render: (w: Win) => VirtualNode, rowHeight: number, gap: number, stackedBar = 0, alignForecast = false) {
   const muted = isQuotaExhausted(a)
   const week: Win = { label: "7d", w: a.sevenDay, muted, fmt: fmtResetDays }
-  if (!isWeeklyOnly(a)) return [render({ label: "5h", w: a.fiveHour, muted, fmt: fmtReset }), render(week)]
   const height = 2 * rowHeight + gap
   const forecast = quotaForecast(a)
+  if (!isWeeklyOnly(a)) {
+    const five: Win = { label: "5h", w: a.fiveHour, muted, fmt: fmtReset }
+    if (!forecast) return [render(five), render(week)]
+    // Reuse the two-window slot. Compact rows have the same gap within and
+    // between windows, including both sides of the weekly progress bar.
+    // Large uses inline bars; smaller sizes stack two bars between three text lines.
+    const large = stackedBar === 0
+    const bar = large ? 0 : stackedBar - 1
+    const compactDual = { bar, gap: (height - 3 * DUAL_LINE - 2 * bar) / (large ? 2 : 4) }
+    const line = forecastLine(forecastText(forecast), large ? 8.5 : QUOTA_TEXT_FONT)
+    return <VStack alignment="leading" spacing={compactDual.gap} frame={{ height }}>
+      {render({ ...five, compactDual })}
+      {render({ ...week, compactDual })}
+      <VStack spacing={0} alignment="leading" frame={{ height: DUAL_LINE, maxWidth: "infinity", alignment: "leading" as any }}
+        padding={large ? { leading: TIME_WIDTH + COLUMN_GAP, trailing: PCT_WIDTH + COLUMN_GAP } : undefined}>
+        {line}
+      </VStack>
+    </VStack>
+  }
   // Extend only the forecast baseline to match the month digits (5px at 3x), never the countdown.
   if (forecast) week.prediction = { text: forecastText(forecast), height: height + (alignForecast ? 5 / 3 : 0) }
   return <VStack spacing={0} frame={{ height, alignment: "topLeading" as any }}>
@@ -264,19 +283,19 @@ const QUOTA_TEXT_FONT = 8
 function quadRows(acc: Account, s: Scale, gap: number, fixedDigits = false, alignForecast = false) {
   // Keep the quota region stable when a week is the only window.
   const rowHeight = Math.max(s.digits, 11) + MEDIUM_SCALE.gap + s.bar
-  return quotaRows(acc, x => <QuadWindow {...x} s={s} fixedDigits={fixedDigits} />, rowHeight, gap, alignForecast)
+  return quotaRows(acc, x => <QuadWindow {...x} s={s} fixedDigits={fixedDigits} />, rowHeight, gap, s.bar, alignForecast)
 }
-function QuadWindow({ label, w, fmt, prediction, s, muted = false, fixedDigits = false }: Win & { s: Scale; fixedDigits?: boolean }) {
-  const digits = <Percent value={w.remainingPercent} height={Math.max(11, s.digits)} muted={muted} />
-  const time = <HStack alignment="bottom" spacing={0}>
+function QuadWindow({ label, w, fmt, prediction, s, compactDual, muted = false, fixedDigits = false }: Win & { s: Scale; fixedDigits?: boolean }) {
+  const digits = <Percent value={w.remainingPercent} height={compactDual ? DUAL_LINE : Math.max(11, s.digits)} muted={muted} />
+  const time = <HStack alignment="bottom" spacing={0} frame={compactDual ? { height: DUAL_LINE } : undefined}>
     <Text font={QUOTA_TEXT_FONT} fontWeight="semibold" monospaced foregroundStyle={muted ? SUB : FG} lineLimit={1}>{label}</Text>
     <Text font={QUOTA_TEXT_FONT} monospaced monospacedDigit foregroundStyle={SUB} lineLimit={1}>{` · ${fmt(w.resetsAt)}`}</Text>
     <Spacer />
     {fixedDigits ? <HStack spacing={0} fixedSize={{ horizontal: true, vertical: false }}>{digits}</HStack> : digits}
   </HStack>
-  const bar = <SegBar remaining={w.remainingPercent} count={s.segs} height={s.bar} muted={muted} />
+  const bar = <SegBar remaining={w.remainingPercent} count={s.segs} height={compactDual?.bar ?? s.bar} muted={muted} />
   if (prediction) return forecastStack(time, bar, prediction, QUOTA_TEXT_FONT)
-  return <VStack alignment="leading" spacing={MEDIUM_SCALE.gap}>
+  return <VStack alignment="leading" spacing={compactDual?.gap ?? MEDIUM_SCALE.gap}>
     {time}
     {bar}
   </VStack>
@@ -369,15 +388,16 @@ function Medium({ data }: { data: UsageData }) {
 
 // ---------- 大号：顶部今日统计 + 从上到下四个账号 ----------
 const LARGE_ROW_HEIGHT = 14
-function LargeQuota({ label, w, fmt, prediction, muted = false }: Win) {
+function LargeQuota({ label, w, fmt, prediction, compactDual, muted = false }: Win) {
+  const font = compactDual ? 8 : 9
   return <VStack spacing={3} alignment="leading">
-    <HStack spacing={COLUMN_GAP} frame={{ height: LARGE_ROW_HEIGHT, maxWidth: "infinity" }}>
+    <HStack spacing={COLUMN_GAP} frame={{ height: compactDual ? DUAL_LINE : LARGE_ROW_HEIGHT, maxWidth: "infinity" }}>
       <HStack spacing={0} frame={{ width: TIME_WIDTH, alignment: "leading" as any }}>
-        <Text font={9} monospaced fontWeight="semibold" foregroundStyle={muted ? SUB : FG} lineLimit={1}>{label}</Text>
-        <Text font={9} monospaced monospacedDigit foregroundStyle={SUB} lineLimit={1} minScaleFactor={0.74}>{` · ${fmt(w.resetsAt)}`}</Text>
+        <Text font={font} monospaced fontWeight="semibold" foregroundStyle={muted ? SUB : FG} lineLimit={1}>{label}</Text>
+        <Text font={font} monospaced monospacedDigit foregroundStyle={SUB} lineLimit={1} minScaleFactor={0.74}>{` · ${fmt(w.resetsAt)}`}</Text>
       </HStack>
       <LargeSegBar remaining={w.remainingPercent} muted={muted} />
-      <HStack frame={{ width: PCT_WIDTH, alignment: "trailing" as any }}><Percent value={w.remainingPercent} height={12} muted={muted} /></HStack>
+      <HStack frame={{ width: PCT_WIDTH, alignment: "trailing" as any }}><Percent value={w.remainingPercent} height={compactDual ? DUAL_LINE : 12} muted={muted} /></HStack>
     </HStack>
     {prediction ? <VStack padding={{ leading: TIME_WIDTH + COLUMN_GAP, trailing: PCT_WIDTH + COLUMN_GAP }} frame={{ height: LARGE_ROW_HEIGHT }}>
       {forecastLine(prediction.text, 9.5)}

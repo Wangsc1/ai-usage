@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "2.40"
+export const VERSION = "2.41"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -392,7 +392,7 @@ export function widgetAccounts(accounts: Account[], parameter = ""): Account[] {
     accounts = accounts.slice(0, 4)
   }
   // Rendering only reads local snapshots. Optional network matching runs before presentation.
-  return accounts.some(a => isWeeklyOnly(a) && !a.forecasts) ? withForecasts(accounts, source) : accounts
+  return accounts.some(a => !a.forecasts && liveWeek(a.sevenDay)) ? withForecasts(accounts, source) : accounts
 }
 
 // ---------- 配置 ----------
