@@ -733,20 +733,48 @@ async function main() {
         const tree=render(accounts.slice(0,count).map(x=>({...dual,id:x.id})))
         const slots=tree.filter(x=>x.type==='VStack'&&x.props.children?.[0]?.props?.label==='5h')
         assert.equal(slots.length,count)
-        for(const [i,{props}] of slots.entries()){
-          const lower=i>=count-2, gap=lower?Math.min(3,1+(h-148)/8):1
+        const extra=Math.min(8,(h-148)/2), grid=count>=3
+        const gap=1+extra/(grid?8:4)
+        const body=tree.find(x=>x.type==='ZStack'&&x.props.padding?.bottom!=null)
+        assert.equal(body.props.padding.bottom,grid?14-extra:14)
+        for(const {props} of slots){
           assert.equal(props.spacing,gap)
           for(const row of props.children.slice(0,2))assert.equal(expand(row)[0].props.spacing,gap)
           assert.equal(props.frame.height,33+4*gap)
-          if(lower) {
+          if(grid){
+            // Both rows get half the recovered space, with no second extension below.
+            assert.equal(props.frame.height,37+extra/2)
+            assert.ok(7+14.5+3+props.frame.height<=(h-38+extra)/2+1.5)
+          } else {
             const anchor=tree.find(x=>x.props?.children?.props===props).props.frame
             assert.equal(anchor.height,37);assert.equal(anchor.alignment,'topLeading')
             assert.ok(7+14.5+3+props.frame.height<=(h-38)/2+8-1.5)
           }
         }
+        if(count===3){
+          const {cells}=findCells(tree),stat=cells[0].props
+          const [day,month]=expand(stat.children)[0].props.children
+          const statsGap=expand(stat.children)[0].props.spacing
+          assert.equal(day.props.spacing,statsGap);assert.equal(month.props.spacing,statsGap)
+          assert.ok(Math.abs((stat.padding.bottom-(7-8/3))*3-5)<1e-6,'correct the measured 5px baseline difference')
+          assert.ok(Math.abs(3*statsGap+stat.padding.bottom-(8+2*8/3+7-8/3+extra/2))<1e-6,'keep first statistic anchored')
+          const mixed=render([dual,{...dual,id:accounts[1].id},weekly(accounts[2])])
+          assert.equal(weeklyFrame(mixed).props.frame.height,37+extra/2)
+          assert.equal(weeklyFrame(mixed).props.children.props.prediction.height,37+extra/2)
+        }
       }
     }
     scripting.Widget.displaySize={width:358,height:170}
+    const fiveAccounts=[...accounts,{...accounts[0],id:'fifth'}].map(x=>({...dual,id:x.id}))
+    const selectedIds=param=>{
+      scripting.Widget.parameter=param
+      const {cells}=findCells(render(fiveAccounts))
+      return Array.from(cells,c=>c.props.children.props.acc.id)
+    }
+    assert.deepEqual(selectedIds(''),['p0','p1','p2','p3'])
+    assert.deepEqual(selectedIds('  '),selectedIds('1,2,3,4'))
+    assert.deepEqual(selectedIds('4,2,1,3'),['p3','p1','p0','p2'])
+    scripting.Widget.parameter=''
     assert.ok(render([{...a,forecasts:{sevenDay:{...forecast,cost:undefined}}}]).includes('7d 额度预测 1.2B'))
     for(const change of [{forecasts:undefined},{readError:'error'},{forecasts:{sevenDay:{...forecast,reset:weekReset-60000}}},{forecasts:{sevenDay:{...forecast,used:25}}}]){
       const block=expand(findSummary(render([{...a,...change}])).lower.props.children[0].props.children)

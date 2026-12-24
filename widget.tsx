@@ -151,6 +151,8 @@ function RefreshTime({ data }: { data: UsageData }) {
 }
 
 const DUAL_LINE = 9
+// At 3× the last statistics digits end 5 pixels below the compact forecast.
+const FORECAST_BASELINE = 5 / 3
 type Win = { compactDual?: { bar: number; gap: number }; muted?: boolean; label: string; w: QuotaWindow; fmt: (iso: string | null) => string; prediction?: { text: string; height: number } }
 // Reserve the same two-window height even when the week has no forecast. Keep the title fixed.
 function quotaRows(a: Account, render: (w: Win) => VirtualNode, rowHeight: number, gap: number, stackedBar = 0, alignForecast = false, extra = 0) {
@@ -182,7 +184,7 @@ function quotaRows(a: Account, render: (w: Win) => VirtualNode, rowHeight: numbe
     return extra ? <VStack spacing={0} frame={{ height, alignment: "topLeading" as any }}>{rows}</VStack> : rows
   }
   // The top-right forecast shares the month baseline; lower slots share the same extension.
-  if (forecast) week.prediction = { text: forecastText(forecast), height: height + extra + (alignForecast ? 5 / 3 : 0) }
+  if (forecast) week.prediction = { text: forecastText(forecast), height: height + extra + (alignForecast ? FORECAST_BASELINE : 0) }
   return <VStack spacing={0} frame={{ height, alignment: "topLeading" as any }}>
     {render(week)}
   </VStack>
@@ -224,12 +226,12 @@ function PeriodStats({ columns, compact = false }: { columns: StatColumn[]; comp
 // the adjacent text at 3×. Share that extra space across all three row gaps.
 const STATS_EDGE = 8 / 3
 const STATS_GAP = (1 + 6 + 1 + 2 * STATS_EDGE) / 3
-function SmallStats({ data, medium = false }: { data: UsageData; medium?: boolean }) {
+function SmallStats({ data, medium = false, rowGap = STATS_GAP }: { data: UsageData; medium?: boolean; rowGap?: number }) {
   const columns = summaryColumns(data)
   if (!columns) return <Text font={7} foregroundStyle={SUB} lineLimit={2}>今日/本月统计未提供</Text>
   const width = medium ? (Widget.displaySize.width - 28) / 2 - 10 : Widget.displaySize.width - 28
   const scale = Math.min(1, Math.max(0.84, width / 145))
-  const period = (key: "today" | "month") => <VStack spacing={medium ? STATS_GAP : 1}>
+  const period = (key: "today" | "month") => <VStack spacing={medium ? rowGap : 1}>
     <HStack spacing={4}>
       <Rectangle fill={key === "today" ? tide.high : SUB} frame={{ width: 2.5, height: 8 }} />
       <Text font={9} fontWeight="semibold" foregroundStyle={FG}>{key === "today" ? "今日" : "本月"}</Text>
@@ -243,7 +245,7 @@ function SmallStats({ data, medium = false }: { data: UsageData; medium?: boolea
       </HStack>)}
     </HStack>
   </VStack>
-  return <VStack spacing={medium ? STATS_GAP : 6} frame={{ maxWidth: "infinity" }}>{period("today")}{period("month")}</VStack>
+  return <VStack spacing={medium ? rowGap : 6} frame={{ maxWidth: "infinity" }}>{period("today")}{period("month")}</VStack>
 }
 
 // ---------- 小号：上下两个账号，各自5h在上、7d在下 ----------
@@ -305,7 +307,7 @@ function QuadWindow({ label, w, fmt, prediction, s, compactDual, muted = false, 
   </VStack>
 }
 
-function Quad({ acc, s, fixedDigits = false, intrinsic = false, alignForecast = false, alignCreditsBottom = false, lower = false }: { acc?: Account; s: Scale; fixedDigits?: boolean; intrinsic?: boolean; alignForecast?: boolean; alignCreditsBottom?: boolean; lower?: boolean }) {
+function Quad({ acc, s, fixedDigits = false, intrinsic = false, alignForecast = false, alignCreditsBottom = false, lower = false, share = 0 }: { acc?: Account; s: Scale; fixedDigits?: boolean; intrinsic?: boolean; alignForecast?: boolean; alignCreditsBottom?: boolean; lower?: boolean; share?: number }) {
   if (!acc) return <VStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }}><Spacer /></VStack>
   const gap = s.gap + (acc.provider === "deepseek" ? 4 : 1)
   const extra = lower ? mediumSummaryLayout(Widget.displaySize.height).forecastExtra : 0
@@ -313,22 +315,28 @@ function Quad({ acc, s, fixedDigits = false, intrinsic = false, alignForecast = 
     fixedSize={intrinsic ? { horizontal: false, vertical: true } : undefined}
     frame={intrinsic ? { maxWidth: "infinity", alignment: "leading" as any } : { maxWidth: "infinity", maxHeight: "infinity", alignment: "leading" as any }}>
     <AccountTitle acc={acc} font={s.title} />
-    {acc.provider === "workbuddy" ? <CreditsRows acc={acc} font={7} compact alignExpiryBottom={alignCreditsBottom} /> : acc.provider === "deepseek" ? <BalanceRows acc={acc} font={8} /> : quadRows(acc, s, gap, fixedDigits, alignForecast, extra)}
+    {acc.provider === "workbuddy" ? <CreditsRows acc={acc} font={7} compact alignExpiryBottom={alignCreditsBottom} /> : acc.provider === "deepseek" ? <BalanceRows acc={acc} font={8} /> : quadRows(acc, s, gap + share, fixedDigits, alignForecast, extra)}
   </VStack>
 }
 
 // 十字分隔线画在底层，竖线贯穿整个高度、横线贯穿整个宽度
-function QuadGrid({ accounts, s, fixedDigits = false, statsData }: { accounts: Account[]; s: Scale; fixedDigits?: boolean; statsData?: UsageData }) {
+function QuadGrid({ accounts, s, fixedDigits = false, statsData, share }: { accounts: Account[]; s: Scale; fixedDigits?: boolean; statsData?: UsageData; share: number }) {
   const a = accounts.slice(0, 4)
   const pad = s.gap * 2 + 3
-  const statsBottom = statsData?.today && statsData.month ? pad - STATS_EDGE : pad
+  // The left column keeps its top anchor. Match its bottom to the dual
+  // forecast by adjusting the three stats gaps, not the four quota gaps.
+  const filled = !!statsData?.today && !!statsData.month
+  const correction = filled && hasDualForecast(a[0]) ? FORECAST_BASELINE : 0
+  const statsBottom = filled ? pad - STATS_EDGE + correction : pad
+  const rowGap = STATS_GAP + (share - correction) / 3
   const cell = (acc?: Account, top = false, left = false, statistics = false) =>
     <VStack
       padding={{ top: top ? 0 : pad, bottom: statistics ? statsBottom : top ? pad : 0, leading: left ? 0 : 10, trailing: left ? 10 : 0 }}
       frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: statsData && top ? "bottomLeading" as any : "topLeading" as any }}
     >
-      {statistics && statsData ? <SmallStats data={statsData} medium />
-        : statsData && top ? <Quad acc={acc} s={s} fixedDigits={fixedDigits} intrinsic alignForecast={!!statsData.today && !!statsData.month} alignCreditsBottom /> : <Quad acc={acc} s={s} fixedDigits={fixedDigits} alignCreditsBottom lower={!top} />}
+      {statistics && statsData ? <SmallStats data={statsData} medium rowGap={rowGap} />
+        : <Quad acc={acc} s={s} fixedDigits={fixedDigits} intrinsic={!!statsData && top} alignForecast={filled && top}
+            alignCreditsBottom share={share} lower={!share && !top} />}
     </VStack>
   return <ZStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
     <Rectangle fill={DIVIDER} frame={{ width: 1, maxHeight: "infinity" }} />
@@ -388,10 +396,13 @@ function MediumSummary({ data }: { data: UsageData }) {
 }
 
 // ---------- 中号：1–2 个账号上方为统计，3–4 个账号使用四宫格 ----------
-function Medium({ data }: { data: UsageData }) {
+function hasDualForecast(acc: Account) {
+  return !isWeeklyOnly(acc) && !!quotaForecast(acc)
+}
+function Medium({ data, share }: { data: UsageData; share: number }) {
   if (data.accounts.length <= 2) return <MediumSummary data={data} />
-  if (data.accounts.length === 3) return <QuadGrid accounts={data.accounts} s={MEDIUM_SCALE} fixedDigits statsData={data} />
-  return <QuadGrid accounts={data.accounts} s={MEDIUM_SCALE} fixedDigits />
+  return <QuadGrid accounts={data.accounts} s={MEDIUM_SCALE} fixedDigits share={share}
+    statsData={data.accounts.length === 3 ? data : undefined} />
 }
 
 // ---------- 大号：顶部今日统计 + 从上到下四个账号 ----------
@@ -495,7 +506,7 @@ function Root({ data, error }: { data: UsageData | null; error: string | null })
   if (data) data = { ...data, accounts: visibleAccounts(data.accounts) }
   if (isAccessory(String(Widget.family ?? ""))) return <AccessoryRoot data={data} error={error} family={String(Widget.family)} />
   let body: VirtualNode
-  let largeCredits = false
+  let largeCredits = false, gridExtra = 0
   if (!data) body = <Message text={accountEmptyText(error)} />
   else if (data.accounts.length === 0) body = <Message text="账号未配置" />
   else {
@@ -506,7 +517,14 @@ function Root({ data, error }: { data: UsageData | null; error: string | null })
     if (!selected.length) body = <Message text="请按脚本账号列表检查小组件参数中的账号序号" />
     else if (f === "systemSmall") body = <Small data={sorted} />
     else if (f === "systemLarge" || f === "systemExtraLarge") body = <Large data={sorted} />
-    else body = <Medium data={sorted} />
+    else {
+      // Grow the grid itself so the divider stays centered in the enlarged
+      // area. The footer is an independent overlay and keeps its position.
+      if (selected.length >= 3 && selected.some(hasDualForecast)) {
+        gridExtra = mediumSummaryLayout(Widget.displaySize.height).forecastExtra
+      }
+      body = <Medium data={sorted} share={gridExtra / 2} />
+    }
   }
   return <ZStack
     padding={{ horizontal: 14, vertical: 12 }}
@@ -518,7 +536,7 @@ function Root({ data, error }: { data: UsageData | null; error: string | null })
       <VStack alignment="leading" spacing={0}
         frame={{ height: Math.max(1, Widget.displaySize.height - 24 - 18), maxWidth: "infinity", alignment: "topLeading" as any }}>{body}</VStack>
       <Spacer />
-    </VStack> : <ZStack padding={{ bottom: data ? 14 : 0 }} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>{body}</ZStack>}
+    </VStack> : <ZStack padding={{ bottom: data ? 14 - gridExtra : 0 }} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>{body}</ZStack>}
     {data ? <VStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
       <Spacer />
       <HStack offset={{ x: 3, y: 6 }}><Spacer /><RefreshTime data={data} /></HStack>
