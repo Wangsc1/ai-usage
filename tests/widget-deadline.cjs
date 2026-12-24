@@ -93,6 +93,43 @@ async function main(){
     assert.ok(fast.expand(fast.presented[0].tree));assert.equal(fast.timers.size,0);assert.equal(fast.clears(),1)
     await fast.tick(9000);assert.equal(fast.presented.length,1)
   }
+  // Large home-screen extension: one account and blank parameters; keep the
+  // statistics, mixed windows, predictions and footer even without the decoration.
+  for(const mode of ['ok','null','throw']){
+    const r=runtime('parrot','systemLarge'), {Widget}=r.scripting
+    Widget.displaySize={width:349,height:364}
+    r.api.saveStatisticsSource('parrot')
+    const data=r.cache(), reset=r.now()+3600000, metric={requests:23,inputTokens:1100,outputTokens:320,cacheReadTokens:80,cacheCreationTokens:0,totalTokens:1500,costUsd:7}
+    r.store.set('ai_usage_parrot_stats_v1',{today:metric,month:metric,todayByFamily:{},monthByFamily:{},fetchedAt:r.now()})
+    data.accounts=Array.from({length:4},(_,i)=>({...data.accounts[0],id:'fixture-'+i,name:'Fixture'+i,
+      ...(i===0?{fiveHour:{usedPercent:null,remainingPercent:null,resetsAt:null}}:{}),
+      sevenDay:{usedPercent:40,remainingPercent:60,resetsAt:new Date(reset).toISOString()},
+      forecasts:{sevenDay:{tokens:1500000,cost:12.34,used:40,reset}}}))
+    let decodes=0
+    r.ctx.UIImage.fromBase64String=b64=>{
+      decodes++
+      if(mode==='throw')throw Error('offline decoder unavailable')
+      return mode==='null'?null:{base64:b64}
+    }
+    r.scripting.modifiers=()=>{throw Error('large must not depend on modifier chains')}
+    r.api.requestLocalWidgetProjection()
+    for(const parameter of ['1','', '2']){
+      Widget.parameter=parameter
+      const before=r.presented.length
+      await r.widget.run();assert.equal(r.presented.length,before+1)
+      const view=r.expand(r.presented.at(-1).tree), json=JSON.stringify(view)
+      assert.equal(decodes,1);assert.equal(r.calls.length,0);assert.equal(r.timers.size,0)
+      for(const token of ['今日','本月','Token','花费','7d','arrow.triangle.2.circlepath'])assert.ok(json.includes(token),token)
+      assert.equal(json.split('7d 额度预测 1.5M · $12.34').length-1,parameter?1:4)
+      assert.equal(json.includes('"5h"'),parameter!=='1')
+      assert.ok(!json.includes('linearGradient'))
+      if(mode==='ok'){
+        const bytes=Buffer.from(json.match(/"base64":"([^"]+)"/)[1],'base64')
+        assert.equal(bytes.subarray(1,4).toString(),'PNG');assert.equal(bytes.readUInt32BE(16),720);assert.equal(bytes.readUInt32BE(20),150)
+      } else assert.ok(json.includes('#104F50'))
+    }
+  }
+  console.log('PASS Large: blank/1/2, real presentation path, 4 accounts or 1, PNG once or solid fallback, no modifier chains')
   // The ONE total budget includes independently selected statistics, not just the quota request.
   {const r=runtime(),old=r.cache();r.api.saveConfig('https://parrot.example','FIXTURE-STATS');r.kc.set('parrot_session_credential','FIXTURE-SESSION')
     r.handler(url=>url.includes('/stats/summary')?new Promise(()=>{}):Promise.resolve(quota()))

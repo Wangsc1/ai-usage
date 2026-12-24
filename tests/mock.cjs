@@ -252,7 +252,7 @@ async function main() {
       const value=expand(stats).find(n=>n.type==='Text'&&n.props.children===amount)
       assert.equal(value.props.font,(compact?9:10.5)-(i===5?1:0))
     }
-    if(!compact)assert.match(stats.props.background.props.code,/linearGradient/)
+    if(!compact)assert.equal(stats.props.background.props.image.format,'PNG')
     else assert.equal(stats.props.background,undefined)
   }
   const labels=checkStatsLayout(parrotTree,6)
@@ -421,14 +421,17 @@ async function main() {
   const largeContainer=largeTree.find(x=>x.type==='VStack'&&x.props.children?.[0]?.type?.name==='PeriodStats')
   assert.ok(largeContainer);assert.equal(largeContainer.props.spacing,8)
   const [stats,accountList]=largeContainer.props.children
-  assert.match(expand(stats)[0].props.background.props.code,/linearGradient/)
+  const wave=expand(stats)[0].props.background
+  assert.equal(wave.type,'Image');assert.equal(wave.props.resizable,true);assert.equal(wave.props.renderingMode,'original')
+  assert.equal(wave.props.image.format,'PNG')
+  assert.equal(largeContainer.props.fixedSize.vertical,true);assert.equal(largeContainer.props.frame.alignment,'topLeading')
   assert.equal(accountList.props.fixedSize.vertical,true);assert.equal(accountList.props.children.length,4)
   for(const [i,block] of accountList.props.children.entries()){
     assert.equal(block.props.fixedSize.vertical,true);assert.equal(block.props.children[2].props.spacing,3)
     assert.equal(block.props.children[2].props.children.length,2);assert.equal(!!block.props.children[0],i>0)
   }
   for(const bar of largeTree.filter(x=>x.type==='RoundedRectangle')){
-    assert.equal(JSON.stringify(bar.props.modifiers.calls),JSON.stringify([['frame',{height:5}],['frame',{maxWidth:'infinity'}]]))
+    assert.deepEqual({...bar.props.frame},{maxWidth:'infinity',minHeight:5,maxHeight:5})
   }
   const sourceWidget=fs.readFileSync(path.join(root,'widget.tsx'),'utf8')
   assert.ok(!sourceWidget.includes('largeHeightBudget'))
