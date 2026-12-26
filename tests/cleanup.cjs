@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '2.54')
+assert.equal(api.VERSION, '2.55')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -175,12 +175,12 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
     assert.equal(title.children[0].props.systemName,'square.3.layers.3d')
     assert.equal(title.children[1].props.children,name)
     assert.equal(title.blur,undefined);assert.equal(title.children[1].props.blur,undefined)
-    const layer=title.background.props, tile=Buffer.from(layer.image.base64,'base64')
-    assert.equal(layer.resizable,true);assert.equal(layer.renderingMode,'original')
-    assert.equal(layer.frame,undefined);assert.deepEqual(layer.padding,{horizontal:-8,vertical:-5})
-    assert.equal(tile.readUInt32BE(16),90);assert.equal(tile.readUInt32BE(20),26);assert.equal(tile[25],6)
+    assert.equal(title.background,undefined)
+    for (const item of title.children) assert.equal(item.props.background,undefined)
+    const content=JSON.parse(screen).props.children[0].props.children
+    assert.doesNotMatch(JSON.stringify(content),/"(?:background|blur|overlay)":/)
   }
-  // Text owns every soft background independently. Never set widths on the columns or count digits.
+  // Only the card itself owns a background, even for long amounts and counts.
   {
     const r=runtime(root), ui=r.load('index.tsx')
     for (const [costUsd,requests] of [[0,0],[1027.09,3300],[12345678.90,1534000000]]) {
@@ -188,22 +188,16 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
       r.store.set('ai_usage_parrot_stats_v1',{today,month,fetchedAt:now})
       const card=ui.DashboardHeroCard({source:'official',statisticsSource:'parrot',accountCount:1,hiddenCount:0})
       const top=card.props.children[0], columns=top.props.children[1].props.children
-      const layers=new Set()
       for(const [column,period] of [[columns[0],today],[columns[2],month]]) {
         const [title,amount,count]=column.props.children
         assert.equal(title.props.background,undefined);assert.equal(column.props.background,undefined)
         assert.equal(amount.props.children,api.forecastMoney(period.costUsd));assert.equal(amount.props.minScaleFactor,0.56)
         assert.equal(count.props.children,`${api.fmtTokens(period.requests)} 次请求`)
-        for (const [text,width,height] of [[amount,171,42],[count,82,21]]) {
-          const bg=text.props.background
+        for (const text of [title,amount,count]) {
           assert.equal(text.type,'Text');assert.equal(text.props.frame,undefined);assert.equal(text.props.blur,undefined)
-          assert.equal(bg.type,'Image');assert.equal(bg.props.resizable,true);assert.equal(bg.props.renderingMode,'original')
-          assert.equal(bg.props.frame,undefined);assert.ok(bg.props.padding.horizontal<0 && bg.props.padding.vertical<0)
-          const png=Buffer.from(bg.props.image.base64,'base64');layers.add(bg.props.image.base64)
-          assert.equal(png.readUInt32BE(16),width);assert.equal(png.readUInt32BE(20),height);assert.equal(png[25],6,'RGBA soft edges')
+          assert.equal(text.props.background,undefined)
         }
       }
-      assert.equal(layers.size,4)
     }
   }
   // Only the footer owns the clock. Do not merge unrelated cache times, even on different dates.
@@ -406,7 +400,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 2.54 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 2.55 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')
