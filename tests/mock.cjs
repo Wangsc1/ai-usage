@@ -2684,6 +2684,13 @@ async function main() {
     for(const source of ['parrot','official','sub2api']){
       api.saveSource(source);states.length=0;const ui=render()
       const buttons=ui.filter(x=>x.type==='Button'&&buttonTitle(x)==='预览桌面小组件');assert.equal(buttons.length,1)
+      // A plain button needs the shape on its label, including the empty spacer before the chevron.
+      const label=expand(buttons[0].props.children)[0]
+      assert.equal(label.type,'HStack');assert.equal(label.props.frame?.maxWidth,'infinity')
+      assert.deepEqual({...label.props.contentShape},{kind:'interaction',shape:'rect'})
+      assert.ok(label.props.children.some(n=>n?.type==='Spacer'))
+      assert.equal(label.props.children.at(-1).props.systemName,'chevron.right')
+      assert.ok(!expand(label).some(n=>n?.type==='Button'||n?.props?.onTapGesture))
       assert.ok(!ui.some(x=>x.type==='Button'&&['小','中','大'].includes(x.props.title)))
       const beforeCalls=calls.length,beforeStore=JSON.stringify([...storage.entries()]),beforeCreds=JSON.stringify([...kc.entries()]),beforePreviews=previews.length
       await buttons[0].props.action();assert.equal(previews.length,beforePreviews+1)

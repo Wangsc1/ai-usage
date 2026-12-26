@@ -123,8 +123,8 @@ function StatusNotice({ text, icon = "exclamationmark.triangle.fill", color = OR
     <Text font={12} foregroundStyle={color} fixedSize={{ horizontal: false, vertical: true }}>{text}</Text>
   </HStack>
 }
-function SettingIconRow({ icon, title, subtitle, fgColor, bgColor, titleColor, showChevron = false, disabled = false }: {
-  icon: string; title: string; subtitle?: string; fgColor: DC; bgColor: DC; titleColor?: DC; showChevron?: boolean; disabled?: boolean
+function SettingIconRow({ icon, title, subtitle, fgColor, bgColor, titleColor, showChevron = false, fullRowTap = false, disabled = false }: {
+  icon: string; title: string; subtitle?: string; fgColor: DC; bgColor: DC; titleColor?: DC; showChevron?: boolean; fullRowTap?: boolean; disabled?: boolean
 }) {
   if (icon === "checkmark.circle.fill") return <HStack spacing={7} opacity={disabled ? 0.45 : 1}
     frame={{ height: 44 }} background={<RoundedRectangle cornerRadius={12} fill="#007D70" />}
@@ -134,7 +134,10 @@ function SettingIconRow({ icon, title, subtitle, fgColor, bgColor, titleColor, s
     <Text font={14} fontWeight="semibold" foregroundStyle="#FFFFFF" lineLimit={1}>{title}</Text>
     <Spacer minLength={0} />
   </HStack>
-  return <HStack alignment="center" spacing={12} padding={{ vertical: 3 }} opacity={disabled ? 0.45 : 1}>
+  // For a plain Button the interaction shape belongs on its label, including the Spacer.
+  return <HStack alignment="center" spacing={12} padding={{ vertical: 3 }} opacity={disabled ? 0.45 : 1}
+    frame={fullRowTap ? { maxWidth: "infinity" } : undefined}
+    contentShape={fullRowTap ? { kind: "interaction", shape: "rect" } : undefined}>
     <ZStack alignment="center" frame={{ width: 32, height: 32 }} background={<RoundedRectangle cornerRadius={8.5} fill={bgColor} />} fixedSize>
       <Image systemName={icon} font={14} fontWeight="semibold" foregroundStyle={fgColor} />
     </ZStack>
@@ -1298,7 +1301,7 @@ function SettingsView() {
 
       <Section listRowBackground={rowPaper()} header={<Text>桌面小组件</Text>}>
         <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || !!wbPreparing || !!agBrowser} action={() => Widget.preview({ family: "systemSmall" })}>
-          <SettingIconRow icon="rectangle.split.2x1" title="预览桌面小组件" fgColor={PURPLE} bgColor={SOFT_BG.purple} showChevron disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || !!wbPreparing || !!agBrowser} />
+          <SettingIconRow icon="rectangle.split.2x1" title="预览桌面小组件" fgColor={PURPLE} bgColor={SOFT_BG.purple} showChevron fullRowTap disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!workbuddy || !!wbPreparing || !!agBrowser} />
         </Button>
         <Picker
           label={<SettingControlLabel icon="clock" title="刷新间隔" fgColor={ORANGE} bgColor={SOFT_BG.orange} />}
