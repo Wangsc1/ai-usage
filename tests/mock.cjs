@@ -625,8 +625,8 @@ async function main() {
     }
   }
   // Weekly-only widgets add a single forecast below the bar, with the original slot alignment.
-  const weekReset=now+3600000, forecast={used:28,reset:weekReset,tokens:1154736250,cost:1034.55}
-  const prediction='周额度预估 1.2B · $1,034.55'
+  const weekReset=now+3600000, forecast={used:28,reset:weekReset,tokens:1154736250,cost:1034.55,spent:289.67}
+  const prediction='周预估 1.2B · $1,034.55 | $289.67'
   const beforePredictions=calls.length
   const weeklyFrame=tree=>tree.find(n=>n?.type==='VStack' && n.props.children?.props?.label==='7d' && n.props.frame?.alignment==='topLeading')
   const checkPredictionGap=tree=>{
@@ -777,7 +777,7 @@ async function main() {
       const active=render(list), clean=render(blank)
       assert.deepEqual(geometry(clean),geometry(active))
       assert.equal(clean.filter(n=>n===prediction).length,blank.filter(x=>x.sevenDay.usedPercent>0).length)
-      const placeholder='周额度预估 --'
+      const placeholder='周预估 --'
       assert.equal(clean.filter(n=>n===placeholder).length,blank.filter(x=>x.sevenDay.usedPercent===0).length)
       assert.ok(!active.includes(placeholder))
       assert.ok(clean.includes('100%'))
@@ -786,8 +786,8 @@ async function main() {
       scripting.Widget.family=family
       for(const fixture of [a,dual]){
         compareUnused([fixture],[unused(fixture)])
-        assert.ok(!render([{...unused(fixture),readError:'error'}]).includes('周额度预估 --'))
-        assert.ok(!render([{...fixture,forecasts:undefined}]).includes('周额度预估 --'))
+        assert.ok(!render([{...unused(fixture),readError:'error'}]).includes('周预估 --'))
+        assert.ok(!render([{...fixture,forecasts:undefined}]).includes('周预估 --'))
       }
       const mixed=[a,{...dual,id:accounts[1].id},{...dual,id:accounts[2].id}]
       if(family!=='systemSmall')compareUnused(mixed,[unused(mixed[0]),mixed[1],unused(mixed[2])])
@@ -870,10 +870,10 @@ async function main() {
     assert.deepEqual(selectedIds('  '),selectedIds('1,2,3,4'))
     assert.deepEqual(selectedIds('4,2,1,3'),['p3','p1','p0','p2'])
     scripting.Widget.parameter=''
-    assert.ok(render([{...a,forecasts:{sevenDay:{...forecast,cost:undefined}}}]).includes('周额度预估 1.2B'))
+    assert.ok(render([{...a,forecasts:{sevenDay:{...forecast,cost:undefined,spent:undefined}}}]).includes('周预估 1.2B'))
     for(const change of [{forecasts:undefined},{readError:'error'},{forecasts:{sevenDay:{...forecast,reset:weekReset-60000}}},{forecasts:{sevenDay:{...forecast,used:25}}}]){
       const block=expand(findSummary(render([{...a,...change}])).lower.props.children[0].props.children)
-      assert.ok(!block.some(n=>typeof n==='string'&&n.includes('周额度预估')));assert.ok(block.includes('7d'))
+      assert.ok(!block.some(n=>typeof n==='string'&&n.includes('周预估')));assert.ok(block.includes('7d'))
     }
   }
   const forecastStorage=new Map(storage)
@@ -882,9 +882,14 @@ async function main() {
       const backend=source==='official'?'parrot':source
       storage.set('ai_usage_source_v1',source);storage.set('ai_usage_statistics_source_v1',backend)
       const a={...accounts[0],id:source+':week',provider:'openai',fiveHour:{},sevenDay:{usedPercent:28,remainingPercent:72,resetsAt:new Date(weekReset).toISOString()}}
-      const cache={backend,scope:api.accountScope(backend),entries:[{id:a.id,provider:a.provider,data:{sevenDay:forecast}}]}
+      const cache={backend,scope:api.accountScope(backend),entries:[{id:a.id,provider:a.provider,data:{sevenDay:{...forecast}}}]}
       storage.set(`ai_usage_forecast_${source}_v1`,cache)
       const view=()=>expand(Root({data:{...singleData,accounts:[a]},error:null}))
+      if(backend==='parrot'){
+        assert.ok(!view().includes(prediction),'ignore old mixed-source projections after upgrade')
+        cache.entries[0].data.sevenDay.parrotDetailAt=now
+        storage.set(`ai_usage_forecast_${source}_v1`,cache)
+      }
       assert.ok(view().includes(prediction));assert.equal(a.forecasts,undefined)
       a.fiveHour={usedPercent:20,remainingPercent:80,resetsAt:a.sevenDay.resetsAt}
       assert.ok(view().includes('5h')&&view().includes(prediction),'dual-only widget reads the matched forecast cache')
@@ -3208,11 +3213,15 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
       if(u.includes('/stats/summary'))return resp(200,{data:{overall:{total:23,inputTokens:12,outputTokens:34,cacheReadTokens:0,cacheCreationTokens:0,costTicks:500000000000}}})
       if(u.endsWith('/wham/usage'))return resp(200,{plan_type:'prolite',rate_limit:{primary_window:{limit_window_seconds:604800,used_percent:used,reset_at:reset},secondary_window:fiveUsed==null?null:{limit_window_seconds:18000,used_percent:fiveUsed,reset_at:reset-419000}},rate_limit_reset_credits:{available_count:0}})
       if(u.includes('/oauth/accounts?pageSize=50'))return offline?resp(503):resp(200,{data:{items:duplicate?[row,{...row,accountId:'other'}]:[row]}})
+      if(u.endsWith('/oauth/accounts/openai%3Aremote')){
+        const detail=JSON.parse(JSON.stringify(row));detail.card.usageSections[0].items[0].usedPercent=used
+        return resp(200,{data:{account:detail}})
+      }
       throw Error('unexpected fixture URL')
     }
     scripting.Widget.family='systemMedium';scripting.Widget.parameter='';scripting.Widget.displaySize={width:350,height:165}
     scripting.Widget.reloadAll=async()=>{await load('widget.tsx').runWidget();widgetTree=expand(presented.tree)}
-    const amount='930.0M · $500.00',shows=tree=>tree.some(n=>typeof n==='string'&&n.includes(amount))
+    const amount='930.0M · $500.00 | $50.00',shows=tree=>tree.some(n=>typeof n==='string'&&n.includes(amount))
     const refresh=()=>manualRefresh(render())
     const settings=render();assert.ok(!settings.some(n=>typeof n==='string'&&n.includes('后台刷新时间由 iOS 调度')))
     const start=calls.length
@@ -3220,24 +3229,27 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
     assert.equal(calls.slice(start).filter(c=>c.url.endsWith('/wham/usage')).length,1,'immediate widget reload shares the same quota')
     assert.ok(shows(render()),'home after saving Parrot');assert.ok(shows(widgetTree),'widget after saving Parrot')
     now+=16000;assert.equal(api.cachedLocalWidgetProjection(),null,'normal timeline resumes after immediate reload')
-    const predictions=()=>widgetTree.filter(n=>typeof n==='string'&&n.includes('周额度预估'))
+    const predictions=()=>widgetTree.filter(n=>typeof n==='string'&&n.includes('周预估'))
     const click=async()=>{
       const intent=widgetTree.find(n=>n?.props?.intent?.name==='RefreshUsageIntent').props.intent
       await registeredIntents.get(intent.name).perform(intent.params)
     }
     const lookups=n=>calls.slice(n).filter(c=>c.url.includes('/oauth/accounts')).length
     let n=calls.length
-    await click();assert.ok(shows(widgetTree));assert.equal(lookups(n),0,'same week and percentage reuse the cache')
+    stats.costTicks=520000000000
+    await click();assert.deepEqual(predictions(),['周预估 930.0M · $520.00 | $52.00']);assert.equal(lookups(n),2,'manual refresh with unchanged percentage')
+    stats.costTicks=500000000000;now+=16000;n=calls.length;await scripting.Widget.reloadAll()
+    assert.deepEqual(predictions(),['周预估 930.0M · $500.00 | $50.00']);assert.equal(lookups(n),2,'scheduled refresh with unchanged percentage')
     const key='ai_usage_forecast_official_v1', old=storage.get(key)
     const sibling={...old.entries[0],id:'another-account'}
     storage.set(key,{...old,entries:[...old.entries,sibling]})
     n=calls.length;used=11;await click()
-    assert.deepEqual(predictions(),['周额度预估 845.5M · $454.55'])
-    assert.equal(lookups(n),1);assert.equal(calls.slice(n).filter(c=>c.url.endsWith('/wham/usage')).length,1)
+    assert.deepEqual(predictions(),['周预估 845.5M · $454.55 | $50.00'])
+    assert.equal(lookups(n),2);assert.equal(calls.slice(n).filter(c=>c.url.endsWith('/wham/usage')).length,1)
     assert.ok(storage.get(key).entries.some(e=>e.id===sibling.id),'subset refresh preserves other accounts')
     assert.ok(render().includes(predictions()[0]),'same prediction on App home')
     now+=16000;used=12;n=calls.length;await scripting.Widget.reloadAll()
-    assert.deepEqual(predictions(),['周额度预估 775.0M · $416.67']);assert.equal(lookups(n),1)
+    assert.deepEqual(predictions(),['周预估 775.0M · $416.67 | $50.00']);assert.equal(lookups(n),2)
     assert.equal(api.cachedLocalWidgetProjection(),null,'timeline lookup must not suppress other widgets')
     n=calls.length;await scripting.Widget.reloadAll();assert.equal(lookups(n),0)
     used=13;offline=true;await click();assert.deepEqual(predictions(),[],'no stale projection after 503 and changed percent')
@@ -3256,19 +3268,19 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
       assert.equal(a.fiveHour.usedPercent,fiveUsed);assert.equal(a.sevenDay.usedPercent,used)
       const detail=expand(load('index.tsx').AccountCacheSections({account:a,source:'official'}))
       for(const tree of [render(),detail]){
-        assert.ok(tree.includes('周额度预估 '+amount),amount)
+        assert.ok(tree.includes('周预估 '+amount),amount)
         assert.ok(!tree.some(x=>typeof x==='string'&&x.includes('5h 额度预测')))
       }
-      assert.deepEqual(predictions(),scripting.Widget.parameter==='3'?[]:['周额度预估 '+amount])
+      assert.deepEqual(predictions(),scripting.Widget.parameter==='3'?[]:['周预估 '+amount])
     }
-    duplicate=false;fiveUsed=16;used=10;n=calls.length;await refresh();checkDual('930.0M · $500.00')
+    duplicate=false;fiveUsed=16;used=10;n=calls.length;await refresh();checkDual('930.0M · $500.00 | $50.00')
     assert.equal(calls.slice(n).filter(c=>c.url.endsWith('/wham/usage')).length,1,'dual-only home refresh shares the same snapshot')
-    used=11;n=calls.length;await click();checkDual('845.5M · $454.55');assert.equal(lookups(n),1)
+    used=11;n=calls.length;await click();checkDual('845.5M · $454.55 | $50.00');assert.equal(lookups(n),2)
     assert.ok(widgetTree.includes('5h')&&widgetTree.includes('7d'))
-    now+=16000;used=12;n=calls.length;await scripting.Widget.reloadAll();checkDual('775.0M · $416.67');assert.equal(lookups(n),1)
-    fiveUsed=0;n=calls.length;await click();checkDual('775.0M · $416.67');assert.equal(lookups(n),0,'only 5h changed')
+    now+=16000;used=12;n=calls.length;await scripting.Widget.reloadAll();checkDual('775.0M · $416.67 | $50.00');assert.equal(lookups(n),2)
+    fiveUsed=0;n=calls.length;await click();checkDual('775.0M · $416.67 | $50.00');assert.equal(lookups(n),2,'manual refresh still updates weekly totals')
     now+=16000;scripting.Widget.parameter='3';used=15;n=calls.length;await scripting.Widget.reloadAll()
-    checkDual('620.0M · $333.33');assert.equal(lookups(n),1,'off-widget App forecast follows the shared quota cache')
+    checkDual('620.0M · $333.33 | $50.00');assert.equal(lookups(n),2,'off-widget App forecast follows the shared quota cache')
     scripting.Widget.parameter='';fiveUsed=null
     console.log('PASS dual App home and detail: manual, scheduled, unselected, depleted 5h, selected widget forecast')
     // Official accounts + Sub2API. A custom widget has a different order than the App.
@@ -3286,7 +3298,7 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
     }
     scripting.Widget.parameter='2，2 bad';used=17;n=calls.length;await scripting.Widget.reloadAll()
     const ids=()=>calls.slice(n).filter(c=>c.url.includes('/accounts/')&&c.url.endsWith('/usage')).map(c=>c.url.split('/').at(-2))
-    assert.deepEqual(ids(),['72']);assert.deepEqual(predictions(),['周额度预估 1.0M · $100.00'])
+    assert.deepEqual(ids(),['72']);assert.deepEqual(predictions(),['周预估 1.0M · $100.00 | $17.00'])
     const intent=widgetTree.find(n=>n?.props?.intent?.name==='RefreshUsageIntent').props.intent
     assert.deepEqual({...intent.params},{positions:'2'},'intent passes neither raw parameter nor account details')
     used++;n=calls.length;await click();assert.deepEqual(ids(),['72']);assert.equal(predictions().length,1)

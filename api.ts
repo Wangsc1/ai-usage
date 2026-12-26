@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "2.55"
+export const VERSION = "2.56"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -486,6 +486,7 @@ export type QuotaForecast = {
   reset: number; used: number; tokens: number; cost?: number
   total?: number; prompt?: number; output?: number; cache?: number; tps?: number; spent?: number
   group?: string
+  parrotDetailAt?: number
 }
 type Forecasts = { sevenDay?: QuotaForecast }
 function nonnegative(v: unknown): number | undefined {
@@ -520,14 +521,19 @@ export function forecastMoney(n: number | null) {
   return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 export function forecastText(f: QuotaForecast) {
-  return `周额度预估 ${forecastTokens(f.tokens)}${f.cost == null ? "" : ` · ${forecastMoney(f.cost)}`}`
+  const estimate = `周预估 ${forecastTokens(f.tokens)}`
+  if (f.cost == null && f.spent == null) return estimate
+  const actual = f.spent == null ? "" : ` | ${forecastMoney(f.spent)}`
+  return `${estimate} · ${forecastMoney(f.cost ?? null)}${actual}`
 }
-function projection(w: QuotaWindow, facts: Partial<QuotaForecast>, weekly?: any): QuotaForecast | undefined {
+function projection(w: QuotaWindow, facts: Partial<QuotaForecast>, weekly?: any, basis = w.usedPercent): QuotaForecast | undefined {
+  // `used` identifies the quota snapshot on screen. Only `basis` belongs to
+  // the measured totals; direct-login and manager percentages can differ.
   const used = w.usedPercent!, total = facts.total, serverTokens = countOf(weekly?.tokens)
-  const tokens = serverTokens ?? (total ? Math.round(total * 100 / used) : 0)
+  const tokens = serverTokens ?? (total && basis ? Math.round(total * 100 / basis) : 0)
   if (!Number.isSafeInteger(tokens) || tokens <= 0 || (total != null && tokens < total)) return undefined
   const ticks = countOf(weekly?.costTicks)
-  const cost = ticks != null ? ticks / TICKS_PER_USD : facts.spent != null ? nonnegative(facts.spent * 100 / used) : undefined
+  const cost = ticks != null ? ticks / TICKS_PER_USD : facts.spent != null && basis ? nonnegative(facts.spent * 100 / basis) : undefined
   return { ...facts, used, reset: timestamp(w.resetsAt), tokens, cost }
 }
 function parrotForecasts(a: Account, d: any, cross = false): Forecasts {
@@ -560,10 +566,13 @@ function parrotForecasts(a: Account, d: any, cross = false): Forecasts {
   const output = countOf(stats?.outputTokens), total = prompt != null && output != null ? countOf(prompt + output) : undefined
   const ticks = countOf(stats?.costTicks)
   const spent = ticks != null && (ticks > 0 || (countOf(stats?.costedSuccess) ?? 0) > 0) ? ticks / TICKS_PER_USD : undefined
-  // Parrot's global AG weekly projection may belong to another group. For direct accounts
-  // with more recent upstream percentages use the aligned window's raw local totals instead.
-  const weekly = !ag && (!cross || remote?.usedPercent === w.usedPercent) ? d?.weeklyProjection ?? card?.weeklyProjection : undefined
-  const result = projection(w, { group, total, prompt, output, cache, spent, tps: nonnegative(stats?.averageTokensPerSecond) }, weekly)
+  // Keep the entire calculation on the matched Parrot detail snapshot. A
+  // global Antigravity projection can refer to a different model group.
+  const weekly = ag ? undefined : d?.weeklyProjection ?? card?.weeklyProjection
+  const basis = cross ? remote?.usedPercent ?? null : w.usedPercent
+  if (basis != null && (!Number.isFinite(basis) || basis <= 0 || basis > 100)) return {}
+  const result = projection(w, { group, total, prompt, output, cache, spent, tps: nonnegative(stats?.averageTokensPerSecond) }, weekly, basis)
+  if (cross && result) result.parrotDetailAt = Date.now()
   return result ? { sevenDay: result } : {}
 }
 function subForecasts(a: Account, usage: any): Forecasts {
@@ -582,7 +591,12 @@ type ForecastState = { id: string; provider: string; version: number; retry: boo
 type ForecastCache = { states?: ForecastState[]; backend: StatisticsSource; scope: number; entries: { id: string; provider: string; data: Forecasts }[] }
 function forecastCache(source: DataSource, backend: StatisticsSource): ForecastCache {
   const c = Storage.get<ForecastCache>(forecastKey(source))
-  return c?.backend === backend && c.scope === accountScope(backend) ? c : { backend, scope: accountScope(backend), entries: [] }
+  if (c?.backend !== backend || c.scope !== accountScope(backend)) return { backend, scope: accountScope(backend), entries: [] }
+  // Pre-2.56 direct-login entries may combine list totals with an unrelated ratio.
+  if (source === "official" && backend === "parrot") {
+    return { ...c, entries: c.entries.filter(e => Number.isFinite(e.data.sevenDay?.parrotDetailAt)) }
+  }
+  return c
 }
 function withForecasts(accounts: Account[], source: DataSource) {
   if (source === "parrot") return accounts
@@ -656,8 +670,16 @@ export async function refreshWidgetForecasts(result: LoadResult, source: DataSou
     return
   }
   // Only attach cache entries for comparison; match using fresh quota responses.
-  const missing = new Set(candidates.filter(a => !quotaForecast(a)).map(a => a.id))
-  const targets = accounts.filter(a => missing.has(a.id) && !a.forecasts)
+  // Parrot totals can advance while the displayed integer percent stays the
+  // same. Recheck visible slots on tap and after the server's 15s fresh interval.
+  const due = new Set(candidates.filter(a => {
+    const f = quotaForecast(a)
+    if (!f) return true
+    if (!selected.has(a.id) || f.parrotDetailAt == null) return false
+    const age = Date.now() - f.parrotDetailAt
+    return manual || age < 0 || age >= 15000
+  }).map(a => a.id))
+  const targets = accounts.filter(a => due.has(a.id) && !a.forecasts)
     .sort((a, b) => Number(selected.has(b.id)) - Number(selected.has(a.id)))
   const scope = accountScope(source), stats = getStatisticsSource()
   const current = () => active() && source === getSource() && scope === accountScope(source) && stats === getStatisticsSource()
@@ -715,12 +737,11 @@ export async function refreshAppForecasts(accounts: Account[], source: DataSourc
         try {
           let data: Forecasts
           if (parrot) {
-            data = parrotForecasts(a, row, true)
-            if (!data.sevenDay) {
-              const detail = await read(`/oauth/accounts/${encodeURIComponent(row.accountId)}`)
-              if (detail && (detail?.account?.accountId !== row.accountId || directoryKey(backend, detail.account) !== key)) continue
-              if (detail) data = { ...data, ...parrotForecasts(a, detail, true) }
-            }
+            // The directory is for identity only. Parrot can serve hours-old
+            // statistics there with statsLoading=false while refreshing them.
+            const detail = await read(`/oauth/accounts/${encodeURIComponent(row.accountId)}`)
+            if (detail?.account?.accountId !== row.accountId || directoryKey(backend, detail.account) !== key) continue
+            data = parrotForecasts(a, detail, true)
           } else {
             const id = official ? row.id : Number(a.id.slice(8))
             if (!Number.isSafeInteger(id) || id <= 0 || (!official && a.id !== `sub2api:${id}`)) continue

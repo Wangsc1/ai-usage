@@ -79,7 +79,9 @@ async function forecasts() {
     const r=runtime();second(r);r.configure('parrot');let used=10,down=false
     const rows=()=>['fixture@example.test','b@example.test'].map((identity,i)=>({identity,provider:'openai',accountId:String(i),card:{
       usageSections:[{id:'windows',items:[{label:'7 天',usedPercent:used,resetsAt:new Date(reset*1000).toISOString()}]}],weeklyProjection:{tokens:1000000}}}))
-    r.handler(u=>u.includes('/oauth/accounts?')?(down?fail():ok({data:{items:rows()}})):u.includes('/stats/summary')?ok({data:{overall:{total:1}}}):quota(used,dual))
+    r.handler(u=>u.includes('/oauth/accounts?')?(down?fail():ok({data:{items:rows()}})):
+      u.includes('/oauth/accounts/')?ok({data:{account:rows()[Number(u.split('/').at(-1))]}}):
+      u.includes('/stats/summary')?ok({data:{overall:{total:1}}}):quota(used,dual))
     const res=await r.api.loadUsage();await r.api.refreshAppForecasts(res.data.accounts,'official',()=>true)
     const status=()=>Array.from(r.api.managementAccounts(),a=>r.api.quotaForecast(a)?.used)
     assert.deepEqual(status(),[10,10]);await r.tick(16000);r.scripting.Widget.parameter='1';used=11;await r.widget.run()

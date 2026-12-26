@@ -460,10 +460,10 @@ async function forecastCases(){
  const usage={five_hour:{utilization:20,resets_at:five,window_stats:{tokens:4200,cost:0.36}},seven_day:{utilization:8,resets_at:week,window_stats:{tokens:92378900,cost:82.764,user_cost:999}}}
  const official={rate_limit:{primary_window:{limit_window_seconds:604800,used_percent:8,reset_at:Date.parse(week)/1000}},rate_limit_reset_credits:{available_count:0}}
  const bar=r=>r.meta(r.api.managementAccounts().find(a=>a.id===r.id))
- const sample='周额度预估 1.2B · $1,034.55'
+ const sample='周预估 1.2B · $1,034.55 | $82.76'
  const parrotDetails=r=>{
   assert.ok(bar(r).includes(sample),bar(r));assert.ok(text(r).includes(sample),text(r))
-  assert.doesNotMatch(bar(r),/缓存 |t\/s|↑|↓|82\.76/)
+  assert.doesNotMatch(bar(r),/缓存 |t\/s|↑|↓/)
   for(const field of ['输入 92.3M','输出 78.9K','缓存 92.0M','缓存率 99.7%','速度 33.9 t/s','$82.76'])assert.ok(text(r).includes(field),text(r))
  }
  {
@@ -472,9 +472,41 @@ async function forecastCases(){
   r.setHandler(()=>r.response(200,{data:detail}));await r.button().props.action();assert.equal(r.calls.length,1);parrotDetails(r)
   assert.doesNotMatch(bar(r)+text(r),/5h 额度预测|52.5K|输入 10.0K|\$0.00/);assert.match(text(r),/5 h 剩余额度 80%/)
   detail.usageWindows[0].usedPercent=0;detail.usageWindows[0].remainingPercent=100;detail.windowStats.sevenDay.statsLoading=true
-  await r.button().props.action();assert.doesNotMatch(text(r)+bar(r),/周额度预估|额度预测/)
+  await r.button().props.action();assert.doesNotMatch(text(r)+bar(r),/周预估|额度预测/)
   detail.windowStats.sevenDay.statsLoading=false;detail.windowStats.sevenDay.since=iso(now-4000000)
-  await r.button().props.action();assert.doesNotMatch(text(r)+bar(r),/周额度预估|额度预测/)
+  await r.button().props.action();assert.doesNotMatch(text(r)+bar(r),/周预估|额度预测/)
+ }
+ // The directory may have a cached card from the first few requests, even
+ // with statsLoading=false and a valid weeklyProjection. Only detail is authoritative.
+ {
+  const r=runtime('official','openai');r.api.saveStatisticsSource('parrot')
+  const row={provider:'openai',accountId:'openai:remote',identity:r.old.name,card:clone(card)}
+  const quota=clone(official);quota.rate_limit.primary_window.used_percent=16
+  const oldStats={promptTokens:1200000,outputTokens:3000,cacheReadTokens:1100000,costTicks:12000000000,averageTokensPerSecond:31}
+  Object.assign(row.card.windowStats.sevenDay,{stats:oldStats,statsLoading:false})
+  Object.assign(row.card.usageSections[0].items[1],{usedPercent:15,remainingPercent:85})
+  row.card.weeklyProjection={tokens:8020000,costTicks:80000000000}
+  const detail={account:clone(row)}
+  detail.account.card.windowStats.sevenDay.stats={promptTokens:18000000,outputTokens:45000,cacheReadTokens:17100000,costTicks:180000000000,averageTokensPerSecond:51.5}
+  detail.account.card.weeklyProjection={tokens:120300000,costTicks:1200000000000}
+  r.setHandler(u=>u.endsWith('/wham/usage')?r.response(200,quota):u.includes('pageSize=50')?r.response(200,{data:{items:[row]}}):
+   u.endsWith('/oauth/accounts/openai%3Aremote')?r.response(200,{data:detail}):r.response(404))
+  await r.button().props.action()
+  const expected='周预估 120.3M · $120.00 | $18.00'
+  assert.ok(bar(r).includes(expected),bar(r))
+  for(const field of [expected,'剩余额度 84%','输入 18.0M','输出 45.0K','缓存 17.1M','缓存率 95.0%','速度 51.5 t/s','等值费用 $18.00'])assert.ok(text(r).includes(field),text(r))
+  assert.doesNotMatch(text(r),/7\.5M|\$7\.50|\$1\.20/)
+  delete detail.account.card.weeklyProjection
+  await r.button().props.action();assert.ok(bar(r).includes(expected),'use detail percentage, not official, for fallback')
+  detail.account.card.usageSections[0].items[1].usedPercent=0
+  await r.button().props.action();assert.doesNotMatch(text(r),/周预估/)
+  detail.account.card.usageSections[0].items[1].usedPercent=15
+  detail.account.accountId='other'
+  await r.button().props.action();assert.doesNotMatch(text(r),/周预估/)
+  detail.account.accountId=row.accountId;detail.account.identity='other@example.test'
+  await r.button().props.action();assert.doesNotMatch(text(r),/周预估/)
+  detail.account.identity=row.identity;detail.account.card.windowStats.sevenDay.statsLoading=true
+  await r.button().props.action();assert.doesNotMatch(text(r),/周预估/)
  }
  for(const backend of ['parrot','sub2api']){
   const r=runtime('official','openai');r.api.saveStatisticsSource(backend)
@@ -484,50 +516,52 @@ async function forecastCases(){
    if(u.endsWith('/wham/usage'))return r.response(200,official)
    if(fail)return r.response(503)
    if(u.includes('pageSize=50'))return r.response(200,{data:{items}})
+   if(u.endsWith('/oauth/accounts/openai%3Aremote'))return r.response(200,{data:{account:row}})
    if(u.includes('lite=true'))return r.response(200,{code:0,data:{items,pages:1}})
    if(u.endsWith('/accounts/71/usage'))return r.response(200,{code:0,data:remote})
    throw Error('unmatched URL')
   })
   await r.button().props.action();assert.ok(bar(r).includes(sample),bar(r));assert.doesNotMatch(text(r)+bar(r),/5h 额度预测/)
-  assert.equal(r.calls.length,backend==='parrot'?2:3);assert.doesNotMatch(JSON.stringify([...r.store]),/SECRET-NO-CACHE/)
+  assert.equal(r.calls.length,3);assert.doesNotMatch(JSON.stringify([...r.store]),/SECRET-NO-CACHE/)
   assert.doesNotMatch(JSON.stringify(r.calls.slice(1)),/target@|Bearer fixture\.|ChatGPT-Account-ID|FIXTURE-TARGET|FIXTURE-REFRESH/)
   if(backend==='parrot')parrotDetails(r);else{assert.match(text(r),/已用 Token 92\.4M/);assert.doesNotMatch(text(r),/999\.00|速度 |输入 |输出 /)}
   const a=r.api.cachedAccounts().find(a=>a.id===r.id);assert.equal(r.api.quotaForecast({...a,sevenDay:{...a.sevenDay,usedPercent:9,remainingPercent:91}}),undefined)
-  r.api.saveStatisticsSource(backend==='parrot'?'sub2api':'parrot');assert.doesNotMatch(bar(r),/周额度预估|额度预测/);r.api.saveStatisticsSource(backend)
-  items=[row,{...row,accountId:'openai:other',id:72}];const n=r.calls.length;await r.button().props.action();assert.equal(r.calls.length,n+2);assert.doesNotMatch(text(r)+bar(r),/周额度预估|额度预测/)
+  r.api.saveStatisticsSource(backend==='parrot'?'sub2api':'parrot');assert.doesNotMatch(bar(r),/周预估|额度预测/);r.api.saveStatisticsSource(backend)
+  items=[row,{...row,accountId:'openai:other',id:72}];const n=r.calls.length;await r.button().props.action();assert.equal(r.calls.length,n+2);assert.doesNotMatch(text(r)+bar(r),/周预估|额度预测/)
   items=[row];if(backend==='parrot'){row.card.usageSections[0].items[1].resetsAt=five;row.card.windowStats.sevenDay.since=iso(now-6000000)}else remote.seven_day.resets_at=five
-  await r.button().props.action();assert.doesNotMatch(text(r)+bar(r),/周额度预估|额度预测/)
-  fail=true;await r.button().props.action();assert.match(text(r),/剩余额度 92%/);assert.doesNotMatch(text(r),/周额度预估|额度预测|读取失败/)
+  await r.button().props.action();assert.doesNotMatch(text(r)+bar(r),/周预估|额度预测/)
+  fail=true;await r.button().props.action();assert.match(text(r),/剩余额度 92%/);assert.doesNotMatch(text(r),/周预估|额度预测|读取失败/)
  }
  for(const provider of ['openai','claude']){
   const r=runtime('sub2api',provider),base=r.handler();r.setHandler((u,o)=>u.endsWith('/1/usage')?r.response(200,{code:0,data:usage}):u.endsWith('/1/quota')?r.response(200,{code:0,data:official}):base(u,o))
   await r.button().props.action();assert.ok(text(r).includes(sample),text(r));assert.ok(bar(r).includes(sample));assert.equal(r.calls.filter(x=>x.u.endsWith('/1/usage')).length,1)
   if(provider==='claude')assert.doesNotMatch(bar(r)+text(r),/5h 额度预测|21.0K|已用 Token 4.2K/)
-  r.advance(604800000);assert.doesNotMatch(bar(r)+text(r),/周额度预估|额度预测/)
+  r.advance(604800000);assert.doesNotMatch(bar(r)+text(r),/周预估|额度预测/)
  }
  // Full app refresh: one directory, same mailbox across providers, no alias matching,
- // a differing upstream percentage uses the current official window, not a stale projection.
+ // a differing upstream percentage does not replace the matched Parrot projection.
  {
   const r=runtime('official','openai'),a={...r.old,sevenDay:{...windows[1],usedPercent:16,remainingPercent:84},fiveHour:{...windows[0]}}
   r.store.get(r.cacheKey).accounts[1]=a
   const items=[{accountId:'wrong',provider:'claude',identity:a.name,card},{accountId:'x',identity:'DIFFERENT@example.test',provider:'openai',displayName:a.name,card},{accountId:'right',identity:a.name,provider:'openai',card}]
-  r.setHandler(()=>r.response(200,{data:{items}}))
+  r.setHandler(u=>r.response(200,{data:u.endsWith('/oauth/accounts/right')?{account:items[2]}:{items}}))
   await r.api.refreshAppForecasts([{...a,sevenDay:{usedPercent:0,remainingPercent:100,resetsAt:week}}],'official',()=>true)
   assert.equal(r.calls.length,0,'5h alone must not trigger forecast queries')
   await r.api.refreshAppForecasts([a,r.other],'official',()=>true)
-  assert.equal(r.calls.length,1);assert.doesNotMatch(bar(r),/5h 额度预测/);assert.match(bar(r),/周额度预估 577.4M · \$517.28/)
+  assert.equal(r.calls.length,2);assert.doesNotMatch(bar(r),/5h 额度预测/);assert.ok(bar(r).includes(sample),bar(r))
   const release=r.hold(),pending=r.api.refreshAppForecasts([a],'official',()=>true)
   r.api.saveConfig('https://new.fixture.invalid','other');release();await pending
-  assert.doesNotMatch(bar(r),/周额度预估|额度预测/);assert.ok(!r.store.has('ai_usage_forecast_official_v1'))
+  assert.doesNotMatch(bar(r),/周预估|额度预测/);assert.ok(!r.store.has('ai_usage_forecast_official_v1'))
  }
  {
   const r=runtime('official','antigravity'),names=['Gemini Models','Claude and GPT models']
   const a={...r.old,antigravity:{groups:names.map((name,i)=>({name,buckets:[{window:'weekly',remainingPercent:i?96:92,resetsAt:week}]}))}}
   const agCard={weeklyProjection:{tokens:9876543210},usageSections:names.map((title,i)=>({id:`antigravityGroup${i}`,title,items:[{...windows[1],label:'7 天',local:stats}]}))}
   r.store.get(r.cacheKey).accounts[1]=a
-  r.setHandler(()=>r.response(200,{data:{items:[{accountId:'ag',provider:'antigravity',identity:a.name,card:agCard}]}}))
+  const account={accountId:'ag',provider:'antigravity',identity:a.name,card:agCard}
+  r.setHandler(u=>r.response(200,{data:u.endsWith('/oauth/accounts/ag')?{account}:{items:[account]}}))
   await r.api.refreshAppForecasts([r.api.projectAntigravityAccount(a,'official')],'official',()=>true)
-  assert.ok(bar(r).includes(sample),bar(r));r.api.saveAntigravityMode(a.id,'claude_gpt','official');assert.doesNotMatch(bar(r),/周额度预估|额度预测/)
+  assert.ok(bar(r).includes(sample),bar(r));r.api.saveAntigravityMode(a.id,'claude_gpt','official');assert.doesNotMatch(bar(r),/周预估|额度预测/)
  }
  console.log('PASS 2.02: account bar and detail, screenshot amounts, Parrot and Sub2API native + official lookup, no duplicate accounts, rollover, missing stats or credential copies')
 }
