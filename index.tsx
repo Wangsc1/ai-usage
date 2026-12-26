@@ -3,7 +3,7 @@ import {
   SecureField, SVG, Image, Text, TextField, Widget, WebView, VStack, ZStack, useState, useEffect,
   ScrollView, LazyVGrid, ReorderableForEach, Rectangle, RoundedRectangle, modifiers, useObservable,
 } from "scripting"
-import { VERSION, formatBeijingDeadline, acknowledgeReset, staleQuotaLabel, cacheTokens, cacheRateText, tide, quotaTone, Account, QuotaForecast, quotaForecast, forecastTokens, forecastMoney, forecastText, refreshAppForecasts, accountPlan, isWeeklyOnly, inspectResetCards, ResetExpiry, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens } from "./api"
+import { VERSION, formatBeijingDeadline, acknowledgeReset, staleQuotaLabel, cacheTokens, cacheRateText, tide, quotaTone, quotaSegment, Account, QuotaForecast, quotaForecast, forecastTokens, forecastMoney, forecastText, refreshAppForecasts, accountPlan, isWeeklyOnly, inspectResetCards, ResetExpiry, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens } from "./api"
 import { officialAccounts, logoutOfficial, addDeepSeekAccount, ANTIGRAVITY_MODES, AntigravityMode, getAntigravityMode, saveAntigravityMode, projectAntigravityAccount, antigravityModeHint, requestAntigravityWidgetProjection, AntigravityLogin, beginAntigravityLogin, finishAntigravityLogin, cancelAntigravityLogin, CodexBrowserLogin, beginCodexBrowserLogin, finishCodexBrowserLogin, cancelCodexBrowserLogin, WorkBuddyLogin, beginWorkBuddyLogin, finishWorkBuddyLogin, cancelWorkBuddyLogin, ClaudeLogin, beginClaudeLogin, finishClaudeLogin, cancelClaudeLogin, claudeCooldownUntil, claudeCooldownMessage, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyUsed, fmtWorkBuddyCheckin } from "./api"
 
 // Modern ForEach uses Observable data + builder + editActions="move" (views/for_each).
@@ -56,14 +56,13 @@ const C = (light: string, dark: string): DC => ({ light, dark })
 const FG = tide.ink, SUB = tide.secondary, ACCENT = tide.accent
 const GREEN = tide.high, ORANGE = tide.low, RED = C("#C3383E", "#FF7979")
 const PURPLE = tide.mid, TEAL = tide.accent
-const SEG_OFF = tide.track, TILE_BG = tide.soft, PILL_BG = tide.tint
+const TILE_BG = tide.soft, PILL_BG = tide.tint
 const MUTED_PILL_BG = tide.soft, GREEN_PILL_BG = tide.tint
 const ORANGE_PILL_BG = C("#FFF0D9", "#49381E")
 const RED_PILL_BG = C("rgba(217, 48, 37, 0.12)", "rgba(255, 69, 58, 0.18)")
 const SOFT_BG = {
   blue: tide.tint, green: tide.tint, orange: ORANGE_PILL_BG, purple: C("#E8EFFF", "#203858"), teal: tide.tint, red: RED_PILL_BG,
 } as const
-const quotaColor = quotaTone
 // Decode the unmodified neural banner once, with a solid fallback.
 let bannerImage: UIImage | null | undefined
 function dashboardBackground() {
@@ -169,10 +168,9 @@ function SettingInputRow({ icon, label, fgColor, children }: {
 }
 function MiniQuotaBar({ remaining, count = 10, height = 4, muted = false }: { remaining: number | null; count?: number; height?: number; muted?: boolean }) {
   const lit = remaining == null ? 0 : Math.round((Math.max(0, Math.min(100, remaining)) / 100) * count)
-  const head = quotaColor(remaining)
   return <HStack spacing={height * 0.45}>
     {Array.from({ length: count }, (_, i) => {
-      const color = i < lit ? (muted ? SUB : head) : SEG_OFF
+      const color = quotaSegment(i, lit, remaining, muted)
       return <RoundedRectangle key={String(i)} cornerRadius={height * 0.3} fill={color} frame={{ maxWidth: "infinity", height }} />
     })}
   </HStack>
@@ -215,7 +213,7 @@ function MiniQuotaBlock({ label, remaining, resetsAt, fmt, muted = false }: { la
       <Text font={11} fontWeight="semibold" monospaced foregroundStyle={SUB} lineLimit={1}>{label}</Text>
       {showReset ? <Text font={10} monospacedDigit foregroundStyle={SUB} minScaleFactor={0.72} lineLimit={1}>{`· ${countdown}`}</Text> : null}
       <Spacer minLength={1} />
-      <Text font={17} fontWeight="bold" monospacedDigit minScaleFactor={0.75} foregroundStyle={muted ? SUB : quotaColor(remaining)} lineLimit={1}>{fmtPct(remaining)}</Text>
+      <Text font={17} fontWeight="bold" monospacedDigit minScaleFactor={0.75} foregroundStyle={quotaTone(remaining, muted)} lineLimit={1}>{fmtPct(remaining)}</Text>
     </HStack>
     <MiniQuotaBar remaining={remaining} count={14} height={6} muted={muted} />
   </VStack>
@@ -702,7 +700,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
       <HStack spacing={8}>
         <Pill text={label} color={FG} bg={MUTED_PILL_BG} />
         <Text font={15} fontWeight="bold" monospacedDigit lineLimit={1} minScaleFactor={0.72}
-          foregroundStyle={exhausted ? SUB : quotaColor(remaining)}>{`剩余额度 ${percent(remaining)}`}</Text>
+          foregroundStyle={quotaTone(remaining, exhausted)}>{`剩余额度 ${percent(remaining)}`}</Text>
         <Spacer minLength={1} />
         {showCountdown ? <Pill text={countdown} /> : null}
       </HStack>
@@ -745,7 +743,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
               <Text font={13} fontWeight="semibold" lineLimit={1}>{b.name}</Text>
               <Pill text={b.window || "窗口未提供"} />
               <Spacer />
-              <Text font={13} fontWeight="semibold" monospacedDigit foregroundStyle={pct === 0 ? SUB : quotaColor(pct)}>
+              <Text font={13} fontWeight="semibold" monospacedDigit foregroundStyle={quotaTone(pct)}>
                 {pct != null ? fmtPct(pct) : "未提供"}
               </Text>
             </HStack>

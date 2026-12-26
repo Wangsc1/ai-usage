@@ -405,17 +405,18 @@ async function main() {
   }
   scripting.Widget.displaySize={width:358,height:376}
   for(const [values,light,dark] of [
-    [[null,0],'#60737D','#A7BAC3'],[[0.1,1,10,19.99],'#C3383E','#FF7979'],
-    [[20,30,49.99],'#D47B18','#F7B564'],[[50,60,79.99],'#4175DF','#8EAFFF'],
-    [[80,90,100],'#079988','#4DDAC0']
+    [[null,0],'#5E6068','#8E8E93'],[[0.1,1,10,19.99,20],'#D93025','#FF453A'],
+    [[20.01,30,49.99,50,60],'#D9770B','#FF9F0A'],[[60.01,79.99,80,90,100],'#2E9E4F','#7ED957']
   ])for(const remaining of values){
     const pct=Percent({value:remaining,height:11})
+    assert.equal(pct.props.children,api.fmtPct(remaining))
     assert.deepEqual({...pct.props.foregroundStyle},{light,dark})
+    const ink={light:'#1C1C1E',dark:'#FFFFFF'},track={light:'rgba(0, 0, 0, 0.13)',dark:'rgba(255, 255, 255, 0.14)'}
     const cells=expand(SegBar({remaining,count:20,height:5})).filter(x=>x.type==='RoundedRectangle');assert.equal(cells.length,20)
     const lit=Math.round((remaining??0)/5)
     for(const [i,c] of cells.entries()){
       assert.equal(c.props.frame.height,5)
-      assert.deepEqual({...c.props.fill},i<lit?{light,dark}:{light:'#E5ECEE',dark:'#32454E'})
+      assert.deepEqual({...c.props.fill},i>=lit?track:i===lit-1?{light,dark}:ink)
     }
   }
   const largeContainer=largeTree.find(x=>x.type==='VStack'&&x.props.children?.[0]?.type?.name==='PeriodStats')
@@ -2538,9 +2539,9 @@ async function main() {
               if(exhausted){
                 const svgs=tree.filter(x=>x.type==='SVG');assert.equal(svgs.length,1)
                 for(const svg of svgs){assert.ok(!svg.props.code.light.match(/fill="(?!#60737D)[^"]+"/));assert.ok(!svg.props.code.dark.match(/fill="(?!#A7BAC3)[^"]+"/))}
-                const pct=tree.filter(x=>x.type==='Text'&&/^([0-9]+%|--)$/.test(x.props.children)&&x.props.fontWeight==='bold');assert.equal(pct.length,2);assert.ok(pct.every(x=>x.props.foregroundStyle.light==='#60737D'))
+                const pct=tree.filter(x=>x.type==='Text'&&/^([0-9]+%|--)$/.test(x.props.children)&&x.props.fontWeight==='bold');assert.equal(pct.length,2);assert.ok(pct.every(x=>x.props.foregroundStyle.light==='#5E6068'&&x.props.foregroundStyle.dark==='#8E8E93'))
                 const bars=tree.filter(x=>x.type==='RoundedRectangle');assert.ok(bars.length>0)
-                for(const bar of bars)assert.ok(['#60737D','#E5ECEE'].includes(bar.props.fill.light))
+                for(const bar of bars)assert.ok(['#5E6068','rgba(0, 0, 0, 0.13)'].includes(bar.props.fill.light))
               }
             }
           }

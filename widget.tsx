@@ -1,5 +1,5 @@
 import { Button, Gauge, HStack, VStack, ZStack, Text, Spacer, Image, SVG, RoundedRectangle, Rectangle, GeometryReader, Widget, VirtualNode, modifiers } from "scripting"
-import { staleQuotaLabel, cacheTokens, cacheRateText, tide, quotaTone, accountPlan, isWeeklyOnly, quotaForecast, forecastText, visibleAccounts, cachedLocalWidgetProjection, cachedWidgetUsage, loadUsage, getSource, refreshWidgetForecasts, LoadResult, Account, QuotaWindow, UsageData, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd, widgetAccounts, getRefreshMinutes, getWidgetName, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyCheckin, workBuddyBrandImage, antigravityBrandImage, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG } from "./api"
+import { staleQuotaLabel, cacheTokens, cacheRateText, tide, quotaTone, quotaSegment, accountPlan, isWeeklyOnly, quotaForecast, forecastText, visibleAccounts, cachedLocalWidgetProjection, cachedWidgetUsage, loadUsage, getSource, refreshWidgetForecasts, LoadResult, Account, QuotaWindow, UsageData, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd, widgetAccounts, getRefreshMinutes, getWidgetName, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyCheckin, workBuddyBrandImage, antigravityBrandImage, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG } from "./api"
 
 import { RefreshUsageIntent } from "./app_intents"
 
@@ -12,9 +12,8 @@ const BG = {
   light: { gradient: [{ color: "#FFFFFF", location: 0 }, { color: "#FFFFFF", location: 1 }], startPoint: { x: 0, y: 0 }, endPoint: { x: 1, y: 1 } },
   dark: { gradient: [{ color: "#313131", location: 0 }, { color: "#0C0C0C", location: 1 }], startPoint: { x: 0, y: 0 }, endPoint: { x: 1, y: 1 } },
 } as any
-const FG = tide.ink, SUB = tide.secondary, SEG_OFF = tide.track, DIVIDER = tide.rule
+const FG = tide.ink, SUB = tide.secondary, DIVIDER = tide.rule
 const ORANGE = tide.low, RED = C("#C3383E", "#FF7979")
-const levelColor = quotaTone
 // Crop of the App's neural artwork. The native clip uses points, not
 // stretched corner pixels, and the extension only decodes one small bitmap.
 let statsArt: UIImage | null | undefined
@@ -29,7 +28,7 @@ function statsBackground() {
 }
 
 function Percent({ value, height, font, muted = false }: { value: number | null; height: number; font?: number; muted?: boolean }) {
-  return <Text font={font ?? height + 1} fontWeight="bold" monospacedDigit foregroundStyle={muted ? SUB : levelColor(value)}
+  return <Text font={font ?? height + 1} fontWeight="bold" monospacedDigit foregroundStyle={quotaTone(value, muted)}
     fixedSize={font != null ? { horizontal: false, vertical: true } : undefined}
     frame={{ height }} lineLimit={1} minScaleFactor={0.78}>{fmtPct(value)}</Text>
 }
@@ -37,10 +36,9 @@ function Percent({ value, height, font, muted = false }: { value: number | null;
 // ---------- 分段进度条（剩余额度） ----------
 function SegBar({ remaining, count, height, fixedHeight = false, muted = false }: { remaining: number | null; count: number; height: number; fixedHeight?: boolean; muted?: boolean }) {
   const lit = remaining == null ? 0 : Math.round((Math.max(0, Math.min(100, remaining)) / 100) * count)
-  const head = levelColor(remaining)
   const segs: VirtualNode[] = []
   for (let i = 0; i < count; i++) {
-    const color = i < lit ? (muted ? SUB : head) : SEG_OFF
+    const color = quotaSegment(i, lit, remaining, muted)
     segs.push(<RoundedRectangle fill={color} cornerRadius={height * 0.3}
       frame={fixedHeight ? { maxWidth: "infinity", minHeight: height, maxHeight: height } : { maxWidth: "infinity", height }} />)
   }

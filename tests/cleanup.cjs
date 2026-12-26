@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '2.57')
+assert.equal(api.VERSION, '2.58')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -252,9 +252,19 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
     assert.ok(title('My name').includes('My name'));assert.ok(!title('My name').includes(plan))
   }
   const bar = JSON.parse(current.snapshot(app.MiniQuotaBar({ remaining: 70, count: 10, height: 4 })))
-  assert.equal(bar.props.children[0].props.fill.light, '#4175DF')
-  assert.equal(bar.props.children[6].props.fill.light, '#4175DF')
-  assert.equal(bar.props.children[7].props.fill.light, '#E5ECEE')
+  assert.deepEqual(bar.props.children[0].props.fill, {light:'#1C1C1E',dark:'#FFFFFF'})
+  assert.deepEqual(bar.props.children[6].props.fill, {light:'#2E9E4F',dark:'#7ED957'})
+  assert.deepEqual(bar.props.children[7].props.fill, {light:'rgba(0, 0, 0, 0.13)',dark:'rgba(255, 255, 255, 0.14)'})
+  for(const [remainingPercent,light,dark] of [[20,'#D93025','#FF453A'],[60,'#D9770B','#FF9F0A'],[61,'#2E9E4F','#7ED957'],[0,'#5E6068','#8E8E93']]){
+    const acc={...account,sevenDay:{...win,remainingPercent,usedPercent:100-remainingPercent}}
+    const home=JSON.parse(current.snapshot(app.AccountDashboardMeta({acc})))
+    const detail=JSON.parse(current.snapshot(app.AccountCacheSections({account:acc})))
+    for(const [node,label] of [[home,remainingPercent+'%'],[detail,'剩余额度 '+remainingPercent+'%']]){
+      const colors=[]
+      JSON.stringify(node,(_,v)=>{if(v?.type==='Text'&&v.props.children===label)colors.push(v.props.foregroundStyle);return v})
+      assert.deepEqual(colors,[{light,dark}])
+    }
+  }
   const quotaMeta = current.snapshot(app.AccountDashboardMeta({ acc: { ...account, resetCredits: 3 } }))
   assert.ok(quotaMeta.includes('5h') && quotaMeta.includes('7d') && quotaMeta.includes('63%'))
   for (const provider of ['openai','codex','claude','antigravity']) {
@@ -402,7 +412,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 2.57 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 2.58 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')
