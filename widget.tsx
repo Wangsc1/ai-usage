@@ -165,15 +165,23 @@ function RefreshTime({ data }: { data: UsageData }) {
 // At 3× the last statistics digits end 5 pixels below the compact forecast.
 const FORECAST_BASELINE = 5 / 3
 type Win = { compactDual?: { bar: number; gap: number; lineHeight: number }; muted?: boolean; label: string; w: QuotaWindow; fmt: (iso: string | null) => string; prediction?: { text: string; height: number } }
+function unusedWeek(a: Account) {
+  return !a.readError && a.provider !== "workbuddy" && a.provider !== "deepseek" &&
+    a.sevenDay?.remainingPercent === 100 && (a.sevenDay.usedPercent == null || a.sevenDay.usedPercent === 0)
+}
 // Reserve the same two-window height even when the week has no forecast. Keep the title fixed.
 function quotaRows(a: Account, render: (w: Win) => VirtualNode, rowHeight: number, gap: number, scale?: Scale, alignForecast = false, extra = 0) {
   const muted = isQuotaExhausted(a)
   const week: Win = { label: "7d", w: a.sevenDay, muted, fmt: fmtResetDays }
   const height = 2 * rowHeight + gap
   const forecast = quotaForecast(a)
+  // A nonbreaking space keeps the intrinsic line height without inventing a
+  // forecast. Only home-screen widgets reserve the line for an unused week.
+  const reserve = (!scale || scale.quotaFont != null) && unusedWeek(a)
+  const text = forecast ? forecastText(forecast) : reserve ? "\u00a0" : undefined
   if (!isWeeklyOnly(a)) {
     const five: Win = { label: "5h", w: a.fiveHour, muted, fmt: fmtReset }
-    if (!forecast) return [render(five), render(week)]
+    if (!text) return [render(five), render(week)]
     // Reuse the two-window slot. Compact rows have the same gap within and
     // between windows, including both sides of the weekly progress bar.
     // Large uses inline bars; smaller sizes stack two bars between three text lines.
@@ -185,7 +193,7 @@ function quotaRows(a: Account, render: (w: Win) => VirtualNode, rowHeight: numbe
     const bar = large ? 0 : Math.min(scale.bar - 1, expanded < 42 ? 2 : 3)
     const lineHeight = large ? 13 : !scale.quotaFont ? 9 : Math.min(11, (expanded - 2 * bar - 4) / 3)
     const compactDual = { bar, lineHeight, gap: (expanded - 3 * lineHeight - 2 * bar) / (large ? 2 : 4) }
-    const line = forecastLine(forecastText(forecast), font)
+    const line = forecastLine(text, font)
     const rows = <VStack alignment="leading" spacing={compactDual.gap} frame={{ height: expanded }}>
       {render({ ...five, compactDual })}
       {render({ ...week, compactDual })}
@@ -199,7 +207,7 @@ function quotaRows(a: Account, render: (w: Win) => VirtualNode, rowHeight: numbe
     return extra ? <VStack spacing={0} frame={{ height, alignment: "topLeading" as any }}>{rows}</VStack> : rows
   }
   // The top-right forecast shares the month baseline; lower slots share the same extension.
-  if (forecast) week.prediction = { text: forecastText(forecast), height: height + extra + (alignForecast ? FORECAST_BASELINE : 0) }
+  if (text) week.prediction = { text, height: height + extra + (alignForecast ? FORECAST_BASELINE : 0) }
   return <VStack spacing={0} frame={{ height, alignment: "topLeading" as any }}>
     {render(week)}
   </VStack>
@@ -345,7 +353,7 @@ function QuadGrid({ accounts, s, fixedDigits = false, statsData, share }: { acco
   // The left column keeps its top anchor. Match its bottom to the dual
   // forecast by adjusting the three stats gaps, not the four quota gaps.
   const filled = !!statsData?.today && !!statsData.month
-  const correction = filled && hasDualForecast(a[0]) ? FORECAST_BASELINE : 0
+  const correction = filled && usesDualForecastLayout(a[0]) ? FORECAST_BASELINE : 0
   const statsBottom = filled ? pad - STATS_EDGE + correction : pad
   const rowGap = STATS_GAP + (share - correction) / 3
   const cell = (acc?: Account, top = false, left = false, statistics = false) =>
@@ -415,8 +423,8 @@ function MediumSummary({ data }: { data: UsageData }) {
 }
 
 // ---------- 中号：1–2 个账号上方为统计，3–4 个账号使用四宫格 ----------
-function hasDualForecast(acc: Account) {
-  return !isWeeklyOnly(acc) && !!quotaForecast(acc)
+function usesDualForecastLayout(acc: Account) {
+  return !isWeeklyOnly(acc) && (unusedWeek(acc) || !!quotaForecast(acc))
 }
 function Medium({ data, share }: { data: UsageData; share: number }) {
   if (data.accounts.length <= 2) return <MediumSummary data={data} />
@@ -552,7 +560,7 @@ function Root({ data, error }: { data: UsageData | null; error: string | null })
     else {
       // Grow the grid itself so the divider stays centered in the enlarged
       // area. The footer is an independent overlay and keeps its position.
-      const gridExtra = selected.length >= 3 && selected.some(hasDualForecast)
+      const gridExtra = selected.length >= 3 && selected.some(usesDualForecastLayout)
         ? mediumSummaryLayout(Widget.displaySize.height).forecastExtra : 0
       footer -= gridExtra
       body = <Medium data={sorted} share={gridExtra / 2} />

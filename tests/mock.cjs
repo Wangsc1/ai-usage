@@ -768,6 +768,27 @@ async function main() {
       const tree=render(list);assert.equal(tree.filter(x=>x===prediction).length,count)
       assert.equal(tree.filter(x=>x==='5h').length,Math.ceil(count/2))
     }
+    // Empty weeks must use the same geometry as forecasts, including grid expansion
+    // and the top-right baseline, without leaking a previous week's estimate.
+    const unused=x=>({...x,sevenDay:{...x.sevenDay,usedPercent:0,remainingPercent:100},
+      fiveHour:x.fiveHour.usedPercent==null?x.fiveHour:{...x.fiveHour,usedPercent:0,remainingPercent:100}})
+    const geometry=tree=>tree.filter(n=>n?.type).map(({type,props:p})=>[type,p.frame,p.spacing,p.font,p.padding,p.minLength,p.offset])
+    const compareUnused=(list,blank)=>{
+      const active=render(list), clean=render(blank)
+      assert.deepEqual(geometry(clean),geometry(active))
+      assert.equal(clean.filter(n=>n===prediction).length,blank.filter(x=>x.sevenDay.usedPercent>0).length)
+      assert.ok(clean.includes('100%'))
+    }
+    for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge']){
+      scripting.Widget.family=family
+      for(const fixture of [a,dual])compareUnused([fixture],[unused(fixture)])
+      const mixed=[a,{...dual,id:accounts[1].id},{...dual,id:accounts[2].id}]
+      if(family!=='systemSmall')compareUnused(mixed,[unused(mixed[0]),mixed[1],unused(mixed[2])])
+      for(const count of family==='systemSmall'?[2]:[2,3,4]){
+        const list=accounts.slice(0,count).map((x,i)=>({...(i%2?a:dual),id:x.id}))
+        compareUnused(list,list.map(x=>({...unused(x),forecasts:undefined})))
+      }
+    }
     // Check actual Text props, not the declared scale: Percent used to derive its size from its frame.
     for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge','accessoryRectangular']){
       scripting.Widget.family=family
