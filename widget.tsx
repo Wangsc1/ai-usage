@@ -177,7 +177,7 @@ function quotaRows(a: Account, render: (w: Win) => VirtualNode, rowHeight: numbe
   const forecast = quotaForecast(a)
   // Only home-screen widgets show the placeholder for an unused week.
   const reserve = (!scale || scale.quotaFont != null) && unusedWeek(a)
-  const text = forecast ? forecastText(forecast) : reserve ? "周预估 --" : undefined
+  const text = forecast ? forecastText(forecast) : reserve ? "周额度预估 --" : undefined
   if (!isWeeklyOnly(a)) {
     const five: Win = { label: "5h", w: a.fiveHour, muted, fmt: fmtReset }
     if (!text) return [render(five), render(week)]

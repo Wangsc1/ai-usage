@@ -120,7 +120,7 @@ async function main(){
       const view=r.expand(r.presented.at(-1).tree), json=JSON.stringify(view)
       assert.equal(decodes,1);assert.equal(r.calls.length,0);assert.equal(r.timers.size,0)
       for(const token of ['今日','本月','Token','花费','7d','arrow.triangle.2.circlepath'])assert.ok(json.includes(token),token)
-      assert.equal(json.split('周预估 1.5M · $12.34').length-1,parameter?1:4)
+      assert.equal(json.split('周额度预估 1.5M · $12.34').length-1,parameter?1:4)
       assert.equal(json.includes('"5h"'),parameter!=='1')
       assert.ok(!json.includes('linearGradient'))
       if(mode==='ok'){
@@ -205,18 +205,18 @@ async function main(){
     })
     const ids=()=>r.calls.filter(c=>c.url.endsWith('/usage')).map(c=>Number(c.url.split('/').at(-2)))
     const view=()=>JSON.stringify(r.expand(r.presented.at(-1).tree))
-    await r.widget.run();assert.deepEqual(ids(),expected);assert.equal(view().includes('周预估 200.0K · $28.00 | $7.00'),!!expected.length)
+    await r.widget.run();assert.deepEqual(ids(),expected);assert.equal(view().includes('周额度预估 200.0K · $28.00'),!!expected.length)
     await r.widget.run();assert.deepEqual(ids(),expected,'no new usage reads when cached projections match')
     if(family==='systemMedium'){
       const dual=()=>r.api.managementAccounts().find(a=>a.id==='sub2api:4')
       assert.equal(r.api.quotaForecast(dual()).tokens,200000)
-      assert.equal(view().split('周预估').length-1,4,'include the dual account forecast')
+      assert.equal(view().split('周额度预估').length-1,4,'include the dual account forecast')
       used=50;await r.widget.run();assert.equal(r.api.quotaForecast(dual()).tokens,100000)
-      assert.equal(view().split('周预估 100.0K · $14.00 | $7.00').length-1,4)
+      assert.equal(view().split('周额度预估 100.0K · $14.00').length-1,4)
     }
     if(family==='systemSmall'){
-      used=50;await r.widget.run();assert.match(view(),/周预估 100\.0K · \$14\.00 \| \$7\.00/)
-      used=51;offset=60;await r.widget.run();assert.doesNotMatch(view(),/周预估|额度预测/)
+      used=50;await r.widget.run();assert.match(view(),/周额度预估 100\.0K · \$14\.00/)
+      used=51;offset=60;await r.widget.run();assert.doesNotMatch(view(),/周额度预估|额度预测/)
     }
   }
   // Time budget is NOT a cancellation of valid token rotation. Save a late, correctly rotated refresh token.

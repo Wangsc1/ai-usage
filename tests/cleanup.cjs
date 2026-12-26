@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '2.56')
+assert.equal(api.VERSION, '2.57')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -92,7 +92,7 @@ for (const weekly of [false,true]) {
     assert.equal(block.props.spacing,predicted.spacing)
     assert.equal(block.props.children[0].props.alignment,'bottom')
   }
-  assert.equal(predicted.children[1].props.children,'周预估 931.0M · $833.95')
+  assert.equal(predicted.children[1].props.children,'周额度预估 931.0M · $833.95')
   assert.equal(row({fiveHour:f}).children[1],null) // old cached projections
   const blocks = forecasts => {
     const tree=JSON.parse(current.snapshot(app.AccountCacheSections({account:{...a,forecasts}})))
@@ -112,14 +112,14 @@ for (const weekly of [false,true]) {
   const usage=rows.at(-1);assert.equal(usage.type,'LazyVGrid');assert.equal(usage.props.columns.length,3)
   assert.deepEqual(usage.props.children.map(n=>n.props.children[1].props.children),['10.0K','1.0K','8.0K','80.0%'])
   const forecastRow=rows.at(-2).props.children[2]
-  assert.equal(forecastRow.props.children,'周预估 931.0M · $833.95')
+  assert.equal(forecastRow.props.children,'周额度预估 931.0M · $833.95')
   assert.equal(forecastRow.props.font,12);assert.equal(forecastRow.props.fontWeight??'regular','regular')
   assert.equal(predicted.children[1].props.fontWeight ?? 'regular','regular')
-  assert.equal(row({sevenDay:{...f,spent:0}}).children[1].props.children,'周预估 931.0M · $833.95 | $0.00')
-  assert.equal(row({sevenDay:{...f,cost:undefined,spent:12.34}}).children[1].props.children,'周预估 931.0M · -- | $12.34')
+  assert.equal(row({sevenDay:{...f,spent:0}}).children[1].props.children,'周额度预估 931.0M · $833.95')
+  assert.equal(row({sevenDay:{...f,cost:undefined,spent:12.34}}).children[1].props.children,'周额度预估 931.0M')
   const noCost={sevenDay:{...f,cost:undefined}}
-  assert.equal(row(noCost).children[1].props.children,'周预估 931.0M')
-  assert.equal(blocks(noCost).at(-1).props.children[2].props.children,'周预估 931.0M')
+  assert.equal(row(noCost).children[1].props.children,'周额度预估 931.0M')
+  assert.equal(blocks(noCost).at(-1).props.children[2].props.children,'周额度预估 931.0M')
   assert.deepEqual(blocks({fiveHour:f}).map(n=>n.key),keys)
   assert.deepEqual(blocks(undefined).map(n=>n.key),keys)
 }
@@ -402,7 +402,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 2.56 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 2.57 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')
