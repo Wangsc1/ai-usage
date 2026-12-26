@@ -777,11 +777,18 @@ async function main() {
       const active=render(list), clean=render(blank)
       assert.deepEqual(geometry(clean),geometry(active))
       assert.equal(clean.filter(n=>n===prediction).length,blank.filter(x=>x.sevenDay.usedPercent>0).length)
+      const placeholder='周额度预估 --'
+      assert.equal(clean.filter(n=>n===placeholder).length,blank.filter(x=>x.sevenDay.usedPercent===0).length)
+      assert.ok(!active.includes(placeholder))
       assert.ok(clean.includes('100%'))
     }
     for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge']){
       scripting.Widget.family=family
-      for(const fixture of [a,dual])compareUnused([fixture],[unused(fixture)])
+      for(const fixture of [a,dual]){
+        compareUnused([fixture],[unused(fixture)])
+        assert.ok(!render([{...unused(fixture),readError:'error'}]).includes('周额度预估 --'))
+        assert.ok(!render([{...fixture,forecasts:undefined}]).includes('周额度预估 --'))
+      }
       const mixed=[a,{...dual,id:accounts[1].id},{...dual,id:accounts[2].id}]
       if(family!=='systemSmall')compareUnused(mixed,[unused(mixed[0]),mixed[1],unused(mixed[2])])
       for(const count of family==='systemSmall'?[2]:[2,3,4]){
