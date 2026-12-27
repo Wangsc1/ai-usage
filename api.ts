@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "2.61"
+export const VERSION = "2.62"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -1293,11 +1293,11 @@ export function isWeeklyOnly(a: Account): boolean {
     five?.usedPercent == null && five?.resetsAt == null
 }
 
-export function fmtPct(v: number | null): string {
+export function fmtPct(v: number | null, provider?: string): string {
   if (v == null || !Number.isFinite(v)) return "--"
   if (v > 0 && v < 1) return "<1%"
   const rounded = Math.round(v)
-  if (v < rounded && [20, 50, 80, 100].includes(rounded)) {
+  if (provider !== "opendesign" && v < rounded && [20, 50, 80, 100].includes(rounded)) {
     const fine = v.toFixed(1)
     return Number(fine) < rounded ? `${fine}%` : `<${rounded}%`
   }

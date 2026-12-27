@@ -205,7 +205,7 @@ function forecastDetails(f: QuotaForecast) {
 
 // Anchor the countdown to the bottom of the taller percentage row.
 const HOME_QUOTA_GAP = 4
-function MiniQuotaBlock({ label, remaining, resetsAt, fmt, muted = false }: { label: string; remaining: number | null; resetsAt: string | null; fmt: (iso: string | null) => string; muted?: boolean }) {
+function MiniQuotaBlock({ provider, label, remaining, resetsAt, fmt, muted = false }: { provider: string; label: string; remaining: number | null; resetsAt: string | null; fmt: (iso: string | null) => string; muted?: boolean }) {
   const countdown = fmt(resetsAt)
   const showReset = countdown !== "--"
   return <VStack alignment="leading" spacing={HOME_QUOTA_GAP} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
@@ -213,7 +213,7 @@ function MiniQuotaBlock({ label, remaining, resetsAt, fmt, muted = false }: { la
       <Text font={11} fontWeight="semibold" monospaced foregroundStyle={SUB} lineLimit={1}>{label}</Text>
       {showReset ? <Text font={10} monospacedDigit foregroundStyle={SUB} minScaleFactor={0.72} lineLimit={1}>{`· ${countdown}`}</Text> : null}
       <Spacer minLength={1} />
-      <Text font={17} fontWeight="bold" monospacedDigit minScaleFactor={0.75} foregroundStyle={quotaTone(remaining, muted)} lineLimit={1}>{fmtPct(remaining)}</Text>
+      <Text font={17} fontWeight="bold" monospacedDigit minScaleFactor={0.75} foregroundStyle={quotaTone(remaining, muted)} lineLimit={1}>{fmtPct(remaining, provider)}</Text>
     </HStack>
     <MiniQuotaBar remaining={remaining} count={14} height={6} muted={muted} />
   </VStack>
@@ -263,8 +263,8 @@ function AccountDashboardMeta({ acc }: { acc?: Account }) {
     const prediction = quotaForecast(acc)
     return <VStack alignment="leading" spacing={HOME_QUOTA_GAP}>
       <HStack alignment="bottom" spacing={14}>
-        {!isWeeklyOnly(acc) ? <MiniQuotaBlock label="5h" remaining={acc.fiveHour?.remainingPercent ?? null} resetsAt={acc.fiveHour?.resetsAt ?? null} fmt={fmtReset} muted={exhausted} /> : null}
-        <MiniQuotaBlock label="7d" remaining={acc.sevenDay?.remainingPercent ?? null} resetsAt={acc.sevenDay?.resetsAt ?? null} fmt={fmtResetDays} muted={exhausted} />
+        {!isWeeklyOnly(acc) ? <MiniQuotaBlock provider={acc.provider} label="5h" remaining={acc.fiveHour?.remainingPercent ?? null} resetsAt={acc.fiveHour?.resetsAt ?? null} fmt={fmtReset} muted={exhausted} /> : null}
+        <MiniQuotaBlock provider={acc.provider} label="7d" remaining={acc.sevenDay?.remainingPercent ?? null} resetsAt={acc.sevenDay?.resetsAt ?? null} fmt={fmtResetDays} muted={exhausted} />
       </HStack>
       {prediction ? <Text font={11} foregroundStyle={SUB} monospacedDigit lineLimit={1} minScaleFactor={0.7}
         fixedSize={{ horizontal: false, vertical: true }}>{forecastText(prediction)}</Text> : null}
@@ -683,7 +683,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
     </>
   }
   const openDesign = source === "official" && account.provider === "opendesign"
-  const percent = (v: number | null | undefined) => typeof v === "number" && Number.isFinite(v) ? (account.provider === "antigravity" || openDesign ? fmtPct(v) : `${Number(v.toPrecision(12))}%`) : "未提供"
+  const percent = (v: number | null | undefined) => typeof v === "number" && Number.isFinite(v) ? (account.provider === "antigravity" || account.provider === "opendesign" ? fmtPct(v, account.provider) : `${Number(v.toPrecision(12))}%`) : "未提供"
   const err = refreshError || (account.quotaStale && account.quotaAt ? `${staleQuotaLabel(account)} · ${account.readError}` : account.readError)
   const diagnostic = source === "official" && (account.provider === "openai" || account.provider === "codex") &&
     account.fiveHour?.remainingPercent == null && account.sevenDay?.remainingPercent == null ? account.codexDiagnostic : undefined

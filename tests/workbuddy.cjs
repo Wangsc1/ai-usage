@@ -14,7 +14,7 @@ const context=vm.createContext({console,Date:Clock,Map,Set,Math,Promise,AbortCon
  UIImage:{fromBase64String:base64=>{const png=Buffer.from(base64,'base64');assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');const sha=require('node:crypto').createHash('sha256').update(png).digest('hex');assert.ok(['120x120','1110x402','171x42','82x21'].includes(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`));return {base64,sha}}},
  WebViewController:class{constructor(o){assert.equal(o.ephemeral,true)}loadURL(url){loadedURL=url;closeBrowser=()=>render().find(n=>n?.type==='Form'&&n.props.navigationDestination).props.navigationDestination.onChanged(false);return Promise.resolve(true)}present(){throw Error("modal forbidden")}dismiss(){throw Error("modal forbidden")}dispose(){browserClosed++;disposed++}},
  fetch:async(u,o)=>{if(u.startsWith("https://www.codebuddy.cn/v2/billing/"))assert.ok(["/v2/billing/meter/get-user-resource","/v2/billing/meter/checkin-activity-status","/v2/billing/meter/checkin-status"].includes(new URL(u).pathname),"all billing calls must be explicitly read-only");calls.push({u,o});return handler(u,o)} })
-function load(name){if(modules[name])return modules[name].exports;let s=fs.readFileSync(path.join(root,name),'utf8');if(name==='widget.tsx')s=s.replace(/\nrun\(\)\s*$/,'\nexport { Root, ProviderIcon, CreditsRows }');if(name==='index.tsx')s=s.replace(/\nrun\(\)\s*$/,'\nexport { SettingsView, AccountLine, AccountOrderPage, WidgetNamePage }');const out=ts.transpileModule(s,{fileName:name,compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,jsxImportSource:'scripting'},reportDiagnostics:true});assert.equal(out.diagnostics.filter(x=>x.category===ts.DiagnosticCategory.Error).length,0);const m=modules[name]={exports:{}};const req=n=>n==='scripting'?scripting:n==='scripting/jsx-runtime'?{jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),Fragment:'Fragment'}:load(n.replace('./','')+(fs.existsSync(path.join(root,n.replace('./','')+'.tsx'))?'.tsx':'.ts'));vm.runInContext(`(function(require,module,exports){${out.outputText}\n})`,context)(req,m,m.exports);return m.exports}
+function load(name){if(modules[name])return modules[name].exports;let s=fs.readFileSync(path.join(root,name),'utf8');if(name==='widget.tsx')s=s.replace(/\nrun\(\)\s*$/,'\nexport { Root, ProviderIcon, CreditsRows }');if(name==='index.tsx')s=s.replace(/\nrun\(\)\s*$/,'\nexport { SettingsView, AccountLine, AccountOrderPage, WidgetNamePage, AccountDashboardMeta, AccountCacheSections }');const out=ts.transpileModule(s,{fileName:name,compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,jsxImportSource:'scripting'},reportDiagnostics:true});assert.equal(out.diagnostics.filter(x=>x.category===ts.DiagnosticCategory.Error).length,0);const m=modules[name]={exports:{}};const req=n=>n==='scripting'?scripting:n==='scripting/jsx-runtime'?{jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),Fragment:'Fragment'}:load(n.replace('./','')+(fs.existsSync(path.join(root,n.replace('./','')+'.tsx'))?'.tsx':'.ts'));vm.runInContext(`(function(require,module,exports){${out.outputText}\n})`,context)(req,m,m.exports);return m.exports}
 const api=load('api.ts'),widget=load('widget.tsx'),app=load('index.tsx'),KEY='ai_usage_workbuddy_cn_cli_v1'
 const response=(status,data,extra={})=>({status,json:async()=>data,...extra}),ok=data=>response(200,{code:0,data}),flush=async(n=30)=>{for(let i=0;i<n;i++)await Promise.resolve()}
 async function tick(ms){now+=ms;const due=[...timers].filter(([id,t])=>t.at<=now);for(const[id,t]of due){timers.delete(id);t.fn()}await flush()}
@@ -81,6 +81,22 @@ async function openDesignCases(){
  states=[];hook=0;let opened='';context.Safari={openURL:url=>{opened=url}}
  const page=()=>{hook=0;return app.WidgetNamePage({account:acc,source:'official',onSaved(){}})}
  const detail=walk(page());assert.ok(detail.includes('OpenDesign')&&detail.includes('Go'))
+ for(const [v,label] of [[null,'--'],[0,'0%'],[0.4,'<1%'],[19.8,'20%'],[34.5,'35%'],[49.9,'50%'],[79.7,'80%'],[99.9,'100%'],[100,'100%']])assert.equal(api.fmtPct(v,'opendesign'),label)
+ assert.equal(api.fmtPct(79.7,'claude'),'79.7%')
+ const edge={...acc,fiveHour:{...acc.fiveHour,remainingPercent:19.8},sevenDay:{...acc.sevenDay,remainingPercent:79.7}}
+ const home=walk(app.AccountDashboardMeta({acc:edge})),info=walk(app.AccountCacheSections({account:edge,source:'official'}))
+ assert.ok(home.includes('20%')&&home.includes('80%'))
+ assert.ok(info.includes('剩余额度 20%')&&info.includes('剩余额度 80%'))
+ for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge','accessoryRectangular','accessoryInline','accessoryCircular']){
+  scripting.Widget.family=family
+  const tree=walk(widget.Root({data:{accounts:[edge],fetchedAt:now,today:null,month:null},error:null}))
+  const text=tree.filter(x=>typeof x==='string').join(' ')
+  assert.doesNotMatch(text,/\d+\.\d+%/,family);assert.match(text,/20%/,family)
+  if(family==='accessoryCircular')assert.equal(tree.find(x=>x?.type==='Gauge').props.value,19.8/100)
+  else assert.match(text,/80%/,family)
+ }
+ assert.equal(edge.fiveHour.remainingPercent,19.8);assert.equal(edge.sevenDay.remainingPercent,79.7)
+ scripting.Widget.family='systemLarge'
  const n=calls.length;await button(detail,'在 OpenDesign 官网管理重置卡').props.action();assert.equal(opened,'https://open-design.ai/cloud/dashboard#quota-reset');assert.equal(calls.length,n)
  plan.windows.pop();plan.tier='pro';await page().props.toolbar.primaryAction.props.action();assert.equal(calls.length,n+1)
  const weekly=api.managementAccounts()[0];assert.equal(api.accountPlan(weekly),'Go Pro');assert.ok(api.isWeeklyOnly(weekly));assert.ok(!walk(page()).includes('5 h'))
