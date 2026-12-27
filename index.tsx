@@ -3,7 +3,7 @@ import {
   SecureField, SVG, Image, Text, TextField, Widget, WebView, VStack, ZStack, useState, useEffect,
   ScrollView, LazyVGrid, ReorderableForEach, Rectangle, RoundedRectangle, modifiers, useObservable,
 } from "scripting"
-import { VERSION, formatBeijingDeadline, acknowledgeReset, staleQuotaLabel, cacheTokens, cacheRateText, tide, quotaTone, quotaSegment, Account, QuotaForecast, quotaForecast, forecastTokens, forecastMoney, forecastText, refreshAppForecasts, accountPlan, isWeeklyOnly, inspectResetCards, ResetExpiry, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens } from "./api"
+import { VERSION, formatBeijingDeadline, acknowledgeReset, staleQuotaLabel, cacheTokens, cacheRateText, tide, quotaTone, quotaSegment, Account, QuotaForecast, quotaForecast, forecastTokens, forecastMoney, forecastText, refreshAppForecasts, accountPlan, isWeeklyOnly, inspectResetCards, ResetExpiry, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, openDesignIcon, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens } from "./api"
 import { officialAccounts, logoutOfficial, addDeepSeekAccount, ANTIGRAVITY_MODES, AntigravityMode, getAntigravityMode, saveAntigravityMode, projectAntigravityAccount, antigravityModeHint, requestAntigravityWidgetProjection, AntigravityLogin, beginAntigravityLogin, finishAntigravityLogin, cancelAntigravityLogin, CodexBrowserLogin, beginCodexBrowserLogin, finishCodexBrowserLogin, cancelCodexBrowserLogin, OpenDesignLogin, beginOpenDesignLogin, finishOpenDesignLogin, cancelOpenDesignLogin, WorkBuddyLogin, beginWorkBuddyLogin, finishWorkBuddyLogin, cancelWorkBuddyLogin, ClaudeLogin, beginClaudeLogin, finishClaudeLogin, cancelClaudeLogin, claudeCooldownUntil, claudeCooldownMessage, fmtDeepSeekMoney, fmtWorkBuddyUsed, fmtWorkBuddyCheckin } from "./api"
 
 // Modern ForEach uses Observable data + builder + editActions="move" (views/for_each).
@@ -184,7 +184,6 @@ function DetailKV({ label, value, valueColor = FG, mono = false }: { label: stri
 }
 function ProviderMark({ provider, size = ICON_SIZE, muted = false }: { provider: string; size?: number; muted?: boolean }) {
   const code = providerIconCode(provider, muted)
-  if (provider === "opendesign") return <Image systemName="paintpalette.fill" font={size * 0.85} foregroundStyle={muted ? SUB : ACCENT} />
   if (provider === "antigravity") return <Image image={antigravityBrandImage(muted)} renderingMode="original" resizable frame={{ width: size, height: size }} />
   if (provider === "workbuddy") return <Image image={workBuddyBrandImage(muted)} renderingMode="original" resizable frame={{ width: size, height: size }} />
   if (code) return <SVG code={code} resizable frame={{ width: size, height: size }} />
@@ -362,6 +361,7 @@ function DashboardHeroCard({ source, statisticsSource, accountCount, hiddenCount
   </VStack>
 }
 function providerIconCode(provider: string, muted = false) {
+  if (provider === "opendesign") return openDesignIcon(muted)
   if (muted && (provider === "claude" || provider === "codex" || provider === "openai")) {
     const path = provider === "claude" ? CLAUDE_PATH : OPENAI_PATH
     return { light: iconSvg(path, SUB.light), dark: iconSvg(path, SUB.dark) }
@@ -1401,7 +1401,6 @@ function SettingsView() {
         {loginProvider === "claude" && claudeProgress && claudeProgress !== "等待Claude回调（尚未收到）" ? <StatusNotice text={claudeProgress} icon="info.circle" color={SUB} /> : null}
         {devicePreparing ? <Button title="取消登录" role="destructive" action={() => { stopAuth(); setBusy(false) }} /> : null}
         {pollingLogin ? <>
-          {pollingLogin.provider === "opendesign" ? <Text font={13} foregroundStyle={SUB}>{`OpenDesign 设备码：${pollingLogin.flow.code}。请仅在官方授权页核对并确认。`}</Text> : null}
           <Button title="点击登录" systemImage="safari" action={openPollingLogin} disabled={busy} />
           <Button title="取消登录" role="destructive" action={() => { stopAuth(); auth.running = false; setBusy(false) }} />
         </> : null}

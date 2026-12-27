@@ -2,7 +2,7 @@ const modern = require('./modern-foreach.js')
 // Offline execution of the production TS/TSX. All tokens, cookies and accounts are synthetic fixtures.
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict')
 const ts=require(process.env.TYPESCRIPT_PATH||'typescript'),root=path.resolve(__dirname,'..')
-let now=1800000000000,handler,failSave=false,calls=[],timers=new Map(),seq=1,states=[],hook=0,effects=[],browserClosed=0,disposed=0,closeBrowser
+let now=1800000000000,loadedURL,handler,failSave=false,calls=[],timers=new Map(),seq=1,states=[],hook=0,effects=[],browserClosed=0,disposed=0,closeBrowser
 const kc=new Map(),store=new Map(),modules={}
 class Clock extends Date {constructor(...a){super(...(a.length?a:[now]))}static now(){return now}}
 const scripting=new Proxy({Widget:{family:'systemLarge',parameter:'',displaySize:{width:360,height:380},reloadAll:async()=>{},preview:async()=>{}},Navigation:{useDismiss:()=>()=>{},present:async()=>{}},useState:initial=>{const i=hook++;if(!(i in states))states[i]=initial;return[states[i],v=>states[i]=typeof v==='function'?v(states[i]):v]},useEffect:fn=>effects.push(fn),useObservable:initial=>({value:typeof initial==='function'?initial():initial,setValue(v){this.value=v}}),modifiers:()=>{const m=new Proxy({},{get:()=>()=>m});return m},AppIntentProtocol:{AppIntent:0},AppIntentManager:{register:()=>()=>({})}},{get:(o,k)=>k in o?o[k]:k})
@@ -12,7 +12,7 @@ const context=vm.createContext({console,Date:Clock,Map,Set,Math,Promise,AbortCon
  Storage:{get:k=>store.has(k)?JSON.parse(JSON.stringify(store.get(k))):null,set:(k,v)=>store.set(k,JSON.parse(JSON.stringify(v))),remove:k=>store.delete(k)},
  Data:{fromBase64String:s=>({toRawString:()=>Buffer.from(s,'base64').toString()})},
  UIImage:{fromBase64String:base64=>{const png=Buffer.from(base64,'base64');assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');const sha=require('node:crypto').createHash('sha256').update(png).digest('hex');assert.ok(['120x120','1110x402','171x42','82x21'].includes(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`));return {base64,sha}}},
- WebViewController:class{constructor(o){assert.equal(o.ephemeral,true)}loadURL(){closeBrowser=()=>render().find(n=>n?.type==='Form'&&n.props.navigationDestination).props.navigationDestination.onChanged(false);return Promise.resolve(true)}present(){throw Error("modal forbidden")}dismiss(){throw Error("modal forbidden")}dispose(){browserClosed++;disposed++}},
+ WebViewController:class{constructor(o){assert.equal(o.ephemeral,true)}loadURL(url){loadedURL=url;closeBrowser=()=>render().find(n=>n?.type==='Form'&&n.props.navigationDestination).props.navigationDestination.onChanged(false);return Promise.resolve(true)}present(){throw Error("modal forbidden")}dismiss(){throw Error("modal forbidden")}dispose(){browserClosed++;disposed++}},
  fetch:async(u,o)=>{if(u.startsWith("https://www.codebuddy.cn/v2/billing/"))assert.ok(["/v2/billing/meter/get-user-resource","/v2/billing/meter/checkin-activity-status","/v2/billing/meter/checkin-status"].includes(new URL(u).pathname),"all billing calls must be explicitly read-only");calls.push({u,o});return handler(u,o)} })
 function load(name){if(modules[name])return modules[name].exports;let s=fs.readFileSync(path.join(root,name),'utf8');if(name==='widget.tsx')s=s.replace(/\nrun\(\)\s*$/,'\nexport { Root, ProviderIcon, CreditsRows }');if(name==='index.tsx')s=s.replace(/\nrun\(\)\s*$/,'\nexport { SettingsView, AccountLine, AccountOrderPage, WidgetNamePage }');const out=ts.transpileModule(s,{fileName:name,compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,jsxImportSource:'scripting'},reportDiagnostics:true});assert.equal(out.diagnostics.filter(x=>x.category===ts.DiagnosticCategory.Error).length,0);const m=modules[name]={exports:{}};const req=n=>n==='scripting'?scripting:n==='scripting/jsx-runtime'?{jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),Fragment:'Fragment'}:load(n.replace('./','')+(fs.existsSync(path.join(root,n.replace('./','')+'.tsx'))?'.tsx':'.ts'));vm.runInContext(`(function(require,module,exports){${out.outputText}\n})`,context)(req,m,m.exports);return m.exports}
 const api=load('api.ts'),widget=load('widget.tsx'),app=load('index.tsx'),KEY='ai_usage_workbuddy_cn_cli_v1'
@@ -54,11 +54,23 @@ async function openDesignCases(){
   if(path==='/workspaces')return response(200,{items:[{...ws,workspaceType:'team',workspaceId:'other'},ws]})
   assert.equal(path,'/workspaces/personal-id/billing/preflight');return deny?response(401,{message:'OD-secret'}):response(200,data)
  }
+ const logo=api.openDesignIcon(false)
+ assert.equal(require('node:crypto').createHash('sha256').update(logo.light).digest('hex'),'12194544e2eff68abdaf0121b0ec516d2aece4edcbbc0961c62e799d851f7d29')
+ assert.equal(logo.dark,logo.light.replaceAll('#202020','#FFFFFF'))
+ for(const muted of [false,true]){
+  const props={provider:'opendesign',size:17,name:'Fixture',muted}
+  const icon=widget.ProviderIcon(props),row=walk(app.AccountLine(props)).find(x=>x?.type==='SVG')
+  assert.equal(icon.type,'SVG');assert.deepEqual(row.props.code,icon.props.code)
+  for(const mode of ['light','dark'])assert.equal(icon.props.code[mode],muted?logo.light.replaceAll('#202020',api.tide.secondary[mode]):logo[mode])
+ }
  const picker=render().find(x=>x?.type==='Picker'&&x.props.title==='')
  assert.ok(picker.props.children.some(n=>n.props.tag==='opendesign'&&n.props.children==='OpenDesign'))
  picker.props.onChanged('opendesign');await button(render(),'添加账号').props.action()
- assert.ok(render().some(s=>typeof s==='string'&&s.includes('ABC-DE')))
+ const ready=render()
+ assert.ok(!ready.some(s=>typeof s==='string'&&/ABC-DE|设备码|授权码/.test(s)))
+ button(ready,'取消登录')
  const task=button(render(),'点击登录').props.action();await flush();await tick(1000);assert.equal(kc.has(key),false)
+ assert.equal(loadedURL,activation.activationUrl)
  await tick(1000);await task;assert.equal(timers.size,0);assert.equal(disposed,1)
  assert.ok(kc.get(key).includes('OD-control'));assert.doesNotMatch(kc.get(key),/OD-secret|OD-runtime/)
  assert.equal(api.officialAccounts().length,1);assert.equal(api.officialAccounts()[0].id,id)
