@@ -289,10 +289,8 @@ function AccountDashboardMeta({ acc }: { acc?: Account }) {
 }
 function AccountHeaderLine({ provider, name, fixed = false, alias = "", acc }: { provider: string; name: string; fixed?: boolean; alias?: string; acc?: Account }) {
   const label = alias || accountPlan(acc)
-  const openDesign = provider === "opendesign"
   const count = acc?.resetCredits
-  const hasReset = typeof count === "number" && Number.isFinite(count) && count >= 0
-  const showReset = openDesign || (hasReset && count > 0)
+  const showReset = typeof count === "number" && Number.isFinite(count) && count > 0
   const unavailable = !!acc && acc.enabled && !acc.available
   const muted = isAccountExhausted(acc)
   return <HStack spacing={10}>
@@ -310,7 +308,7 @@ function AccountHeaderLine({ provider, name, fixed = false, alias = "", acc }: {
     <Spacer minLength={1} />
     {showReset ? <HStack spacing={3} padding={{ horizontal: 6, vertical: 3 }} background={<RoundedRectangle cornerRadius={7} fill={tide.tint} />}>
       <Image systemName="ticket" antialiased interpolation="high" font={12} foregroundStyle={ACCENT} />
-      <Text font={11} fontWeight="semibold" foregroundStyle={ACCENT} accessibilityLabel={hasReset ? `重置卡 ${count} 张` : "重置卡数量未知"}>{hasReset ? String(count) : "—"}</Text>
+      <Text font={11} fontWeight="semibold" foregroundStyle={ACCENT} accessibilityLabel={`重置卡 ${count} 张`}>{String(count)}</Text>
     </HStack> : null}
     {unavailable ? <Pill text="不可用" color={RED} bg={RED_PILL_BG} /> : null}
   </HStack>

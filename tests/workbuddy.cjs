@@ -91,7 +91,9 @@ async function openDesignCases(){
  states=[];hook=0;let opened='';context.Safari={openURL:url=>{opened=url}}
  const page=()=>{hook=0;return app.WidgetNamePage({account:acc,source:'official',onSaved(){}})}
  const detail=walk(page());assert.ok(detail.includes('OpenDesign')&&detail.includes('Go'))
- const badge=account=>walk(app.AccountHeaderLine({provider:account.provider,name:account.name,acc:account})).find(x=>x?.props?.accessibilityLabel?.startsWith('重置卡'))
+ const header=account=>walk(app.AccountHeaderLine({provider:account.provider,name:account.name,acc:account}))
+ const badge=account=>header(account).find(x=>x?.props?.accessibilityLabel?.startsWith('重置卡'))
+ const noBadge=account=>{assert.equal(badge(account),undefined);assert.ok(!header(account).some(x=>x?.props?.systemName==='ticket'))}
  assert.equal(badge(acc).props.children,'2');assert.ok(detail.includes('可用重置卡')&&detail.includes('2 张'))
  const times=detail.filter(x=>typeof x==='string'&&x.endsWith(' 到期'))
  assert.equal(times.length,2);assert.ok(times[0]<times[1]);assert.ok(!detail.includes('使用'))
@@ -122,13 +124,13 @@ async function openDesignCases(){
   assert.ok(!tree.includes('5h')&&tree.some(x=>typeof x==='string'&&x.includes('7d')),family)
  }
  scripting.Widget.family='systemLarge'
- assert.equal(badge(weekly).props.children,'0');assert.ok(walk(page()).includes('0 张'))
+ noBadge(weekly);assert.ok(walk(page()).includes('0 张'))
  assert.equal(weekly.resetCredits,0);assert.equal(weekly.resetExpiries.length,0)
  for(const failure of [()=>response(403,{message:'OD-secret'}),()=>response(200,{items:[card],nextCursor:'repeat'}),()=>response(200,{items:[{}]}),()=>response(200,{items:[card],accountId:'other'}),()=>{throw Error('OD-secret')},()=>response(200,{})]){
   inventory=failure
   const refreshed=await api.refreshAccount(id,'official');assert.equal(refreshed.error,null)
   assert.equal(refreshed.account.sevenDay.remainingPercent,78.9);assert.equal(refreshed.account.resetCredits,null)
-  assert.equal(badge(refreshed.account).props.children,'—');const unavailable=walk(page())
+  noBadge(refreshed.account);const unavailable=walk(page())
   assert.ok(unavailable.includes('未知')&&unavailable.includes(refreshed.account.openDesignCardError)&&!unavailable.includes('0 张'))
   button(unavailable,'在 OpenDesign 官网管理重置卡')
   assert.ok(refreshed.account.openDesignCardError);assert.doesNotMatch(JSON.stringify(refreshed),/OD-secret/)
