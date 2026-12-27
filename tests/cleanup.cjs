@@ -21,8 +21,8 @@ function runtime(dir) {
   function load(name) {
     if (modules[name]) return modules[name].exports
     let source = fs.readFileSync(path.join(dir, name), 'utf8')
-    if (name === 'index.tsx') source = source.replace(/\nrun\(\)\s*$/, '\nexport { AccountCacheSections, DashboardHeroCard, AccountDashboardMeta, AccountHeaderLine, MiniQuotaBar, WidgetNamePage, SettingIconRow, SettingControlLabel, SettingInputRow, safeRemoteTestError }')
-    if (name === 'widget.tsx') source = source.replace(/\nrun\(\)\s*$/, '\nexport { Root }')
+    if (name === 'index.tsx') source = source.replace(/\nrun\(\)\s*$/, '\nexport { ProviderMark, AccountLine, AccountCacheSections, DashboardHeroCard, AccountDashboardMeta, AccountHeaderLine, MiniQuotaBar, WidgetNamePage, SettingIconRow, SettingControlLabel, SettingInputRow, safeRemoteTestError }')
+    if (name === 'widget.tsx') source = source.replace(/\nrun\(\)\s*$/, '\nexport { ProviderIcon, Root }')
     const out = ts.transpileModule(source, { fileName: name, compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, jsxImportSource: 'scripting' }, reportDiagnostics: true })
     assert.equal(out.diagnostics.filter(d => d.category === ts.DiagnosticCategory.Error).length, 0, name)
     const m = modules[name] = { exports: {} }
@@ -41,8 +41,22 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '2.60')
+assert.equal(api.VERSION, '2.61')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
+for (const provider of ['openai', 'codex', 'claude', 'deepseek', 'opendesign', 'antigravity', 'workbuddy']) {
+  for (const muted of [false, true]) {
+    const props = { provider, muted, name: 'fixture' }
+    const row = JSON.parse(current.snapshot(app.AccountLine(props))).props.children[0]
+    for (const size of [11, 12, 13, 17, 23, 28]) {
+      const icon = size === 17 ? row : (size < 17 ? widget.ProviderIcon : app.ProviderMark)({ ...props, size })
+      assert.equal(icon.props.antialiased, true, provider)
+      assert.equal(icon.props.interpolation, 'high', provider)
+      assert.deepEqual({ ...icon.props.frame }, { width: size, height: size })
+      assert.equal(JSON.stringify(icon.props.code ?? icon.props.image), JSON.stringify(row.props.code ?? row.props.image))
+    }
+  }
+}
+assert.match(api.DEEPSEEK_SVG, /width="108" height="80"/)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
 assert.match(index, /import \{ VERSION,.*\} from "\.\/api"/)
@@ -416,7 +430,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 2.60 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 2.61 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')

@@ -100,7 +100,7 @@ function Pill({ text, color = SUB, bg = MUTED_PILL_BG }: { text: string; color?:
 }
 function StatusNotice({ text, icon = "exclamationmark.triangle.fill", color = ORANGE }: { text: string; icon?: string; color?: DC | string }) {
   return <HStack spacing={7} padding={{ vertical: 2 }}>
-    <Image systemName={icon} font={12} foregroundStyle={color} />
+    <Image systemName={icon} antialiased interpolation="high" font={12} foregroundStyle={color} />
     <Text font={12} foregroundStyle={color} fixedSize={{ horizontal: false, vertical: true }}>{text}</Text>
   </HStack>
 }
@@ -111,7 +111,7 @@ function SettingIconRow({ icon, title, subtitle, fgColor, bgColor, titleColor, s
     frame={{ height: 44 }} background={<RoundedRectangle cornerRadius={12} fill="#007D70" />}
     contentShape={{ kind: "interaction", shape: "rect" }}>
     <Spacer minLength={0} />
-    <Image systemName="checkmark.circle" font={16} foregroundStyle="#FFFFFF" />
+    <Image systemName="checkmark.circle" antialiased interpolation="high" font={16} foregroundStyle="#FFFFFF" />
     <Text font={14} fontWeight="semibold" foregroundStyle="#FFFFFF" lineLimit={1}>{title}</Text>
     <Spacer minLength={0} />
   </HStack>
@@ -120,14 +120,14 @@ function SettingIconRow({ icon, title, subtitle, fgColor, bgColor, titleColor, s
     frame={fullRowTap ? { maxWidth: "infinity" } : undefined}
     contentShape={fullRowTap ? { kind: "interaction", shape: "rect" } : undefined}>
     <ZStack alignment="center" frame={{ width: 32, height: 32 }} background={<RoundedRectangle cornerRadius={8.5} fill={bgColor} />} fixedSize>
-      <Image systemName={icon} font={14} fontWeight="semibold" foregroundStyle={fgColor} />
+      <Image systemName={icon} antialiased interpolation="high" font={14} fontWeight="semibold" foregroundStyle={fgColor} />
     </ZStack>
     <VStack alignment="leading" spacing={2}>
       <Text font={15} fontWeight="medium" foregroundStyle={titleColor ?? FG} lineLimit={1}>{title}</Text>
       {subtitle ? <Text font={12} foregroundStyle={SUB} lineLimit={1}>{subtitle}</Text> : null}
     </VStack>
     <Spacer minLength={6} />
-    {showChevron ? <Image systemName="chevron.right" font={11} fontWeight="semibold" foregroundStyle={SUB} /> : null}
+    {showChevron ? <Image systemName="chevron.right" antialiased interpolation="high" font={11} fontWeight="semibold" foregroundStyle={SUB} /> : null}
   </HStack>
 }
 function safeRemoteTestError(target: "parrot" | "sub2api", raw: string): string {
@@ -147,7 +147,7 @@ function SettingControlLabel({ icon, title, subtitle, fgColor, bgColor }: {
 }) {
   return <HStack alignment="center" spacing={11} padding={{ vertical: 2 }}>
     <ZStack alignment="center" frame={{ width: 28, height: 28 }} background={<RoundedRectangle cornerRadius={7.5} fill={bgColor} />} fixedSize>
-      <Image systemName={icon} font={12.5} fontWeight="semibold" foregroundStyle={fgColor} />
+      <Image systemName={icon} antialiased interpolation="high" font={12.5} fontWeight="semibold" foregroundStyle={fgColor} />
     </ZStack>
     <VStack alignment="leading" spacing={1.5}>
       <Text font={15} fontWeight="medium" foregroundStyle={FG} lineLimit={1}>{title}</Text>
@@ -161,7 +161,7 @@ function SettingInputRow({ icon, label, fgColor, children }: {
   return <VStack alignment="leading" spacing={7} listRowSeparator="hidden">
     <Text font={12} fontWeight="medium" foregroundStyle={FG}>{label}</Text>
     <HStack spacing={9} padding={{ horizontal: 12, vertical: 9 }} background={<RoundedRectangle cornerRadius={11} fill={TILE_BG} />}>
-      <Image systemName={icon} font={15} foregroundStyle={fgColor} />
+      <Image systemName={icon} antialiased interpolation="high" font={15} foregroundStyle={fgColor} />
       {children}
     </HStack>
   </VStack>
@@ -184,10 +184,10 @@ function DetailKV({ label, value, valueColor = FG, mono = false }: { label: stri
 }
 function ProviderMark({ provider, size = ICON_SIZE, muted = false }: { provider: string; size?: number; muted?: boolean }) {
   const code = providerIconCode(provider, muted)
-  if (provider === "antigravity") return <Image image={antigravityBrandImage(muted)} renderingMode="original" resizable frame={{ width: size, height: size }} />
-  if (provider === "workbuddy") return <Image image={workBuddyBrandImage(muted)} renderingMode="original" resizable frame={{ width: size, height: size }} />
-  if (code) return <SVG code={code} resizable frame={{ width: size, height: size }} />
-  return <Image systemName="sparkle" font={size * 0.85} foregroundStyle={SUB} frame={{ width: size, height: size }} />
+  if (provider === "antigravity") return <Image image={antigravityBrandImage(muted)} renderingMode="original" resizable antialiased interpolation="high" frame={{ width: size, height: size }} />
+  if (provider === "workbuddy") return <Image image={workBuddyBrandImage(muted)} renderingMode="original" resizable antialiased interpolation="high" frame={{ width: size, height: size }} />
+  if (code) return <SVG code={code} resizable antialiased interpolation="high" frame={{ width: size, height: size }} />
+  return <Image systemName="sparkle" antialiased interpolation="high" font={size * 0.85} foregroundStyle={SUB} frame={{ width: size, height: size }} />
 }
 function forecastDetails(f: QuotaForecast) {
   const metrics: [string, string, string][] = []
@@ -306,7 +306,7 @@ function AccountHeaderLine({ provider, name, fixed = false, alias = "", acc }: {
     </VStack>
     <Spacer minLength={1} />
     {hasReset ? <HStack spacing={3} padding={{ horizontal: 6, vertical: 3 }} background={<RoundedRectangle cornerRadius={7} fill={tide.tint} />}>
-      <Image systemName="ticket" font={12} foregroundStyle={ACCENT} />
+      <Image systemName="ticket" antialiased interpolation="high" font={12} foregroundStyle={ACCENT} />
       <Text font={11} fontWeight="semibold" foregroundStyle={ACCENT} accessibilityLabel={`重置卡 ${acc!.resetCredits} 张`}>{String(acc!.resetCredits)}</Text>
     </HStack> : null}
     {unavailable ? <Pill text="不可用" color={RED} bg={RED_PILL_BG} /> : null}
@@ -338,7 +338,7 @@ function DashboardHeroCard({ source, statisticsSource, accountCount, hiddenCount
   return <VStack spacing={0} listRowInsets={0}>
     <VStack alignment="leading" spacing={15} padding={16} frame={{ maxWidth: "infinity" }} background={dashboardBackground()}>
       <HStack spacing={6} fixedSize={{ horizontal: true, vertical: true }}>
-        <Image systemName="square.3.layers.3d" font={14} foregroundStyle="#DCFFFA" />
+        <Image systemName="square.3.layers.3d" antialiased interpolation="high" font={14} foregroundStyle="#DCFFFA" />
         <Text font={13} fontWeight="semibold" foregroundStyle="#FFFFFF">{statsLabel}</Text>
       </HStack>
       {today && month ? <HStack spacing={14}>
@@ -354,7 +354,7 @@ function DashboardHeroCard({ source, statisticsSource, accountCount, hiddenCount
       {hiddenCount > 0 ? <Pill text={`${hiddenCount} 隐藏`} /> : null}
       <Spacer />
       <HStack spacing={4}>
-        <Image systemName="clock" font={11} foregroundStyle={SUB} />
+        <Image systemName="clock" antialiased interpolation="high" font={11} foregroundStyle={SUB} />
         <Text font={11} monospacedDigit foregroundStyle={SUB} lineLimit={1} minScaleFactor={0.7}>{updateLabel}</Text>
       </HStack>
     </HStack>
@@ -375,9 +375,9 @@ function AccountLine({ provider, name, fixed = false, muted = false }: { provide
   const nameText = <Text font={14} fontWeight="semibold" foregroundStyle={muted ? SUB : undefined} fixedSize={fixed ? { horizontal: false, vertical: true } : undefined}>{name}</Text>
   if (!code && provider !== "workbuddy" && provider !== "antigravity") return <Text font={14} fontWeight="semibold" foregroundStyle={muted ? SUB : undefined} fixedSize={fixed ? { horizontal: false, vertical: true } : undefined}>{`${providerWord(provider)} ${name}`}</Text>
   return <HStack spacing={6}>
-    {provider === "antigravity" ? <Image image={antigravityBrandImage(muted)} renderingMode="original" resizable frame={{ width: ICON_SIZE, height: ICON_SIZE }} /> : provider === "workbuddy"
-      ? <Image image={workBuddyBrandImage(muted)} renderingMode="original" resizable frame={{ width: ICON_SIZE, height: ICON_SIZE }} />
-      : <SVG code={code!} resizable frame={{ width: ICON_SIZE, height: ICON_SIZE }} />}
+    {provider === "antigravity" ? <Image image={antigravityBrandImage(muted)} renderingMode="original" resizable antialiased interpolation="high" frame={{ width: ICON_SIZE, height: ICON_SIZE }} /> : provider === "workbuddy"
+      ? <Image image={workBuddyBrandImage(muted)} renderingMode="original" resizable antialiased interpolation="high" frame={{ width: ICON_SIZE, height: ICON_SIZE }} />
+      : <SVG code={code!} resizable antialiased interpolation="high" frame={{ width: ICON_SIZE, height: ICON_SIZE }} />}
     {nameText}
   </HStack>
 }
@@ -404,7 +404,7 @@ function AccountOrderPage({ source, onSaved, expectedScope }: { source: DataSour
   return <ScrollView navigationTitle={"账号排序"} navigationBarTitleDisplayMode={"inline"}>
     <VStack alignment="leading" spacing={12} padding>
       <HStack spacing={8} padding={{ horizontal: 12, vertical: 10 }} frame={{ maxWidth: "infinity", alignment: "leading" as any }} background={<RoundedRectangle cornerRadius={10} fill={TILE_BG} />}>
-        <Image systemName="arrow.up.arrow.down" font={13} foregroundStyle={SUB} />
+        <Image systemName="arrow.up.arrow.down" antialiased interpolation="high" font={13} foregroundStyle={SUB} />
         <Text font={12} foregroundStyle={SUB}>长按账号卡片拖到新位置，松手即保存。小号默认显示前 2 个、中大号前 4 个；小组件参数按列表从上到下，从 1 开始计数。</Text>
       </HStack>
       {data.value.length ? <LazyVGrid columns={[{ size: { type: "flexible" } }]} spacing={8}>
@@ -423,12 +423,12 @@ function AccountOrderPage({ source, onSaved, expectedScope }: { source: DataSour
           >
             <AccountLine provider={a.provider} name={a.name} />
             <Spacer />
-            <Image systemName="line.3.horizontal" font={13} foregroundStyle={SUB} />
+            <Image systemName="line.3.horizontal" antialiased interpolation="high" font={13} foregroundStyle={SUB} />
           </HStack>}
           onMove={onMove}
         />
       </LazyVGrid> : <HStack spacing={8} padding={{ vertical: 8 }}>
-        <Image systemName="tray" font={14} foregroundStyle={SUB} />
+        <Image systemName="tray" antialiased interpolation="high" font={14} foregroundStyle={SUB} />
         <Text font={13} foregroundStyle={SUB}>连接成功后显示账号列表</Text>
       </HStack>}
     </VStack>
@@ -714,7 +714,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
   })
   if (weeklyUsage?.length) quotaRows.push(<LazyVGrid key="weeklyUsage" columns={Array.from({ length: 3 }, () => ({ size: { type: "flexible" as const } }))} spacing={16} padding={{ vertical: 7 }}>
     {weeklyUsage.map(([icon, label, value]) => <VStack key={label} alignment="leading" spacing={5} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
-      <HStack spacing={4}><Image systemName={icon} font={11} foregroundStyle={SUB} /><Text font={11} foregroundStyle={SUB} lineLimit={1} minScaleFactor={0.75}>{label}</Text></HStack>
+      <HStack spacing={4}><Image systemName={icon} antialiased interpolation="high" font={11} foregroundStyle={SUB} /><Text font={11} foregroundStyle={SUB} lineLimit={1} minScaleFactor={0.75}>{label}</Text></HStack>
       <Text font={15} fontWeight="semibold" foregroundStyle={FG} monospacedDigit lineLimit={1} minScaleFactor={0.65}>{value}</Text>
     </VStack>)}
   </LazyVGrid>)
@@ -764,7 +764,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
       <Spacer />
       {cards && supportsResetCards(account) ?
         <Button accessibilityLabel="刷新重置卡" buttonStyle="plain" disabled={cards.disabled} action={() => cards.run()}>
-          <Image systemName="arrow.clockwise" font={14} foregroundStyle={ACCENT} opacity={cards.disabled ? 0.45 : 1}
+          <Image systemName="arrow.clockwise" antialiased interpolation="high" font={14} foregroundStyle={ACCENT} opacity={cards.disabled ? 0.45 : 1}
             frame={{ width: 36, height: 32 }} contentShape={{ kind: "interaction", shape: "rect" }} />
         </Button> : null}
     </HStack>}>
@@ -782,7 +782,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
         const value = at == null ? "到期时间未提供" : `${iso(at)} ${expired ? "已到期" : "到期"}`
         const row = <HStack key={String(i)} spacing={10} contentShape={{ kind: "interaction", shape: "rect" }}>
           <ZStack frame={{ width: 34, height: 34 }} background={<RoundedRectangle cornerRadius={11} fill={canUse ? PILL_BG : TILE_BG} />}>
-            <Image systemName="ticket" font={17} foregroundStyle={canUse ? ACCENT : SUB} />
+            <Image systemName="ticket" antialiased interpolation="high" font={17} foregroundStyle={canUse ? ACCENT : SUB} />
           </ZStack>
           <VStack alignment="leading" spacing={4} padding={{ vertical: 3 }}>
             <Text font={14} foregroundStyle={canUse ? ACCENT : SUB}>{label}</Text>
@@ -791,7 +791,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
           <Spacer />
           {!canUse && !expired ? <Text font={11} foregroundStyle={SUB}>暂不可用</Text> : null}
           {canUse && source === "sub2api" ? <Text font={11} foregroundStyle={SUB}>服务端选卡</Text> : null}
-          {canUse ? <HStack spacing={4}><Text font={13} foregroundStyle={ACCENT}>使用</Text><Image systemName="chevron.right" font={11} foregroundStyle={ACCENT} /></HStack> : null}
+          {canUse ? <HStack spacing={4}><Text font={13} foregroundStyle={ACCENT}>使用</Text><Image systemName="chevron.right" antialiased interpolation="high" font={11} foregroundStyle={ACCENT} /></HStack> : null}
         </HStack>
         return cards && canUse ? <Button key={card.fingerprint ?? String(i)} buttonStyle="plain" disabled={cards.disabled}
           accessibilityLabel={`${label}，${value}`} action={() => cards.run(card)}>{row}</Button> : row
@@ -1358,7 +1358,7 @@ function SettingsView() {
       navigationBarTitleDisplayMode={"inline"}
       toolbar={{
         topBarTrailing: <NavigationLink destination={preferences} accessibilityLabel="设置">
-          <Image systemName="ellipsis" font={18} foregroundStyle={FG} />
+          <Image systemName="ellipsis" antialiased interpolation="high" font={18} foregroundStyle={FG} />
         </NavigationLink>,
         cancellationAction: <Button title={"完成"} systemImage="xmark" action={dismiss} />,
       }}
@@ -1445,7 +1445,7 @@ function SettingsView() {
           await Widget.reloadAll()
         }} /> : null}
         {!visible.length ? <HStack spacing={8} padding={{ vertical: 4 }}>
-          <Image systemName={hiddenCount ? "eye.slash" : "tray"} font={14} foregroundStyle={SUB} />
+          <Image systemName={hiddenCount ? "eye.slash" : "tray"} antialiased interpolation="high" font={14} foregroundStyle={SUB} />
           <Text font={13} foregroundStyle={SUB}>{hiddenCount ? "账号已全部在本机隐藏，可恢复；服务器账号未删除。" : "连接成功后显示账号列表"}</Text>
         </HStack> : null}
       </Section> : null}

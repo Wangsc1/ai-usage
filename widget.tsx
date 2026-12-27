@@ -60,13 +60,13 @@ function LargeSegBar({ remaining, muted = false }: { remaining: number | null; m
 function ProviderIcon({ provider, size, muted = false }: { provider: string; size: number; muted?: boolean }) {
   // SVG paths have explicit fills; changing only the parent's foregroundStyle cannot gray them.
   const graySvg = (path: string) => ({ light: iconSvg(path, SUB.light), dark: iconSvg(path, SUB.dark) })
-  if (provider === "antigravity") return <Image image={antigravityBrandImage(muted)} renderingMode="original" resizable frame={{ width: size, height: size }} />
-  if (provider === "opendesign") return <SVG code={openDesignIcon(muted)} resizable frame={{ width: size, height: size }} />
-  if (provider === "workbuddy") return <Image image={workBuddyBrandImage(muted)} renderingMode="original" resizable frame={{ width: size, height: size }} />
-  if (provider === "deepseek") return <SVG code={DEEPSEEK_SVG} resizable frame={{ width: size, height: size }} />
-  if (provider === "claude") return <SVG code={muted ? graySvg(CLAUDE_PATH) : CLAUDE_SVG} resizable frame={{ width: size, height: size }} />
-  if (provider === "openai" || provider === "codex") return <SVG code={muted ? graySvg(OPENAI_PATH) : OPENAI_SVG} resizable frame={{ width: size, height: size }} />
-  return <Image systemName="sparkle" font={size * 0.85} foregroundStyle={muted ? SUB : FG} frame={{ width: size, height: size }} />
+  if (provider === "antigravity") return <Image image={antigravityBrandImage(muted)} renderingMode="original" resizable antialiased interpolation="high" frame={{ width: size, height: size }} />
+  if (provider === "opendesign") return <SVG code={openDesignIcon(muted)} resizable antialiased interpolation="high" frame={{ width: size, height: size }} />
+  if (provider === "workbuddy") return <Image image={workBuddyBrandImage(muted)} renderingMode="original" resizable antialiased interpolation="high" frame={{ width: size, height: size }} />
+  if (provider === "deepseek") return <SVG code={DEEPSEEK_SVG} resizable antialiased interpolation="high" frame={{ width: size, height: size }} />
+  if (provider === "claude") return <SVG code={muted ? graySvg(CLAUDE_PATH) : CLAUDE_SVG} resizable antialiased interpolation="high" frame={{ width: size, height: size }} />
+  if (provider === "openai" || provider === "codex") return <SVG code={muted ? graySvg(OPENAI_PATH) : OPENAI_SVG} resizable antialiased interpolation="high" frame={{ width: size, height: size }} />
+  return <Image systemName="sparkle" antialiased interpolation="high" font={size * 0.85} foregroundStyle={muted ? SUB : FG} frame={{ width: size, height: size }} />
 }
 
 function shortName(acc: Account) {
@@ -133,7 +133,7 @@ function AccountTitle({ acc, font }: { acc: Account; font: number }) {
     {acc.enabled && !acc.available ? <Text font={font - 3} foregroundStyle={RED}>不可用</Text> : null}
     {showReset ? <Spacer /> : null}
     {showReset ? <HStack spacing={2} fixedSize={{ horizontal: true, vertical: true }}>
-      <Image systemName="ticket" font={font - 2} foregroundStyle={tide.accent} />
+      <Image systemName="ticket" antialiased interpolation="high" font={font - 2} foregroundStyle={tide.accent} />
       <Text font={font - 3} fontWeight="semibold" monospacedDigit foregroundStyle={tide.accent} lineLimit={1}
         accessibilityLabel={`重置卡 ${acc.resetCredits} 张`}>{String(acc.resetCredits)}</Text>
     </HStack> : null}
@@ -155,7 +155,7 @@ function RefreshTime({ data }: { data: UsageData }) {
   return <Button intent={RefreshUsageIntent(positions ? { positions } : undefined)} buttonStyle="plain">
     <HStack spacing={3} frame={{ width: 60, height: 32, alignment: "bottomTrailing" }}
       contentShape={{ kind: "interaction", shape: "rect" }}>
-      <Image systemName="arrow.triangle.2.circlepath" font={9} foregroundStyle={SUB} frame={{ width: 12, height: 12 }} />
+      <Image systemName="arrow.triangle.2.circlepath" antialiased interpolation="high" font={9} foregroundStyle={SUB} frame={{ width: 12, height: 12 }} />
       <Text font={9} monospacedDigit foregroundStyle={SUB}>{fmtTime(data.fetchedAt)}</Text>
     </HStack>
   </Button>
@@ -486,7 +486,7 @@ function accountEmptyText(error: string | null): string {
 function Message({ text }: { text: string }) {
   return <VStack spacing={6}>
     <Spacer />
-    <Image systemName="exclamationmark.triangle" font={20} foregroundStyle={ORANGE} />
+    <Image systemName="exclamationmark.triangle" antialiased interpolation="high" font={20} foregroundStyle={ORANGE} />
     <Text font={11} multilineTextAlignment="center" foregroundStyle={SUB}>{text}</Text>
     <Spacer />
   </VStack>
