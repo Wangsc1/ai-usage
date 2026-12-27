@@ -289,7 +289,10 @@ function AccountDashboardMeta({ acc }: { acc?: Account }) {
 }
 function AccountHeaderLine({ provider, name, fixed = false, alias = "", acc }: { provider: string; name: string; fixed?: boolean; alias?: string; acc?: Account }) {
   const label = alias || accountPlan(acc)
-  const hasReset = typeof acc?.resetCredits === "number" && Number.isFinite(acc.resetCredits) && acc.resetCredits > 0
+  const openDesign = provider === "opendesign"
+  const count = acc?.resetCredits
+  const hasReset = typeof count === "number" && Number.isFinite(count) && count >= 0
+  const showReset = openDesign || (hasReset && count > 0)
   const unavailable = !!acc && acc.enabled && !acc.available
   const muted = isAccountExhausted(acc)
   return <HStack spacing={10}>
@@ -305,9 +308,9 @@ function AccountHeaderLine({ provider, name, fixed = false, alias = "", acc }: {
       <Text font={12} foregroundStyle={muted ? SUB : FG} fixedSize={fixed ? { horizontal: false, vertical: true } : undefined} lineLimit={fixed ? undefined : 2} minScaleFactor={0.78}>{name}</Text>
     </VStack>
     <Spacer minLength={1} />
-    {hasReset ? <HStack spacing={3} padding={{ horizontal: 6, vertical: 3 }} background={<RoundedRectangle cornerRadius={7} fill={tide.tint} />}>
+    {showReset ? <HStack spacing={3} padding={{ horizontal: 6, vertical: 3 }} background={<RoundedRectangle cornerRadius={7} fill={tide.tint} />}>
       <Image systemName="ticket" antialiased interpolation="high" font={12} foregroundStyle={ACCENT} />
-      <Text font={11} fontWeight="semibold" foregroundStyle={ACCENT} accessibilityLabel={`重置卡 ${acc!.resetCredits} 张`}>{String(acc!.resetCredits)}</Text>
+      <Text font={11} fontWeight="semibold" foregroundStyle={ACCENT} accessibilityLabel={hasReset ? `重置卡 ${count} 张` : "重置卡数量未知"}>{hasReset ? String(count) : "—"}</Text>
     </HStack> : null}
     {unavailable ? <Pill text="不可用" color={RED} bg={RED_PILL_BG} /> : null}
   </HStack>
@@ -755,10 +758,15 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
         })}
       </Section>)}
     </> : openDesign ? <Section listRowBackground={rowPaper()} header={<Text>重置卡</Text>}>
+      <DetailKV label={account.quotaStale && hasCards ? "可用重置卡（缓存）" : "可用重置卡"}
+        value={hasCards ? `${cardCount} 张` : "未知"} mono />
+      {details.map((card, i) => <DetailKV key={String(i)} label={`重置卡 ${i + 1}`}
+        value={card.at == null ? "到期时间未提供" : `${iso(card.at)} 到期`} mono />)}
+      {!hasCards ? <Text font={12} foregroundStyle={SUB}>{account.openDesignCardError ?? "点右上角刷新重置卡数量"}</Text> : null}
       <Button title="在 OpenDesign 官网管理重置卡" systemImage="arrow.up.right.square" action={() => {
         void Safari.openURL("https://open-design.ai/cloud/dashboard#quota-reset")
       }} />
-      <Text font={12} foregroundStyle={SUB}>请在官网核对账号并确认使用，返回后点右上角刷新额度。</Text>
+      <Text font={12} foregroundStyle={SUB}>请在官网核对账号并确认使用，返回后点右上角刷新额度和卡数。</Text>
     </Section> : <Section listRowBackground={rowPaper()} header={<HStack frame={{ maxWidth: "infinity" }}>
       <Text>重置卡</Text>
       <Spacer />

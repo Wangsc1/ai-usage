@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "2.62"
+export const VERSION = "2.63"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -253,6 +253,7 @@ export type Account = {
   resetCredits: number | null // 未提供/查询失败为未知
   resetExpiries?: ResetExpiry[]
   resetUnsupported?: boolean
+  openDesignCardError?: string
 }
 
 export type UsageData = {
@@ -1394,6 +1395,10 @@ function officialSnapshot(accounts = officialAccounts(), sort = true): UsageData
   const names = new Map(accounts.map(a => [a.id, a.name]))
   const list = cache.accounts.map(a => {
     const clean = { ...a } as Account & { antigravityRead?: unknown }
+    if (clean.provider === "opendesign" && clean.resetExpiries && clean.resetCredits === clean.resetExpiries.length) {
+      clean.resetExpiries = clean.resetExpiries.filter(card => card.at == null || card.at > Date.now())
+      clean.resetCredits = clean.resetExpiries.length
+    }
     delete clean.antigravityRead // discard retired 1.37 diagnostic metadata, including fallback writes
     return { ...clean, name: names.get(a.id) ?? a.name }
   })
@@ -2778,7 +2783,7 @@ function quotaFallback(id: string, name: string, provider: string, err?: unknown
 
 
 // OpenDesign Vela device authorization. The device secret is transient; only the
-// control credential is needed for the signed-in personal workspace's preflight.
+// control credential is stored for personal quota and read-only card queries.
 namespace OpenDesign {
 const KEY = "ai_usage_opendesign_v1"
 const API = "https://amr-api.open-design.ai/api/v1"
@@ -2787,6 +2792,7 @@ type Credential = { id: string; uid: string; email: string; control: string; wor
 export type Login = { url: string; device: string; secret: string; expires: number; delay: number;
   cancelled: boolean; started: boolean; timer?: ReturnType<typeof setTimeout>; wake?: () => void; controller?: AbortController }
 class Failure extends Error {}
+class AccessDenied extends Failure {}
 function field(v: unknown, max = 512): v is string {
   return typeof v === "string" && !!v.trim() && v.length <= max && !/[\x00-\x1f\x7f]/.test(v)
 }
@@ -2811,16 +2817,16 @@ export function accounts() {
 export function logout(id: string) {
   persist(credentials().filter(c => c.id !== id)); changeDetailIdentity(id)
 }
-async function wire(path: string, key?: string, body?: object, flow?: Login) {
+async function wire(path: string, key?: string, body?: object, flow?: Login, timeout = 12) {
   const headers: Record<string, string> = { Accept: "application/json", "User-Agent": `ai-usage/${VERSION}` }
   if (key) headers.Authorization = `Bearer ${key}`
   if (body) headers["Content-Type"] = "application/json"
   let res: any
   try {
-    res = await fetch(API + path, { method: body ? "POST" : "GET", headers, timeout: 12, handleRedirect: async () => null,
+    res = await fetch(API + path, { method: body ? "POST" : "GET", headers, timeout, handleRedirect: async () => null,
       ...(body ? { body: JSON.stringify(body) } : {}), ...(flow?.controller ? { signal: flow.controller.signal } : {}) })
   } catch { throw new Failure("OpenDesign 网络请求失败，请重试") }
-  if (res.status === 401 || res.status === 403) throw new Failure("OpenDesign 登录失效或无权限，请重新授权")
+  if (res.status === 401 || res.status === 403) throw new AccessDenied("OpenDesign 登录失效或无权限，请重新授权")
   if (res.status === 429) throw new Failure("OpenDesign 请求过于频繁，请稍后重试")
   if (res.status < 200 || res.status >= 300) throw new Failure(`OpenDesign 请求失败（HTTP ${res.status}）`)
   try { return await res.json() } catch { throw new Failure("OpenDesign 响应格式异常") }
@@ -2882,11 +2888,45 @@ function windowFor(rows: any[], duration: number): QuotaWindow {
   const remainingPercent = cleanPct(left / limit * 100)
   return { remainingPercent, usedPercent: cleanPct(100 - remainingPercent), resetsAt: w.resetsAt ?? null }
 }
+// Only a complete available list is a count. Never persist card IDs or paging cursors.
+async function readCards(c: Credential, current: () => boolean) {
+  const cards = new Map<string, ResetExpiry>(), seen = new Set<string>()
+  const deadline = Date.now() + 3000
+  let cursor = ""
+  try {
+    for (let page = 0; page < 10; page++) {
+      const seconds = Math.floor((deadline - Date.now()) / 1000)
+      if (seconds < 1 || getSource() !== "official" || !current()) break
+      const query = "/reset-cards?tab=available&limit=100" + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : "")
+      const result = await wire(query, c.control, undefined, undefined, seconds)
+      if (!Array.isArray(result?.items) || result.items.length > 100 ||
+          (result.accountId != null && result.accountId !== c.uid)) break
+      for (const item of result.items) {
+        if (!field(item?.id) || (item.accountId != null && item.accountId !== c.uid)) throw new Failure()
+        const at = timestamp(item.expiresAt)
+        cards.set(item.id, { at: Number.isFinite(at) ? at : null, count: 1 })
+      }
+      if (result.nextCursor == null || result.nextCursor === "") {
+        const resetExpiries = [...cards.values()].filter(card => card.at == null || card.at > Date.now())
+          .sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity))
+        return { resetCredits: resetExpiries.length, resetExpiries, openDesignCardError: undefined }
+      }
+      if (!field(result.nextCursor, 2048) || seen.has(result.nextCursor)) break
+      cursor = result.nextCursor; seen.add(cursor)
+    }
+  } catch (e) {
+    if (e instanceof AccessDenied) return { resetCredits: null, resetExpiries: undefined, openDesignCardError: "当前登录无权查询重置卡，请到官网查看" }
+  }
+  return { resetCredits: null, resetExpiries: undefined, openDesignCardError: "重置卡查询失败，请刷新或到官网查看" }
+}
 const tiers = new Map([["go", "Go"], ["plus", "Go Plus"], ["pro", "Go Pro"], ["max", "Go Max"]])
 export async function read(c: Credential): Promise<Account | null> {
   const current = () => credentials().some(x => x.id === c.id && x.control === c.control && x.member === c.member && x.workspace === c.workspace)
   try {
-    const reply = await wire(`/workspaces/${encodeURIComponent(c.workspace)}/billing/preflight`, c.control)
+    const [reply, cards] = await Promise.all([
+      wire(`/workspaces/${encodeURIComponent(c.workspace)}/billing/preflight`, c.control),
+      readCards(c, current),
+    ])
     if (!current()) return null
     const plan = reply?.codingPlan
     if (reply?.schemaVersion !== 1 || reply.workspaceId !== c.workspace || reply.workspaceMemberId !== c.member ||
@@ -2894,7 +2934,7 @@ export async function read(c: Credential): Promise<Account | null> {
     const fiveHour = windowFor(plan.windows, 18000), sevenDay = windowFor(plan.windows, 604800)
     if ((plan.windows.length || plan.eligible === true) && sevenDay.remainingPercent == null) throw new Failure("OpenDesign 未提供可识别的周额度")
     return { id: c.id, name: c.email, provider: "opendesign", enabled: true, available: true, planName: tiers.get(plan.tier),
-      fiveHour, sevenDay, resetCredits: null, resetUnsupported: true }
+      fiveHour, sevenDay, ...cards, resetUnsupported: true }
   } catch (err) {
     if (!current()) return null
     return quotaFallback(c.id, c.email, "opendesign", err instanceof Failure ? err : new Failure("OpenDesign 额度读取失败"))

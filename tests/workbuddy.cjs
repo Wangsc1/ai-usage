@@ -14,7 +14,7 @@ const context=vm.createContext({console,Date:Clock,Map,Set,Math,Promise,AbortCon
  UIImage:{fromBase64String:base64=>{const png=Buffer.from(base64,'base64');assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');const sha=require('node:crypto').createHash('sha256').update(png).digest('hex');assert.ok(['120x120','1110x402','171x42','82x21'].includes(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`));return {base64,sha}}},
  WebViewController:class{constructor(o){assert.equal(o.ephemeral,true)}loadURL(url){loadedURL=url;closeBrowser=()=>render().find(n=>n?.type==='Form'&&n.props.navigationDestination).props.navigationDestination.onChanged(false);return Promise.resolve(true)}present(){throw Error("modal forbidden")}dismiss(){throw Error("modal forbidden")}dispose(){browserClosed++;disposed++}},
  fetch:async(u,o)=>{if(u.startsWith("https://www.codebuddy.cn/v2/billing/"))assert.ok(["/v2/billing/meter/get-user-resource","/v2/billing/meter/checkin-activity-status","/v2/billing/meter/checkin-status"].includes(new URL(u).pathname),"all billing calls must be explicitly read-only");calls.push({u,o});return handler(u,o)} })
-function load(name){if(modules[name])return modules[name].exports;let s=fs.readFileSync(path.join(root,name),'utf8');if(name==='widget.tsx')s=s.replace(/\nrun\(\)\s*$/,'\nexport { Root, ProviderIcon, CreditsRows }');if(name==='index.tsx')s=s.replace(/\nrun\(\)\s*$/,'\nexport { SettingsView, AccountLine, AccountOrderPage, WidgetNamePage, AccountDashboardMeta, AccountCacheSections }');const out=ts.transpileModule(s,{fileName:name,compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,jsxImportSource:'scripting'},reportDiagnostics:true});assert.equal(out.diagnostics.filter(x=>x.category===ts.DiagnosticCategory.Error).length,0);const m=modules[name]={exports:{}};const req=n=>n==='scripting'?scripting:n==='scripting/jsx-runtime'?{jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),Fragment:'Fragment'}:load(n.replace('./','')+(fs.existsSync(path.join(root,n.replace('./','')+'.tsx'))?'.tsx':'.ts'));vm.runInContext(`(function(require,module,exports){${out.outputText}\n})`,context)(req,m,m.exports);return m.exports}
+function load(name){if(modules[name])return modules[name].exports;let s=fs.readFileSync(path.join(root,name),'utf8');if(name==='widget.tsx')s=s.replace(/\nrun\(\)\s*$/,'\nexport { Root, ProviderIcon, CreditsRows }');if(name==='index.tsx')s=s.replace(/\nrun\(\)\s*$/,'\nexport { SettingsView, AccountLine, AccountOrderPage, WidgetNamePage, AccountDashboardMeta, AccountCacheSections, AccountHeaderLine }');const out=ts.transpileModule(s,{fileName:name,compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,jsxImportSource:'scripting'},reportDiagnostics:true});assert.equal(out.diagnostics.filter(x=>x.category===ts.DiagnosticCategory.Error).length,0);const m=modules[name]={exports:{}};const req=n=>n==='scripting'?scripting:n==='scripting/jsx-runtime'?{jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),Fragment:'Fragment'}:load(n.replace('./','')+(fs.existsSync(path.join(root,n.replace('./','')+'.tsx'))?'.tsx':'.ts'));vm.runInContext(`(function(require,module,exports){${out.outputText}\n})`,context)(req,m,m.exports);return m.exports}
 const api=load('api.ts'),widget=load('widget.tsx'),app=load('index.tsx'),KEY='ai_usage_workbuddy_cn_cli_v1'
 const response=(status,data,extra={})=>({status,json:async()=>data,...extra}),ok=data=>response(200,{code:0,data}),flush=async(n=30)=>{for(let i=0;i<n;i++)await Promise.resolve()}
 async function tick(ms){now+=ms;const due=[...timers].filter(([id,t])=>t.at<=now);for(const[id,t]of due){timers.delete(id);t.fn()}await flush()}
@@ -38,6 +38,9 @@ async function openDesignCases(){
  const makeWindow=(durationSeconds,left)=>({durationSeconds,limitCredits:'1000',remainingCredits:String(left),usedCredits:String(1000-left),resetsAt:new Date(now+durationSeconds*1000).toISOString()})
  const plan={workspaceId:ws.workspaceId,eligible:true,tier:'go',windows:[makeWindow(604800,789),makeWindow(18000,345)]}
  const data={schemaVersion:1,workspaceId:ws.workspaceId,workspaceMemberId:ws.workspaceMemberId,codingPlan:plan}
+ const cardPath='/reset-cards?tab=available&limit=100',expiry=new Date(now+7200000).toISOString()
+ const card={id:'OD-private-card',expiresAt:expiry},next={id:'OD-next',expiresAt:new Date(now+3600000).toISOString()}
+ let inventory=path=>path===cardPath?response(200,{items:[card],nextCursor:'OD-page+/='}):response(200,{items:[card,next,{id:'expired',expiresAt:new Date(now-1).toISOString()}]})
  let polls=0,invalid=false,deny=false
  handler=async(u,o)=>{
   assert.equal(await o.handleRedirect({url:'https://invalid.test'}),null)
@@ -50,6 +53,7 @@ async function openDesignCases(){
    return response(200,{status:'approved',user,controlKey:'OD-control',runtimeKey:'OD-runtime'})
   }
   assert.equal(o.method,'GET');assert.equal(o.headers.Authorization,'Bearer OD-control')
+  if(path.startsWith(cardPath))return inventory(path)
   if(path==='/me')return response(200,invalid?{...user,id:'other'}:user)
   if(path==='/workspaces')return response(200,{items:[{...ws,workspaceType:'team',workspaceId:'other'},ws]})
   assert.equal(path,'/workspaces/personal-id/billing/preflight');return deny?response(401,{message:'OD-secret'}):response(200,data)
@@ -77,10 +81,20 @@ async function openDesignCases(){
  assert.ok(calls.every(({u})=>u.startsWith(apiURL+'/')));assert.ok(calls.filter(({o})=>o.method==='POST').every(({u})=>u.startsWith(apiURL+device)))
  assert.doesNotMatch(JSON.stringify([...store]),/OD-/)
  const acc=api.managementAccounts()[0];assert.equal(api.accountPlan(acc),'Go');assert.equal(acc.fiveHour.remainingPercent,34.5);assert.equal(acc.sevenDay.remainingPercent,78.9)
- assert.equal(acc.fiveHour.resetsAt,plan.windows[1].resetsAt);assert.equal(acc.resetCredits,null)
+ assert.equal(acc.fiveHour.resetsAt,plan.windows[1].resetsAt);assert.equal(acc.resetCredits,2)
+ assert.deepEqual(Array.from(acc.resetExpiries,x=>x.at),[Date.parse(next.expiresAt),Date.parse(expiry)])
+ assert.ok(acc.resetUnsupported&&acc.resetExpiries.every(x=>!x.usable&&!x.fingerprint))
+ const reads=calls.filter(({u})=>u.includes('/reset-cards'))
+ assert.deepEqual(reads.map(({u})=>u.slice(apiURL.length)),[cardPath,cardPath+'&cursor=OD-page%2B%2F%3D'])
+ assert.ok(reads.every(({o})=>o.method==='GET'&&o.headers.Authorization==='Bearer OD-control'&&!o.body&&o.timeout<=3))
+ assert.doesNotMatch(JSON.stringify([...store]),/OD-private-card|OD-page|OD-next/)
  states=[];hook=0;let opened='';context.Safari={openURL:url=>{opened=url}}
  const page=()=>{hook=0;return app.WidgetNamePage({account:acc,source:'official',onSaved(){}})}
  const detail=walk(page());assert.ok(detail.includes('OpenDesign')&&detail.includes('Go'))
+ const badge=account=>walk(app.AccountHeaderLine({provider:account.provider,name:account.name,acc:account})).find(x=>x?.props?.accessibilityLabel?.startsWith('重置卡'))
+ assert.equal(badge(acc).props.children,'2');assert.ok(detail.includes('可用重置卡')&&detail.includes('2 张'))
+ const times=detail.filter(x=>typeof x==='string'&&x.endsWith(' 到期'))
+ assert.equal(times.length,2);assert.ok(times[0]<times[1]);assert.ok(!detail.includes('使用'))
  for(const [v,label] of [[null,'--'],[0,'0%'],[0.4,'<1%'],[19.8,'20%'],[34.5,'35%'],[49.9,'50%'],[79.7,'80%'],[99.9,'100%'],[100,'100%']])assert.equal(api.fmtPct(v,'opendesign'),label)
  assert.equal(api.fmtPct(79.7,'claude'),'79.7%')
  const edge={...acc,fiveHour:{...acc.fiveHour,remainingPercent:19.8},sevenDay:{...acc.sevenDay,remainingPercent:79.7}}
@@ -98,7 +112,9 @@ async function openDesignCases(){
  assert.equal(edge.fiveHour.remainingPercent,19.8);assert.equal(edge.sevenDay.remainingPercent,79.7)
  scripting.Widget.family='systemLarge'
  const n=calls.length;await button(detail,'在 OpenDesign 官网管理重置卡').props.action();assert.equal(opened,'https://open-design.ai/cloud/dashboard#quota-reset');assert.equal(calls.length,n)
- plan.windows.pop();plan.tier='pro';await page().props.toolbar.primaryAction.props.action();assert.equal(calls.length,n+1)
+ inventory=()=>response(200,{items:[]})
+ plan.windows.pop();plan.tier='pro';await page().props.toolbar.primaryAction.props.action();assert.equal(calls.length,n+2)
+ assert.deepEqual(calls.slice(n).map(({u})=>u.slice(apiURL.length)).sort(),[cardPath,'/workspaces/personal-id/billing/preflight'])
  const weekly=api.managementAccounts()[0];assert.equal(api.accountPlan(weekly),'Go Pro');assert.ok(api.isWeeklyOnly(weekly));assert.ok(!walk(page()).includes('5 h'))
  for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge','accessoryRectangular','accessoryInline']){
   scripting.Widget.family=family
@@ -106,6 +122,21 @@ async function openDesignCases(){
   assert.ok(!tree.includes('5h')&&tree.some(x=>typeof x==='string'&&x.includes('7d')),family)
  }
  scripting.Widget.family='systemLarge'
+ assert.equal(badge(weekly).props.children,'0');assert.ok(walk(page()).includes('0 张'))
+ assert.equal(weekly.resetCredits,0);assert.equal(weekly.resetExpiries.length,0)
+ for(const failure of [()=>response(403,{message:'OD-secret'}),()=>response(200,{items:[card],nextCursor:'repeat'}),()=>response(200,{items:[{}]}),()=>response(200,{items:[card],accountId:'other'}),()=>{throw Error('OD-secret')},()=>response(200,{})]){
+  inventory=failure
+  const refreshed=await api.refreshAccount(id,'official');assert.equal(refreshed.error,null)
+  assert.equal(refreshed.account.sevenDay.remainingPercent,78.9);assert.equal(refreshed.account.resetCredits,null)
+  assert.equal(badge(refreshed.account).props.children,'—');const unavailable=walk(page())
+  assert.ok(unavailable.includes('未知')&&unavailable.includes(refreshed.account.openDesignCardError)&&!unavailable.includes('0 张'))
+  button(unavailable,'在 OpenDesign 官网管理重置卡')
+  assert.ok(refreshed.account.openDesignCardError);assert.doesNotMatch(JSON.stringify(refreshed),/OD-secret/)
+ }
+ inventory=()=>response(200,{items:[{id:'temporary',expiresAt:new Date(now+500).toISOString()}]})
+ const recovered=await api.refreshAccount(id,'official');assert.equal(recovered.account.resetCredits,1);assert.equal(recovered.account.openDesignCardError,undefined)
+ await tick(501);assert.equal(api.managementAccounts()[0].resetCredits,0)
+ inventory=()=>response(200,{items:[]})
  data.workspaceMemberId='other';const mismatch=await api.refreshAccount(id,'official');assert.ok(mismatch.error);assert.equal(api.managementAccounts()[0].sevenDay.remainingPercent,78.9);data.workspaceMemberId='member'
  deny=true;const bad=await api.loadOfficialUsage();assert.ok(bad.stale&&bad.data.accounts[0].quotaStale);assert.doesNotMatch(JSON.stringify(bad),/OD-secret|OD-control/);deny=false
  const valid=()=>true
@@ -115,7 +146,7 @@ async function openDesignCases(){
  const d=await api.beginOpenDesignLogin(valid);const pending=api.finishOpenDesignLogin(d,valid);api.cancelOpenDesignLogin(d);await assert.rejects(pending,/取消/);assert.equal(timers.size,0);assert.equal(d.secret,'')
  activation.activationUrl='https://open-design.ai.invalid.test/cloud/';await assert.rejects(api.beginOpenDesignLogin(valid),/设备授权页/)
  api.logoutOfficial(id);assert.equal(api.officialAccounts().length,0);assert.equal(api.managementAccounts().length,0);assert.equal(kc.get(key),'[]')
- reset();console.log('PASS OpenDesign: device login, personal preflight, dual/week, detail refresh, widget, web-only reset, errors, deduplication and cancellation')
+ reset();console.log('PASS OpenDesign: device login, personal preflight, dual/week, read-only card pages, counts, expiry, failure fallback, widget, web-only reset, deduplication and cancellation')
 }
 async function main(){
  await openDesignCases()
