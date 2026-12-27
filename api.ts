@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "2.58"
+export const VERSION = "2.59"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -163,6 +163,7 @@ function parrotPlan(provider: string, detail: any, summary?: any) {
 // Plan data belongs to the quota snapshot, never to the user's override store.
 export function accountPlan(a?: Account): string {
   if (a?.provider === "openai" || a?.provider === "codex") return codexPlan(a.planName, true) ?? ""
+  if (a?.provider === "opendesign") return a.planName ?? ""
   if (a?.provider === "claude") return claudePlan(a.planName) ?? ""
   if (a?.provider === "antigravity") return tierLabel(a.planName) ?? tierLabel(a.antigravity?.tier) ?? ""
   return ""
@@ -1080,6 +1081,7 @@ class DetailRefreshError extends Error {}
 function officialDetailCredential(account: Account): unknown {
   return account.provider === "claude" ? ClaudeOAuth.detailCredential(account.id)
     : account.provider === "deepseek" ? dsCredentials().find(a => a.id === account.id)
+    : account.provider === "opendesign" ? OpenDesign.credentials().find(a => a.id === account.id)
     : account.provider === "workbuddy" ? WorkBuddyCN.credentials().find(a => a.id === account.id)
     : account.provider === "antigravity" ? Antigravity.credentials().find(a => a.id === account.id)
     : credentials().find(a => a.id === account.id)
@@ -1095,7 +1097,8 @@ export async function refreshAccount(id: string, source: DataSource, scope = acc
   let expectedCredential: string | undefined
   // Renewal may return a normalized record while Keychain preserves unrelated metadata.
   const signature = (value: unknown) => {
-    const fields = old?.provider === "deepseek" ? ["id", "mode", "token"] : old?.provider === "workbuddy" ? ["id", "uid", "domain", "access", "refresh", "expiresAt"]
+    const fields = old?.provider === "opendesign" ? ["id", "control", "workspace", "member"]
+      : old?.provider === "deepseek" ? ["id", "mode", "token"] : old?.provider === "workbuddy" ? ["id", "uid", "domain", "access", "refresh", "expiresAt"]
       : old?.provider === "antigravity" ? ["id", "access", "refresh", "expiresAt"] : old?.provider === "claude" ? ["id", "accountId", "organizationId", "access", "refresh", "expiresAt", "scope"] : ["id", "accountId", "subject", "access", "refresh", "expiresAt"]
     return value ? JSON.stringify(fields.map(field => (value as Record<string, unknown>)[field])) : undefined
   }
@@ -1115,6 +1118,7 @@ export async function refreshAccount(id: string, source: DataSource, scope = acc
       observe(credential)
       if (old.provider === "claude") account = await ClaudeOAuth.readOne(id, observe, current)
       else if (old.provider === "deepseek") account = await dsOfficial(credential as DeepSeekCredential)
+      else if (old.provider === "opendesign") account = await OpenDesign.read(credential as ReturnType<typeof OpenDesign.credentials>[number])
       else if (old.provider === "workbuddy") account = await WorkBuddyCN.read(credential as ReturnType<typeof WorkBuddyCN.credentials>[number], observe)
       else if (old.provider === "antigravity") account = await Antigravity.read(credential as ReturnType<typeof Antigravity.credentials>[number], observe, current)
       else if (old.provider === "openai" || old.provider === "codex") account = await fetchAccount(credential as Credential, credentials().findIndex(a => a.id === id), observe)
@@ -1275,7 +1279,7 @@ export function fmtUsd(n: number | null): string {
 // even a zero percentage or a reset timestamp is evidence of a 5h window.
 export function isWeeklyOnly(a: Account): boolean {
   const five = a.fiveHour
-  return (a.provider === "openai" || a.provider === "codex" || a.provider === "claude" || a.provider === "antigravity") &&
+  return (a.provider === "openai" || a.provider === "codex" || a.provider === "claude" || a.provider === "antigravity" || a.provider === "opendesign") &&
     Number.isFinite(a.sevenDay?.remainingPercent) && five?.remainingPercent == null &&
     five?.usedPercent == null && five?.resetsAt == null
 }
@@ -1351,7 +1355,7 @@ function persist(items: Credential[]) {
 function officialDisplay(item: Credential, index: number): string {
   return item.email || `账号 ${index + 1}（邮箱未提供）`
 }
-export function officialAccounts(): { id: string; name: string; email: string; provider: "codex" | "claude" | "deepseek" | "workbuddy" | "antigravity" }[] {
+export function officialAccounts(): { id: string; name: string; email: string; provider: "codex" | "claude" | "deepseek" | "workbuddy" | "antigravity" | "opendesign" }[] {
   function safe<T>(fn: () => T[]): T[] { try { return fn() } catch { return [] } }
   // Legacy Codex records have no provider field; their dedicated credential collection identifies them.
   return [
@@ -1360,6 +1364,7 @@ export function officialAccounts(): { id: string; name: string; email: string; p
     ...safe(() => dsCredentials().map(a => ({ id: a.id, name: a.name, email: "", provider: "deepseek" as const }))),
     ...safe(WorkBuddyCN.accounts),
     ...safe(Antigravity.accounts),
+    ...safe(OpenDesign.accounts),
   ]
 }
 // Local management includes authorized accounts even before their first usage collection.
@@ -1391,6 +1396,7 @@ export function officialCached(accounts?: ReturnType<typeof officialAccounts>, s
 }
 export function logoutOfficial(id: string) {
   if (id.startsWith("antigravity:")) { Antigravity.logout(id); forgetRenewalCooldown("Antigravity", id); saveAntigravityMode(id, "summary", "official") }
+  else if (id.startsWith("opendesign:")) OpenDesign.logout(id)
   else if (id.startsWith("workbuddy:")) WorkBuddyCN.logout(id)
   else if (id.startsWith("deepseek:")) { if (!Keychain.set(DS_KEY, JSON.stringify(dsCredentials().filter(x => x.id !== id)))) throw new Error("DeepSeek钥匙串保存失败"); changeDetailIdentity(id) }
   else if (id.startsWith("claude:")) { logoutClaude(id); forgetRenewalCooldown("Claude", id) }
@@ -1754,11 +1760,12 @@ export async function loadOfficialUsage(): Promise<LoadResult> {
   const source = getSource(), sourceRevision = officialRenewalScope, identities = new Map(detailIdentityRevisions), version = readVersion(Storage.get<UsageData>(CACHE))
   try {
     const items = credentials()
-    if (!items.length && !claudeAccounts().length && !dsCredentials().length && !WorkBuddyCN.credentials().length && !Antigravity.credentials().length) return { data: null, stale: false, error: "请在脚本中添加官方账号" }
+    if (!items.length && !claudeAccounts().length && !dsCredentials().length && !WorkBuddyCN.credentials().length && !Antigravity.credentials().length && !OpenDesign.credentials().length) return { data: null, stale: false, error: "请在脚本中添加官方账号" }
     // A throttled Claude or offline Codex must not discard other successful reads.
-    const [codex, claude] = await Promise.all([
+    const [codex, claude, openDesign] = await Promise.all([
       Promise.all(items.map((item, i) => fetchAccount(item, i).catch(e => quotaFallback(item.id, officialDisplay(item, i), "openai", e)))),
       loadClaudeAccounts(true),
+      Promise.all(OpenDesign.credentials().map(OpenDesign.read)),
     ])
     const deepseek = (await Promise.all(dsCredentials().map(dsOfficial))).filter((a): a is Account => !!a)
     const workbuddy = (await Promise.all(WorkBuddyCN.credentials().map(item => WorkBuddyCN.read(item)))).filter((a): a is Account => !!a)
@@ -1772,7 +1779,7 @@ export async function loadOfficialUsage(): Promise<LoadResult> {
       return { data: null, stale: false, error: "账号来源或登录已改变" }
     const latest = Storage.get<UsageData>(CACHE)
     if (latest && (latest.batchVersion ?? 0) > version) return { data: officialCached(), stale: true, error: null }
-    const rows = [...codex, ...claude, ...deepseek, ...workbuddy, ...antigravity].filter(a => live.has(a.id))
+    const rows = [...codex, ...claude, ...deepseek, ...workbuddy, ...antigravity, ...openDesign.filter((a): a is Account => !!a)].filter(a => live.has(a.id))
     const merged = mergeQuotaRows(rows, latest, version)
     const failures = merged.filter(a => a.quotaStale || a.balance?.stale || a.credits?.error)
     const error = failures.map(a => a.readError || a.balance?.error || a.credits?.error || "额度读取失败").join("；") || null
@@ -2756,10 +2763,139 @@ async function dsSub2(cfg: ReturnType<typeof getSub2APIConfig>, row: any, old?: 
 function quotaFallback(id: string, name: string, provider: string, err?: unknown): Account {
   const old = officialSnapshot()?.accounts.find(a => a.id === id)
   const rawMsg = typeof (err as any)?.message === "string" ? (err as any).message : ""
-  const msg = /^(?:Codex|Claude|Antigravity|官方|钥匙串)/.test(rawMsg) ? rawMsg : "额度读取失败，保留原账号缓存；可重试"
+  const msg = /^(?:Codex|Claude|Antigravity|OpenDesign|官方|钥匙串)/.test(rawMsg) ? rawMsg : "额度读取失败，保留原账号缓存；可重试"
   return { ...(old ?? { id, name, provider, enabled: true, available: false, fiveHour: { usedPercent: null, remainingPercent: null, resetsAt: null }, sevenDay: { usedPercent: null, remainingPercent: null, resetsAt: null }, resetCredits: null }), quotaStale: true, readError: msg }
 }
 
+
+// OpenDesign Vela device authorization. The device secret is transient; only the
+// control credential is needed for the signed-in personal workspace's preflight.
+namespace OpenDesign {
+const KEY = "ai_usage_opendesign_v1"
+const API = "https://amr-api.open-design.ai/api/v1"
+const DEVICE = "/cli/device-authorizations"
+type Credential = { id: string; uid: string; email: string; control: string; workspace: string; member: string }
+export type Login = { url: string; code: string; device: string; secret: string; expires: number; delay: number;
+  cancelled: boolean; started: boolean; timer?: ReturnType<typeof setTimeout>; wake?: () => void; controller?: AbortController }
+class Failure extends Error {}
+function field(v: unknown, max = 512): v is string {
+  return typeof v === "string" && !!v.trim() && v.length <= max && !/[\x00-\x1f\x7f]/.test(v)
+}
+function identifier(v: unknown): v is string { return field(v) && /^[a-zA-Z0-9_:@-]+$/.test(v) }
+function controlKey(v: unknown): v is string { return field(v, 8192) && /^[!-~]+$/.test(v) }
+export function credentials(): Credential[] {
+  const raw = Keychain.get(KEY)
+  if (!raw) return []
+  try {
+    const rows = JSON.parse(raw)
+    if (Array.isArray(rows) && rows.every(c => identifier(c?.uid) && c.id === `opendesign:${c.uid}` && field(c.email) &&
+      controlKey(c.control) && identifier(c.workspace) && identifier(c.member))) return rows
+  } catch {}
+  throw new Failure("OpenDesign 登录记录无法读取，请检查钥匙串")
+}
+function persist(rows: Credential[]) {
+  if (!Keychain.set(KEY, JSON.stringify(rows))) throw new Failure("OpenDesign 钥匙串保存失败")
+}
+export function accounts() {
+  return credentials().map(c => ({ id: c.id, name: c.email, email: c.email, provider: "opendesign" as const }))
+}
+export function logout(id: string) {
+  persist(credentials().filter(c => c.id !== id)); changeDetailIdentity(id)
+}
+async function wire(path: string, key?: string, body?: object, flow?: Login) {
+  const headers: Record<string, string> = { Accept: "application/json", "User-Agent": `ai-usage/${VERSION}` }
+  if (key) headers.Authorization = `Bearer ${key}`
+  if (body) headers["Content-Type"] = "application/json"
+  let res: any
+  try {
+    res = await fetch(API + path, { method: body ? "POST" : "GET", headers, timeout: 12, handleRedirect: async () => null,
+      ...(body ? { body: JSON.stringify(body) } : {}), ...(flow?.controller ? { signal: flow.controller.signal } : {}) })
+  } catch { throw new Failure("OpenDesign 网络请求失败，请重试") }
+  if (res.status === 401 || res.status === 403) throw new Failure("OpenDesign 登录失效或无权限，请重新授权")
+  if (res.status === 429) throw new Failure("OpenDesign 请求过于频繁，请稍后重试")
+  if (res.status < 200 || res.status >= 300) throw new Failure(`OpenDesign 请求失败（HTTP ${res.status}）`)
+  try { return await res.json() } catch { throw new Failure("OpenDesign 响应格式异常") }
+}
+export async function begin(valid: () => boolean): Promise<Login> {
+  if (!valid()) throw new Failure("OpenDesign 登录已取消")
+  const d = await wire(DEVICE, undefined, { cliVersion: VERSION, host: "AI Usage", profile: "prod" })
+  const expires = timestamp(d?.expiresAt)
+  if (!valid() || !identifier(d?.deviceId) || !field(d.deviceSecret, 8192) || !field(d.userCode, 64) ||
+    !field(d.activationUrl, 4096) || !/^https:\/\/open-design\.ai\/cloud\//i.test(d.activationUrl) ||
+    d.activationUrl.includes(d.deviceSecret) || !(expires > Date.now())) throw new Failure("OpenDesign 未返回有效的设备授权页，请重新登录")
+  return { url: d.activationUrl, code: d.userCode, device: d.deviceId, secret: d.deviceSecret,
+    expires: Math.min(expires, Date.now() + 900000), delay: Number.isFinite(d.pollIntervalSeconds) && d.pollIntervalSeconds > 0 ? Math.max(1000, d.pollIntervalSeconds * 1000) : 5000,
+    started: false, cancelled: false, controller: typeof AbortController === "function" ? new AbortController() : undefined }
+}
+export function cancel(d: Login) {
+  d.cancelled = true; d.secret = ""; d.controller?.abort()
+  if (d.timer != null) clearTimeout(d.timer)
+  d.wake?.(); d.wake = undefined; d.timer = undefined
+}
+export async function finish(d: Login, valid: () => boolean) {
+  const guard = () => {
+    if (d.cancelled || !valid() || getSource() !== "official" || Date.now() >= d.expires) throw new Failure("OpenDesign 授权已取消或过期")
+  }
+  if (d.started) throw new Failure("OpenDesign 请重新发起授权")
+  d.started = true
+  try {
+    while (true) {
+      guard()
+      await new Promise<void>(resolve => { d.wake = resolve; d.timer = setTimeout(resolve, Math.min(d.delay, d.expires - Date.now())) })
+      d.timer = undefined; d.wake = undefined; guard()
+      const token = await wire(`${DEVICE}/${encodeURIComponent(d.device)}/token`, undefined, { deviceSecret: d.secret }, d)
+      guard()
+      if (token?.status === "pending") continue
+      if (token?.status !== "approved" || !controlKey(token.controlKey) || !identifier(token.user?.id)) throw new Failure("OpenDesign 设备授权未通过，请重新登录")
+      const key = token.controlKey
+      const [me, directory] = await Promise.all([wire("/me", key, undefined, d), wire("/workspaces", key, undefined, d)])
+      guard()
+      if (me?.id !== token.user.id || !field(me.email) || !me.email.includes("@")) throw new Failure("OpenDesign 无法核对登录账号")
+      const rows = Array.isArray(directory?.items) ? directory.items.filter((w: any) => w?.workspaceType === "personal" && w.memberStatus === "active" && w.lifecycleState === "active") : []
+      if (rows.length !== 1 || !identifier(rows[0]?.workspaceId) || !identifier(rows[0]?.workspaceMemberId)) throw new Failure("OpenDesign 未找到唯一可用的个人工作区")
+      const id = `opendesign:${me.id}`, entries = credentials(), index = entries.findIndex(c => c.id === id)
+      const next = { id, uid: me.id, email: me.email, workspace: rows[0].workspaceId, member: rows[0].workspaceMemberId, control: key }
+      if (index < 0) entries.push(next); else entries[index] = next
+      guard(); persist(entries); changeDetailIdentity(id)
+      return
+    }
+  } catch (e) { throw e instanceof Failure ? e : new Failure("OpenDesign 登录未保存，请重试") }
+  finally { cancel(d) }
+}
+function windowFor(rows: any[], duration: number): QuotaWindow {
+  const matching = rows.filter(w => w?.durationSeconds === duration)
+  if (!matching.length) return emptyWindow()
+  const w = matching[0]
+  const credits = (v: any) => typeof v === "string" && /^\d{1,32}$/.test(v) ? Number(v) : NaN
+  const left = credits(w.remainingCredits), limit = credits(w.limitCredits)
+  if (matching.length !== 1 || !(limit > 0 && left >= 0 && left <= limit) ||
+    (w.resetsAt != null && !Number.isFinite(timestamp(w.resetsAt)))) throw new Failure("OpenDesign 额度窗口异常")
+  const remainingPercent = cleanPct(left / limit * 100)
+  return { remainingPercent, usedPercent: cleanPct(100 - remainingPercent), resetsAt: w.resetsAt ?? null }
+}
+const tiers = new Map([["go", "Go"], ["plus", "Go Plus"], ["pro", "Go Pro"], ["max", "Go Max"]])
+export async function read(c: Credential): Promise<Account | null> {
+  const current = () => credentials().some(x => x.id === c.id && x.control === c.control && x.member === c.member && x.workspace === c.workspace)
+  try {
+    const reply = await wire(`/workspaces/${encodeURIComponent(c.workspace)}/billing/preflight`, c.control)
+    if (!current()) return null
+    const plan = reply?.codingPlan
+    if (reply?.schemaVersion !== 1 || reply.workspaceId !== c.workspace || reply.workspaceMemberId !== c.member ||
+      plan?.workspaceId !== c.workspace || typeof plan.eligible !== "boolean" || !Array.isArray(plan.windows)) throw new Failure("OpenDesign 无法核对当前工作区或额度")
+    const fiveHour = windowFor(plan.windows, 18000), sevenDay = windowFor(plan.windows, 604800)
+    if ((plan.windows.length || plan.eligible === true) && sevenDay.remainingPercent == null) throw new Failure("OpenDesign 未提供可识别的周额度")
+    return { id: c.id, name: c.email, provider: "opendesign", enabled: true, available: true, planName: tiers.get(plan.tier),
+      fiveHour, sevenDay, resetCredits: null, resetUnsupported: true }
+  } catch (err) {
+    if (!current()) return null
+    return quotaFallback(c.id, c.email, "opendesign", err instanceof Failure ? err : new Failure("OpenDesign 额度读取失败"))
+  }
+}
+}
+export type OpenDesignLogin = OpenDesign.Login
+export const beginOpenDesignLogin = OpenDesign.begin
+export const finishOpenDesignLogin = OpenDesign.finish
+export const cancelOpenDesignLogin = OpenDesign.cancel
 
 // WorkBuddy CN personal CLI profile, from danger-dream/Parrot 25b93d3 oauth/workbuddy.
 // Private client protocol, not OAuth/PKCE or an API-key balance API. No check-in/trial endpoints.

@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '2.58')
+assert.equal(api.VERSION, '2.59')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 const index = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8')
 assert.ok(!index.includes('const VERSION ='))
@@ -407,12 +407,16 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
     if (typeof remaining === 'number' && reliable) assert.equal(bar.props.remaining, (remaining / 5000) * 100)
     else assert.equal(bar, null)
   }
+  const detail = detailText({...account,provider:'workbuddy',credits:{reliable:true,remaining:3693.840000399997,capacity:3723,used:29.16,
+    packages:[{name:'fixture',remaining:70.8400004,used:29.16,capacity:100},{name:'tiny',remaining:1e-8,used:0,capacity:1}]}})
+  for(const label of ['剩余积分 3,693.84','剩余 70.84 · 已用 29.16%','剩余 <0.01'])assert.ok(detail.includes(label),detail)
+  assert.doesNotMatch(detail,/840000/)
   assert.equal(api.fmtWorkBuddyNumber(4217.570000003), '4217.570000003', 'full precision formatter outside dashboard is unchanged')
 
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 2.58 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 2.59 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')

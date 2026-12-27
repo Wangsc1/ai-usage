@@ -61,6 +61,7 @@ function ProviderIcon({ provider, size, muted = false }: { provider: string; siz
   // SVG paths have explicit fills; changing only the parent's foregroundStyle cannot gray them.
   const graySvg = (path: string) => ({ light: iconSvg(path, SUB.light), dark: iconSvg(path, SUB.dark) })
   if (provider === "antigravity") return <Image image={antigravityBrandImage(muted)} renderingMode="original" resizable frame={{ width: size, height: size }} />
+  if (provider === "opendesign") return <Image systemName="paintpalette.fill" font={size * 0.85} foregroundStyle={muted ? SUB : FG} />
   if (provider === "workbuddy") return <Image image={workBuddyBrandImage(muted)} renderingMode="original" resizable frame={{ width: size, height: size }} />
   if (provider === "deepseek") return <SVG code={DEEPSEEK_SVG} resizable frame={{ width: size, height: size }} />
   if (provider === "claude") return <SVG code={muted ? graySvg(CLAUDE_PATH) : CLAUDE_SVG} resizable frame={{ width: size, height: size }} />
@@ -73,7 +74,7 @@ function shortName(acc: Account) {
 }
 
 function providerName(p: string) {
-  return p === "antigravity" ? "Antigravity" : p === "workbuddy" ? "WorkBuddy" : p === "claude" ? "Claude" : p === "openai" || p === "codex" ? "Codex" : p === "deepseek" ? "DeepSeek" : p
+  return p === "opendesign" ? "OpenDesign" : p === "antigravity" ? "Antigravity" : p === "workbuddy" ? "WorkBuddy" : p === "claude" ? "Claude" : p === "openai" || p === "codex" ? "Codex" : p === "deepseek" ? "DeepSeek" : p
 }
 
 export function isQuotaExhausted(acc: Account): boolean {
@@ -164,7 +165,7 @@ function RefreshTime({ data }: { data: UsageData }) {
 const FORECAST_BASELINE = 5 / 3
 type Win = { compactDual?: { bar: number; gap: number; lineHeight: number }; muted?: boolean; label: string; w: QuotaWindow; fmt: (iso: string | null) => string; prediction?: { text: string; height: number } }
 function unusedWeek(a: Account) {
-  return !a.readError && a.provider !== "workbuddy" && a.provider !== "deepseek" &&
+  return !a.readError && a.provider !== "opendesign" && a.provider !== "workbuddy" && a.provider !== "deepseek" &&
     a.sevenDay?.remainingPercent === 100 && (a.sevenDay.usedPercent == null || a.sevenDay.usedPercent === 0)
 }
 // Reserve the same two-window height even when the week has no forecast. Keep the title fixed.

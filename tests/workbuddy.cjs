@@ -28,7 +28,69 @@ function walk(v,out=[]){if(v==null||v===false)return out;if(Array.isArray(v)){v.
 function render(){hook=0;return walk(app.SettingsView())}
 function button(tree,title){const n=tree.find(x=>x?.type==='Button'&&x.props.title===title);assert.ok(n,title);return n}
 const credential=()=>JSON.parse(kc.get(KEY))[0]
+// Exercise both providers with the same isolated-browser / polling harness.
+async function openDesignCases(){
+ reset()
+ const apiURL='https://amr-api.open-design.ai/api/v1',device='/cli/device-authorizations',key='ai_usage_opendesign_v1'
+ const user={id:'fixture',email:'fixture@example.test'},id='opendesign:fixture'
+ const ws={workspaceId:'personal-id',workspaceMemberId:'member',workspaceType:'personal',memberStatus:'active',lifecycleState:'active'}
+ const activation={deviceId:'dev',deviceSecret:'OD-secret',userCode:'ABC-DE',activationUrl:'https://open-design.ai/cloud/device?code=ABC-DE',expiresAt:new Date(now+600000).toISOString(),pollIntervalSeconds:1}
+ const makeWindow=(durationSeconds,left)=>({durationSeconds,limitCredits:'1000',remainingCredits:String(left),usedCredits:String(1000-left),resetsAt:new Date(now+durationSeconds*1000).toISOString()})
+ const plan={workspaceId:ws.workspaceId,eligible:true,tier:'go',windows:[makeWindow(604800,789),makeWindow(18000,345)]}
+ const data={schemaVersion:1,workspaceId:ws.workspaceId,workspaceMemberId:ws.workspaceMemberId,codingPlan:plan}
+ let polls=0,invalid=false,deny=false
+ handler=async(u,o)=>{
+  assert.equal(await o.handleRedirect({url:'https://invalid.test'}),null)
+  assert.ok(u.startsWith(apiURL+'/'),u)
+  const path=u.slice(apiURL.length)
+  if(path===device)return response(200,activation)
+  if(path===device+'/dev/token'){
+   assert.deepEqual(JSON.parse(o.body),{deviceSecret:'OD-secret'})
+   if(!polls++)return response(200,{status:'pending'})
+   return response(200,{status:'approved',user,controlKey:'OD-control',runtimeKey:'OD-runtime'})
+  }
+  assert.equal(o.method,'GET');assert.equal(o.headers.Authorization,'Bearer OD-control')
+  if(path==='/me')return response(200,invalid?{...user,id:'other'}:user)
+  if(path==='/workspaces')return response(200,{items:[{...ws,workspaceType:'team',workspaceId:'other'},ws]})
+  assert.equal(path,'/workspaces/personal-id/billing/preflight');return deny?response(401,{message:'OD-secret'}):response(200,data)
+ }
+ const picker=render().find(x=>x?.type==='Picker'&&x.props.title==='')
+ assert.ok(picker.props.children.some(n=>n.props.tag==='opendesign'&&n.props.children==='OpenDesign'))
+ picker.props.onChanged('opendesign');await button(render(),'添加账号').props.action()
+ assert.ok(render().some(s=>typeof s==='string'&&s.includes('ABC-DE')))
+ const task=button(render(),'点击登录').props.action();await flush();await tick(1000);assert.equal(kc.has(key),false)
+ await tick(1000);await task;assert.equal(timers.size,0);assert.equal(disposed,1)
+ assert.ok(kc.get(key).includes('OD-control'));assert.doesNotMatch(kc.get(key),/OD-secret|OD-runtime/)
+ assert.equal(api.officialAccounts().length,1);assert.equal(api.officialAccounts()[0].id,id)
+ assert.ok(calls.every(({u})=>u.startsWith(apiURL+'/')));assert.ok(calls.filter(({o})=>o.method==='POST').every(({u})=>u.startsWith(apiURL+device)))
+ assert.doesNotMatch(JSON.stringify([...store]),/OD-/)
+ const acc=api.managementAccounts()[0];assert.equal(api.accountPlan(acc),'Go');assert.equal(acc.fiveHour.remainingPercent,34.5);assert.equal(acc.sevenDay.remainingPercent,78.9)
+ assert.equal(acc.fiveHour.resetsAt,plan.windows[1].resetsAt);assert.equal(acc.resetCredits,null)
+ states=[];hook=0;let opened='';context.Safari={openURL:url=>{opened=url}}
+ const page=()=>{hook=0;return app.WidgetNamePage({account:acc,source:'official',onSaved(){}})}
+ const detail=walk(page());assert.ok(detail.includes('OpenDesign')&&detail.includes('Go'))
+ const n=calls.length;await button(detail,'在 OpenDesign 官网管理重置卡').props.action();assert.equal(opened,'https://open-design.ai/cloud/dashboard#quota-reset');assert.equal(calls.length,n)
+ plan.windows.pop();plan.tier='pro';await page().props.toolbar.primaryAction.props.action();assert.equal(calls.length,n+1)
+ const weekly=api.managementAccounts()[0];assert.equal(api.accountPlan(weekly),'Go Pro');assert.ok(api.isWeeklyOnly(weekly));assert.ok(!walk(page()).includes('5 h'))
+ for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge','accessoryRectangular','accessoryInline']){
+  scripting.Widget.family=family
+  const tree=walk(widget.Root({data:{accounts:[weekly],fetchedAt:now,today:null,month:null},error:null}))
+  assert.ok(!tree.includes('5h')&&tree.some(x=>typeof x==='string'&&x.includes('7d')),family)
+ }
+ scripting.Widget.family='systemLarge'
+ data.workspaceMemberId='other';const mismatch=await api.refreshAccount(id,'official');assert.ok(mismatch.error);assert.equal(api.managementAccounts()[0].sevenDay.remainingPercent,78.9);data.workspaceMemberId='member'
+ deny=true;const bad=await api.loadOfficialUsage();assert.ok(bad.stale&&bad.data.accounts[0].quotaStale);assert.doesNotMatch(JSON.stringify(bad),/OD-secret|OD-control/);deny=false
+ const valid=()=>true
+ const retry=async()=>{const d=await api.beginOpenDesignLogin(valid);const job=api.finishOpenDesignLogin(d,valid);await tick(1000);await job}
+ await retry();assert.equal(api.officialAccounts().length,1)
+ invalid=true;await assert.rejects(retry(),/核对登录账号/);invalid=false
+ const d=await api.beginOpenDesignLogin(valid);const pending=api.finishOpenDesignLogin(d,valid);api.cancelOpenDesignLogin(d);await assert.rejects(pending,/取消/);assert.equal(timers.size,0);assert.equal(d.secret,'')
+ activation.activationUrl='https://open-design.ai.invalid.test/cloud/';await assert.rejects(api.beginOpenDesignLogin(valid),/设备授权页/)
+ api.logoutOfficial(id);assert.equal(api.officialAccounts().length,0);assert.equal(api.managementAccounts().length,0);assert.equal(kc.get(key),'[]')
+ reset();console.log('PASS OpenDesign: device login, personal preflight, dual/week, detail refresh, widget, web-only reset, errors, deduplication and cancellation')
+}
 async function main(){
+ await openDesignCases()
  reset();handler=loginHandler({pending:1});const d=await api.beginWorkBuddyLogin(()=>true);const p=api.finishWorkBuddyLogin(d,()=>true);await flush();assert.equal(kc.has(KEY),false);assert.equal(timers.size,1);await tick(2000);await p;assert.equal(timers.size,0);assert.equal(d.cancelled,true);assert.deepEqual(Object.keys(d.cookies),[]);assert.equal(api.officialAccounts().length,1);assert.equal(credential().domain,'www.codebuddy.cn');assert.ok(!kc.get(KEY).includes('cookie'));assert.ok(!kc.get(KEY).includes('fixture-state'))
  await login();assert.equal(api.officialAccounts().length,1);await login({uid:'second'});assert.equal(api.officialAccounts().length,2);api.saveAccountOrder(['workbuddy:cn:cli:second','workbuddy:cn:cli:fixture-user'],'official');api.saveWidgetName('workbuddy:cn:cli:second','🦜 私人','official');assert.equal(api.managementAccounts()[0].id,'workbuddy:cn:cli:second');api.logoutOfficial('workbuddy:cn:cli:fixture-user');assert.equal(api.officialAccounts().length,1);assert.equal(api.getWidgetName('workbuddy:cn:cli:second','official'),'🦜 私人')
  console.log('PASS WorkBuddy full CLI profile/state-cookie/pending/success/dedup/multi-account/order/alias/local logout')
