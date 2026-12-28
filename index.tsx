@@ -306,9 +306,16 @@ function maskedHomeName(value: string) {
   const last = chars.length > 2 ? chars.slice(-keep).join("") : ""
   return first + "****" + last + (at > 0 ? value.slice(at) : "")
 }
+function maskedHomeAlias(alias: string, name: string) {
+  if (!alias || alias.includes("@")) return maskedHomeName(alias)
+  const prefix = name.split("@")[0].trim()
+  if (!prefix) return alias
+  const key = alias.trim().toLowerCase(), identity = prefix.toLowerCase()
+  return key === identity || (identity.length >= 3 && key.includes(identity)) ? maskedHomeName(alias) : alias
+}
 function AccountHeaderLine({ provider, name, fixed = false, alias = "", acc, privacy = false }: { provider: string; name: string; fixed?: boolean; alias?: string; acc?: Account; privacy?: boolean }) {
   const region = provider === "workbuddy" ? (acc && isGlobalWorkBuddy(acc) ? "INTL" : "CN") : ""
-  const custom = privacy && alias && (alias === name || alias.includes("@")) ? maskedHomeName(alias) : alias
+  const custom = privacy ? maskedHomeAlias(alias, name) : alias
   const label = region || custom || accountPlan(acc)
   const extra = region && custom && !/^(?:cn|intl)$/i.test(custom.trim()) ? custom : ""
   const count = acc?.resetCredits

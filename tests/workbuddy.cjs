@@ -269,6 +269,11 @@ async function internationalCases(){
   assert.ok(header.includes('WorkBuddy')&&!header.includes(title)&&header.includes('Custom')&&header.includes(acc===a?'INTL':'CN'))
   const regional=walk(app.AccountHeaderLine({provider:acc.provider,name:acc.name,alias:acc===a?'':'CN',acc,privacy:true}))
   const tag=regional.find(n=>n?.type==='Text'&&n.props.children===(acc===a?'INTL':'CN'))
+  for(const alias of ['Example','EXAMPLE','example@domain.test','主号-example']){
+   const hidden=walk(app.AccountHeaderLine({provider:acc.provider,name:'example@domain.test',alias,acc,privacy:true}))
+   assert.ok(hidden.includes(acc===a?'INTL':'CN'));assert.ok(hidden.includes('ex****le@domain.test'))
+   assert.ok(!hidden.some(x=>typeof x==='string'&&/example/i.test(x)))
+  }
   assert.equal(regional.filter(x=>x===(acc===a?'INTL':'CN')).length,1);assert.ok(regional.includes('WorkBuddy')&&!regional.includes(title))
   assert.ok(tag);assert.equal(tag.props.font,11);assert.ok(tag.props.background);assert.ok(!regional.includes(acc.name))
   states=[];hook=0;const detail=walk(app.WidgetNamePage({account:acc,source:'official',onSaved(){}}))

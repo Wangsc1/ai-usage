@@ -64,12 +64,16 @@ async function main(){
   accounts.forEach((a,i)=>a.name=names[i]);store.set(cacheKey(s),usage(accounts))
   if(s==='official')kc.set(KEY,JSON.stringify(creds().map((a,i)=>({...a,email:names[i]}))))
   const original=JSON.stringify([...kc]),snapshot=JSON.stringify(store.get(cacheKey(s)))
+  api.saveWidgetName(accounts[0].id,'example',s)
+  api.saveWidgetName(accounts[1].id,'主号',s)
   const privacy=tree=>find(tree,'Toggle').props
   let tree=render();assert.equal(privacy(tree).value,false);assert.ok(names.every(n=>tree.includes(n)),s)
   const before=hash(widget.Root({data:usage(accounts),error:null}))
   privacy(tree).onChanged(true);tree=render()
   const check=tree=>{
    assert.equal(privacy(tree).value,true);assert.ok(names.every(n=>!tree.includes(n)),s)
+   assert.ok(!tree.includes('example')&&tree.includes('ex****le'),s+' email prefix alias must be masked')
+   assert.ok(tree.includes('主号'),'independent alias stays visible')
    for(const text of ['ex****le@domain.test','sa****e7','阿****','****@test.invalid'])assert.ok(tree.includes(text),s+' '+text)
   }
   check(tree);assert.equal(hash(widget.Root({data:usage(accounts),error:null})),before)
@@ -77,6 +81,7 @@ async function main(){
   assert.equal(link.props.destination.props.account.name,names[0])
   states=[];tree=render();check(tree)
   privacy(tree).onChanged(false);tree=render();assert.ok(names.every(n=>tree.includes(n)))
+  assert.ok(tree.includes('example'));assert.equal(api.getWidgetName(accounts[0].id,s),'example')
   assert.equal(JSON.stringify([...kc]),original);assert.equal(JSON.stringify(store.get(cacheKey(s))),snapshot);assert.equal(calls.length,0)
  }
  console.log('PASS home privacy: three sources, email, short and Unicode names, instant toggle, persisted state, unchanged details, widgets, credentials and cache')
