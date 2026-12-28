@@ -59,6 +59,27 @@ function network(s){return async(u,o={})=>{
 }}
 async function main(){
  for(const s of ['official','parrot','sub2api']){
+  const accounts=seed(s),names=['example@domain.test','sample7','阿明','a@test.invalid']
+  accounts.forEach((a,i)=>a.name=names[i]);store.set(cacheKey(s),usage(accounts))
+  if(s==='official')kc.set(KEY,JSON.stringify(creds().map((a,i)=>({...a,email:names[i]}))))
+  const original=JSON.stringify([...kc]),snapshot=JSON.stringify(store.get(cacheKey(s)))
+  const privacy=tree=>find(tree,'Toggle').props
+  let tree=render();assert.equal(privacy(tree).value,false);assert.ok(names.every(n=>tree.includes(n)),s)
+  const before=hash(widget.Root({data:usage(accounts),error:null}))
+  privacy(tree).onChanged(true);tree=render()
+  const check=tree=>{
+   assert.equal(privacy(tree).value,true);assert.ok(names.every(n=>!tree.includes(n)),s)
+   for(const text of ['exa****@domain.test','sam****','阿****','****@test.invalid'])assert.ok(tree.includes(text),s+' '+text)
+  }
+  check(tree);assert.equal(hash(widget.Root({data:usage(accounts),error:null})),before)
+  const link=tree.find(n=>n?.type==='NavigationLink'&&n.props.destination?.props?.account?.id===accounts[0].id)
+  assert.equal(link.props.destination.props.account.name,names[0])
+  states=[];tree=render();check(tree)
+  privacy(tree).onChanged(false);tree=render();assert.ok(names.every(n=>tree.includes(n)))
+  assert.equal(JSON.stringify([...kc]),original);assert.equal(JSON.stringify(store.get(cacheKey(s))),snapshot);assert.equal(calls.length,0)
+ }
+ console.log('PASS home privacy: three sources, email, short and Unicode names, instant toggle, persisted state, unchanged details, widgets, credentials and cache')
+ for(const s of ['official','parrot','sub2api']){
   const accounts=seed(s);localReloads();
   // Official reload retains the existing widget refresh policy; isolate App-side I/O from the host reload here.
   if(s==='official')scripting.Widget.reloadAll=async()=>{reloads++}

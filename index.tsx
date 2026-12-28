@@ -1,9 +1,9 @@
 import {
   Button, EditButton, ForEach, Form, HStack, Spacer, Navigation, NavigationLink, NavigationStack, Picker, Script, Section,
-  SecureField, SVG, Image, Text, TextField, Widget, WebView, VStack, ZStack, useState, useEffect,
+  SecureField, SVG, Image, Text, TextField, Toggle, Widget, WebView, VStack, ZStack, useState, useEffect,
   ScrollView, LazyVGrid, ReorderableForEach, Rectangle, RoundedRectangle, modifiers, useObservable,
 } from "scripting"
-import { VERSION, formatBeijingDeadline, acknowledgeReset, staleQuotaLabel, cacheTokens, cacheRateText, tide, quotaTone, quotaSegment, Account, QuotaForecast, quotaForecast, forecastTokens, forecastMoney, forecastText, refreshAppForecasts, accountPlan, isWeeklyOnly, inspectResetCards, ResetExpiry, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, openDesignIcon, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens } from "./api"
+import { VERSION, formatBeijingDeadline, acknowledgeReset, staleQuotaLabel, cacheTokens, cacheRateText, tide, quotaTone, quotaSegment, Account, QuotaForecast, quotaForecast, forecastTokens, forecastMoney, forecastText, refreshAppForecasts, accountPlan, isWeeklyOnly, inspectResetCards, ResetExpiry, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, openDesignIcon, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getHomePrivacy, saveHomePrivacy, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens } from "./api"
 import { officialAccounts, logoutOfficial, addDeepSeekAccount, ANTIGRAVITY_MODES, AntigravityMode, getAntigravityMode, saveAntigravityMode, projectAntigravityAccount, antigravityModeHint, requestAntigravityWidgetProjection, AntigravityLogin, beginAntigravityLogin, finishAntigravityLogin, cancelAntigravityLogin, CodexBrowserLogin, beginCodexBrowserLogin, finishCodexBrowserLogin, cancelCodexBrowserLogin, OpenDesignLogin, beginOpenDesignLogin, finishOpenDesignLogin, cancelOpenDesignLogin, WorkBuddyLogin, beginWorkBuddyLogin, finishWorkBuddyLogin, cancelWorkBuddyLogin, ClaudeLogin, beginClaudeLogin, finishClaudeLogin, cancelClaudeLogin, claudeCooldownUntil, claudeCooldownMessage, fmtDeepSeekMoney, fmtWorkBuddyUsed, fmtWorkBuddyCheckin } from "./api"
 
 // Modern ForEach uses Observable data + builder + editActions="move" (views/for_each).
@@ -287,8 +287,15 @@ function AccountDashboardMeta({ acc }: { acc?: Account }) {
   if (acc?.readError) return <Text font={11} foregroundStyle={ORANGE} lineLimit={1}>{acc.readError}</Text>
   return <Text font={11} foregroundStyle={SUB} lineLimit={1}>暂未读取缓存 · 点此查看详情或设置名称</Text>
 }
-function AccountHeaderLine({ provider, name, fixed = false, alias = "", acc }: { provider: string; name: string; fixed?: boolean; alias?: string; acc?: Account }) {
-  const label = alias || accountPlan(acc)
+function maskedHomeName(value: string) {
+  if (!value || value === "邮箱未提供" || /^账号 \d+（邮箱未提供）$/.test(value)) return value
+  const at = value.lastIndexOf("@")
+  const chars = Array.from(at > 0 ? value.slice(0, at) : value)
+  const keep = chars.length > 1 ? Math.max(1, chars.length - 4) : 0
+  return chars.slice(0, keep).join("") + "****" + (at > 0 ? value.slice(at) : "")
+}
+function AccountHeaderLine({ provider, name, fixed = false, alias = "", acc, privacy = false }: { provider: string; name: string; fixed?: boolean; alias?: string; acc?: Account; privacy?: boolean }) {
+  const label = privacy && alias && (alias === name || alias.includes("@")) ? maskedHomeName(alias) : alias || accountPlan(acc)
   const count = acc?.resetCredits
   const showReset = typeof count === "number" && Number.isFinite(count) && count > 0
   const unavailable = !!acc && acc.enabled && !acc.available
@@ -303,7 +310,7 @@ function AccountHeaderLine({ provider, name, fixed = false, alias = "", acc }: {
         {label ? <Text font={11} fontWeight="medium" foregroundStyle={ACCENT} lineLimit={1} minScaleFactor={0.75}
           padding={{ horizontal: 6, vertical: 2 }} background={<RoundedRectangle cornerRadius={6} fill={PILL_BG} />}>{label}</Text> : null}
       </HStack>
-      <Text font={12} foregroundStyle={muted ? SUB : FG} fixedSize={fixed ? { horizontal: false, vertical: true } : undefined} lineLimit={fixed ? undefined : 2} minScaleFactor={0.78}>{name}</Text>
+      <Text font={12} foregroundStyle={muted ? SUB : FG} fixedSize={fixed ? { horizontal: false, vertical: true } : undefined} lineLimit={fixed ? undefined : 2} minScaleFactor={0.78}>{privacy ? maskedHomeName(name) : name}</Text>
     </VStack>
     <Spacer minLength={1} />
     {showReset ? <HStack spacing={3} padding={{ horizontal: 6, vertical: 3 }} background={<RoundedRectangle cornerRadius={7} fill={tide.tint} />}>
@@ -921,6 +928,8 @@ function SettingsView() {
   const hiddenCount = hiddenAccountIds(source).length
   const widgetNames = getWidgetNames(source) ?? {}
   const [agBrowser, setAGBrowser] = useState<AntigravityLogin | null>(null)
+  const [privacy, setPrivacy] = useState(getHomePrivacy())
+  const [privacySaveFailed, setPrivacySaveFailed] = useState(false)
 
   function ensureSourceConfig(nextSource: DataSource, nextStats: StatisticsSource) {
     if (nextSource === "official" && !init.logins) {
@@ -1178,7 +1187,7 @@ function SettingsView() {
   ] }}>
     <NavigationLink destination={<WidgetNamePage account={a} source={source} expectedScope={listScope} onSaved={() => { if (getSource() === source && accountScope(source) === listScope) setAccounts(cachedAccounts()) }} />}>
       <VStack alignment="leading" spacing={10} padding={{ vertical: 8 }}>
-        <AccountHeaderLine provider={a.provider} name={a.name} alias={widgetNames[a.id] || ""} acc={a} />
+        <AccountHeaderLine provider={a.provider} name={a.name} alias={widgetNames[a.id] || ""} acc={a} privacy={privacy} />
         <AccountDashboardMeta acc={a} />
       </VStack>
     </NavigationLink>
@@ -1229,7 +1238,7 @@ function SettingsView() {
         ] }}>
           <NavigationLink destination={<WidgetNamePage account={detailAcc} source="official" onSaved={() => setAccounts(cachedAccounts())} />}>
             <VStack alignment="leading" spacing={10} padding={{ vertical: 8 }}>
-              <AccountHeaderLine provider={a.provider} name={a.provider === "claude" ? a.email || "邮箱未提供" : a.name} fixed alias={widgetNames[a.id] || ""} acc={detailAcc} />
+              <AccountHeaderLine provider={a.provider} name={a.provider === "claude" ? a.email || "邮箱未提供" : a.name} fixed alias={widgetNames[a.id] || ""} acc={detailAcc} privacy={privacy} />
               <AccountDashboardMeta acc={detailAcc} />
             </VStack>
           </NavigationLink>
@@ -1298,6 +1307,16 @@ function SettingsView() {
           <SettingIconRow icon="trash.fill" title="清除Sub2API配置" subtitle="移除本机地址、密钥与本地缓存" titleColor={RED} fgColor={RED} bgColor={SOFT_BG.red} disabled={busy} />
         </Button> : null}
       </Section> : null}
+
+      <Section listRowBackground={rowPaper()} header={<Text>首页显示</Text>}>
+        <Toggle toggleStyle="switch" value={privacy} onChanged={(enabled: boolean) => {
+          setPrivacy(enabled)
+          setPrivacySaveFailed(!saveHomePrivacy(enabled))
+        }}>
+          <SettingControlLabel icon="eye.slash.fill" title="隐私模式" subtitle="隐藏首页邮箱前缀和用户名的末尾" fgColor={ACCENT} bgColor={SOFT_BG.blue} />
+        </Toggle>
+        {privacySaveFailed ? <Text font={12} foregroundStyle={ORANGE}>设置未保存，仅本次生效</Text> : null}
+      </Section>
 
       <Section listRowBackground={rowPaper()} header={<Text>桌面小组件</Text>}>
         <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy || (!!claude && !claude.manual) || !!codexBrowser || !!pollingLogin || !!devicePreparing || !!agBrowser} action={() => Widget.preview({ family: "systemSmall" })}>
@@ -1433,7 +1452,7 @@ function SettingsView() {
         {!claude && !codexBrowser && !pollingLogin && !agBrowser && browserError ? <StatusNotice text={browserError} icon="exclamationmark.circle.fill" color="systemRed" /> : null}
         {/* While deletion refreshes, keep the current rows visible without a native swipe/reorder host.
             The new key prevents the previous host from carrying its open swipe state into the new list. */}
-        {loginRows && !officialRemovalActive ? <ForEach key={`official:${officialSwipeRevision}`} data={loginRows} editActions="move" builder={loginRow} />
+        {loginRows && !officialRemovalActive ? <ForEach key={`official:${officialSwipeRevision}${privacy ? ":private" : ""}`} data={loginRows} editActions="move" builder={loginRow} />
           : sortedLogins.map(loginRow)}
         {!loginRows && !officialRemovalActive && logins.length > 1 ? <NavigationLink destination={<AccountOrderPage key="official" source="official" onSaved={() => { setAccounts(cachedAccounts()); setLogins(sortAccounts(officialAccounts(), "official")) }} />}>
           <Text>账号排序</Text>
@@ -1441,7 +1460,7 @@ function SettingsView() {
       </Section> : null}
 
       {source !== "official" ? <Section header={<HStack frame={{ maxWidth: "infinity" }}><Text>目前账号</Text><Spacer />{remoteRows && visible.length > 1 ? <EditButton /> : null}</HStack>}>
-        {remoteRows ? <ForEach key={`${source}:${listScope}`} data={remoteRows} editActions="move" builder={remoteRow} /> : visible.map(remoteRow)}
+        {remoteRows ? <ForEach key={`${source}:${listScope}${privacy ? ":private" : ""}`} data={remoteRows} editActions="move" builder={remoteRow} /> : visible.map(remoteRow)}
         {!remoteRows && visible.length > 1 ? <NavigationLink destination={<AccountOrderPage key={source} source={source} expectedScope={listScope} onSaved={() => { if (getSource() === source && accountScope(source) === listScope) setAccounts(cachedAccounts()) }} />}>
           <Text>账号排序</Text>
         </NavigationLink> : null}

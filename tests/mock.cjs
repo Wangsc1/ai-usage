@@ -949,7 +949,9 @@ async function main() {
   const buttonTitle=x=>x?.props?.title??x?.props?.children?.props?.title
   const manualRefresh=ui=>ui.find(n=>n?.type==='Form'&&n.props.navigationTitle==='AI 用量').props.refreshable()
   let ui=render()
-  assert.ok(!ui.some(x=>x.type==='Toggle'))
+  const toggles=ui.filter(x=>x.type==='Toggle')
+  assert.equal(toggles.length,1);assert.equal(toggles[0].props.children.props.title,'隐私模式')
+  assert.ok(!expand(ui.find(x=>x.type==='Form'&&x.props.navigationTitle==='AI 用量').props.children).some(x=>x?.type==='Toggle'),'no account toggles on home')
   assert.ok(ui.some(x=>x.type==='Section'&&expand(x.props.header).includes('目前账号')))
   assert.ok(!ui.some(x=>x.type==='Section'&&x.props.header?.props?.children==='小组件账号（最多4个）'))
   assert.deepEqual(linesIn(ui).slice(0,2).map(l=>[l.icon,l.name]),[['codex','匿名0'],['codex','匿名1']]);assert.ok(!ui.some(x=>typeof x==='string'&&/^\d+\. Codex/.test(x)),'text brand label replaced by icon')
