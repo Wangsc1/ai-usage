@@ -224,6 +224,14 @@ function fmtDashboardCredits(value: number | null | undefined): string {
   if (value > 0 && value < 0.01) return "<0.01"
   return value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
+function workBuddyStatus(acc: Account) {
+  if (!isGlobalWorkBuddy(acc)) return "积分未可靠提供"
+  const c = acc.credits
+  if (c?.error || acc.readError) return "积分查询失败"
+  if (c?.status === "empty") return "未返回积分资源包"
+  if (c?.status === "partial") return "积分明细不完整"
+  return "暂未读取积分"
+}
 function AccountDashboardMeta({ acc }: { acc?: Account }) {
   const exhausted = isAccountExhausted(acc)
   if (acc?.provider === "workbuddy") {
@@ -235,7 +243,7 @@ function AccountDashboardMeta({ acc }: { acc?: Account }) {
     return c ? <VStack alignment="leading" spacing={5}>
       <HStack spacing={6}>
         <Text font={13} fontWeight="semibold" monospacedDigit foregroundStyle={exhausted ? SUB : FG} lineLimit={1}>
-          {`剩余积分 ${c.reliable ? fmtDashboardCredits(c.remaining) : "未提供"}`}
+          {!c.reliable && isGlobalWorkBuddy(acc) ? workBuddyStatus(acc) : `剩余积分 ${c.reliable ? fmtDashboardCredits(c.remaining) : "未提供"}`}
         </Text>
         <Spacer />
         {!isGlobalWorkBuddy(acc) ? <Pill text={checkin} color={checkedIn ? GREEN : SUB} bg={checkedIn ? GREEN_PILL_BG : MUTED_PILL_BG} /> : null}
@@ -299,7 +307,10 @@ function maskedHomeName(value: string) {
   return first + "****" + last + (at > 0 ? value.slice(at) : "")
 }
 function AccountHeaderLine({ provider, name, fixed = false, alias = "", acc, privacy = false }: { provider: string; name: string; fixed?: boolean; alias?: string; acc?: Account; privacy?: boolean }) {
-  const label = privacy && alias && (alias === name || alias.includes("@")) ? maskedHomeName(alias) : alias || accountPlan(acc)
+  const region = provider === "workbuddy" ? (acc && isGlobalWorkBuddy(acc) ? "INTL" : "CN") : ""
+  const custom = privacy && alias && (alias === name || alias.includes("@")) ? maskedHomeName(alias) : alias
+  const label = region || custom || accountPlan(acc)
+  const extra = region && custom && !/^(?:cn|intl)$/i.test(custom.trim()) ? custom : ""
   const count = acc?.resetCredits
   const showReset = typeof count === "number" && Number.isFinite(count) && count > 0
   const unavailable = !!acc && acc.enabled && !acc.available
@@ -310,9 +321,10 @@ function AccountHeaderLine({ provider, name, fixed = false, alias = "", acc, pri
     </ZStack>
     <VStack alignment="leading" spacing={3}>
       <HStack spacing={6}>
-        <Text font={15} fontWeight="semibold" foregroundStyle={muted ? SUB : FG} lineLimit={1} minScaleFactor={1} layoutPriority={1}>{providerWord(provider, acc)}</Text>
+        <Text font={15} fontWeight="semibold" foregroundStyle={muted ? SUB : FG} lineLimit={1} minScaleFactor={1} layoutPriority={1}>{region ? "WorkBuddy" : providerWord(provider, acc)}</Text>
         {label ? <Text font={11} fontWeight="medium" foregroundStyle={ACCENT} lineLimit={1} minScaleFactor={0.75}
           padding={{ horizontal: 6, vertical: 2 }} background={<RoundedRectangle cornerRadius={6} fill={PILL_BG} />}>{label}</Text> : null}
+        {extra ? <Text font={11} foregroundStyle={SUB} lineLimit={1} minScaleFactor={0.75}>{extra}</Text> : null}
       </HStack>
       <Text font={12} foregroundStyle={muted ? SUB : FG} fixedSize={fixed ? { horizontal: false, vertical: true } : undefined} lineLimit={fixed ? undefined : 2} minScaleFactor={0.78}>{privacy ? maskedHomeName(name) : name}</Text>
     </VStack>
@@ -434,7 +446,7 @@ function AccountOrderPage({ source, onSaved, expectedScope }: { source: DataSour
                 fill={active.value?.id === a.id ? "tertiarySystemFill" : "secondarySystemGroupedBackground"} />)
               .contentShape({ kind: "dragPreview", shape: { type: "rect", cornerRadius: 12 } })}
           >
-            <AccountLine provider={a.provider} name={a.provider === "workbuddy" ? `${workBuddyTitle(a)} · ${a.name}` : a.name} />
+            <AccountLine provider={a.provider} name={a.provider === "workbuddy" ? `WorkBuddy ${isGlobalWorkBuddy(a) ? "INTL" : "CN"} · ${a.name}` : a.name} />
             <Spacer />
             <Image systemName="line.3.horizontal" antialiased interpolation="high" font={13} foregroundStyle={SUB} />
           </HStack>}
@@ -630,12 +642,13 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
             <Text font={13} foregroundStyle={SUB}>{c?.reliable ? "剩余积分" : "积分状态"}</Text>
             <Spacer />
             <Text font={c?.reliable ? 20 : 14} fontWeight={c?.reliable ? "bold" : "medium"} monospacedDigit foregroundStyle={c?.reliable ? (exhausted ? SUB : FG) : SUB}>
-              {c?.reliable ? fmtDashboardCredits(c.remaining) : "积分未可靠提供"}
+              {c?.reliable ? fmtDashboardCredits(c.remaining) : workBuddyStatus(account)}
             </Text>
           </HStack>
           {totalPct != null ? <MiniQuotaBar remaining={totalPct} count={20} height={5} muted={exhausted} /> : null}
         </VStack>
-        <DetailKV label="积分消耗" value={fmtWorkBuddyUsed(c?.used, c?.capacity)} mono />
+        {!isGlobalWorkBuddy(account) || c?.capacity != null ? <DetailKV label="积分消耗" value={fmtWorkBuddyUsed(c?.used, c?.capacity)} mono /> : null}
+        {c?.summaryNote && !err ? <Text font={12} foregroundStyle={SUB}>{c.summaryNote}</Text> : null}
         {!isGlobalWorkBuddy(account) ? <HStack spacing={8}>
           <Text font={13} foregroundStyle={SUB}>签到状态</Text>
           <Spacer />

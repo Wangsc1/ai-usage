@@ -221,6 +221,8 @@ async function internationalCases(){
  const key='ai_usage_workbuddy_global_cli_v1',id='workbuddy:global:cli:shared',host='https://www.workbuddy.ai'
  let domain='www.workbuddy.ai',loginURL=host+'/login?state=global-flow',uid='shared',pending=true,profiles=0,refreshes=0,denied=false
  const valid=()=>true
+ const summaryPath='/billing/meter/get-user-resource-summary'
+ let summary=()=>ok({TotalCredits:'472.75'}),resourceOverride
  const globalHandler=async(u,o)=>{
   assert.equal(await o.handleRedirect({url:'https://invalid.test'}),null);assert.ok(u.startsWith(host+'/'))
   const path=u.slice(host.length),h=o.headers;assert.equal(h['X-Product'],'SaaS');assert.equal(h['X-IDE-Type'],'CLI')
@@ -242,9 +244,14 @@ async function internationalCases(){
    refreshes++;assert.equal(h.Authorization,undefined);assert.equal(h['X-Auth-Refresh-Source'],'plugin');assert.equal(h['X-Refresh-Token'],'INT-REFRESH');assert.equal(o.body,'{}')
    return ok({accessToken:'INT-NEW',refreshToken:'INT-ROTATED',domain,expiresIn:7200})
   }
+  if(path===summaryPath){
+   assert.equal(h.Authorization,refreshes?'Bearer INT-NEW':'Bearer INT-ACCESS');assert.equal(h.Origin,host)
+   assert.equal(o.body,'{}');assert.equal(o.method,'POST');assert.equal(o.timeout,4);return summary()
+  }
   assert.equal(path,'/v2/billing/meter/get-user-resource');assert.equal(h.Origin,host);assert.equal(h.Authorization,refreshes?'Bearer INT-NEW':'Bearer INT-ACCESS')
   const body=JSON.parse(o.body);assert.equal(body.PackageEndTimeRangeBegin,new Date(now).toISOString().slice(0,19).replace('T',' '));assert.equal(body.ProductCode,'p_tcaca')
   if(denied){denied=false;return response(401,{})}
+  if(resourceOverride)return resourceOverride()
   return resource([pkg(1,{PackageEndTime:'2030-01-02T03:04:05Z'}),pkg(2,{CapacityType:4,SlicePeriodUsageDetails:[{SlicePeriodCapacitySizePrecise:'100',SlicePeriodCapacityRemainPrecise:'60.25'}]})])
  }
  handler=globalHandler
@@ -259,7 +266,11 @@ async function internationalCases(){
  const cnAccount=api.managementAccounts().find(x=>x.id===cn.id)
  for(const [acc,title] of [[cnAccount,'WorkBuddy国内'],[a,'WorkBuddy国际']]){
   const header=walk(app.AccountHeaderLine({provider:acc.provider,name:acc.name,alias:'Custom',acc}))
-  assert.ok(header.includes(title)&&header.includes('Custom'))
+  assert.ok(header.includes('WorkBuddy')&&!header.includes(title)&&header.includes('Custom')&&header.includes(acc===a?'INTL':'CN'))
+  const regional=walk(app.AccountHeaderLine({provider:acc.provider,name:acc.name,alias:acc===a?'':'CN',acc,privacy:true}))
+  const tag=regional.find(n=>n?.type==='Text'&&n.props.children===(acc===a?'INTL':'CN'))
+  assert.equal(regional.filter(x=>x===(acc===a?'INTL':'CN')).length,1);assert.ok(regional.includes('WorkBuddy')&&!regional.includes(title))
+  assert.ok(tag);assert.equal(tag.props.font,11);assert.ok(tag.props.background);assert.ok(!regional.includes(acc.name))
   states=[];hook=0;const detail=walk(app.WidgetNamePage({account:acc,source:'official',onSaved(){}}))
   assert.ok(detail.includes(title));assert.equal(detail.includes('签到状态'),acc===cnAccount)
  }
@@ -287,6 +298,22 @@ async function internationalCases(){
  picker.props.onChanged('workbuddy-global');await button(render(),'添加账号').props.action();await button(render(),'点击登录').props.action()
  assert.equal(loadedURL,loginURL);assert.equal(api.managementAccounts()[0].credits.remaining,472.75);assert.equal(kc.has(KEY),false)
  assert.ok(calls.every(({u})=>u.startsWith(host+'/')&&!/checkin|trial|payment/.test(u)))
+ const display=acc=>walk(app.AccountDashboardMeta({acc})).filter(x=>typeof x==='string').join(' ')
+ const read=async()=>{const result=await api.refreshAccount(id,'official');assert.equal(result.error,null);return result.account}
+ resourceOverride=()=>resource(null,0);summary=()=>ok({TotalCredits:'167.256'})
+ const full=await read();assert.equal(full.credits.remaining,167.256);assert.equal(full.credits.capacity,null);assert.equal(full.credits.used,null)
+ assert.match(display(full),/剩余积分 167.26/);assert.ok(walk(widget.CreditsRows({acc:full})).includes('剩余积分 167.26'))
+ summary=()=>ok({TotalCredits:0});const zero=await read();assert.equal(zero.credits.remaining,0);assert.equal(zero.credits.reliable,true);assert.match(display(zero),/剩余积分 0.00/)
+ resourceOverride=()=>resource([pkg(3)]);summary=()=>response(403,{code:1001,msg:'private'})
+ const fromPackages=await read();assert.equal(fromPackages.credits.remaining,412.5);assert.equal(fromPackages.credits.reliable,true)
+ const keyCache='ai_usage_official_cache_v1';store.delete(keyCache);resourceOverride=()=>resource([],0)
+ const empty=await read();assert.equal(empty.credits.remaining,null);assert.equal(empty.credits.reliable,false);assert.equal(display(empty),'未返回积分资源包')
+ assert.match(empty.credits.summaryNote,/HTTP 403/);assert.doesNotMatch(JSON.stringify(empty),/private/)
+ summary=()=>ok({TotalCredits:''});resourceOverride=()=>resource([pkg(1,{CapacityRemainPrecise:null})])
+ const partial=await read();assert.match(display(partial),/积分明细不完整/);assert.equal(partial.credits.reliable,false)
+ summary=()=>ok({TotalCredits:'300.25'});const corrected=await read();assert.equal(corrected.credits.remaining,300.25);assert.equal(corrected.credits.capacity,null)
+ assert.ok(calls.filter(({u})=>u.endsWith(summaryPath)).length>=6);assert.ok(calls.every(({u})=>u.startsWith(host+'/')&&!/checkin|trial|payment/.test(u)))
+ console.log('PASS INTL summary: no packages, numeric and zero balance, inconsistent packages, missing summary, denied read, no guessed zero or total')
  reset();console.log('PASS WorkBuddy International: same UID isolated, identity-pending without token replay, region and cookie boundaries, precise credits, UTC, refresh, no checkin or trial, independent logout')
 }
 async function main(){

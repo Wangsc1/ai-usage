@@ -168,6 +168,10 @@ Claude 使用官方 OAuth 权限组合，包含资料、订阅推理、Claude Co
 2. 在 [WorkBuddy 国际站](https://www.workbuddy.ai/) 使用个人账号登录。保存成功后自动返回并刷新。国内账号仍用 **WorkBuddy国内**，无需重新登录。
 3. 首页和小组件显示国际版个人积分，详情页列出资源包和可确认的有效期。服务未注明时区的国际版日期显示为未提供，不假定为北京时间。国际账号不查询国内签到，不领取试用、奖励或执行付费操作。
 
+首页账号列表统一显示 **WorkBuddy**，右侧绿色标签用 `CN` 和 `INTL` 区分国内与国际。添加账号时仍分别选择「WorkBuddy国内」和「WorkBuddy国际」。
+
+国际版读取[官网个人中心](https://www.workbuddy.ai/profile/plans-usage)的剩余积分汇总 `TotalCredits`，不把它当成资源包总容量。若汇总不可读，则使用可核实的完整资源包数据。两者不一致时以汇总为准，不推算消耗比例；没有有效数据时，详情页区分资源包为空、明细不完整与查询失败，不补零。
+
 两个区域的登录凭据、账号标识和积分缓存分开，即使用户 ID 相同也能并存。国际版的登录、续期和积分请求使用 `www.workbuddy.ai`，不会将国内令牌发送到国际站。认证采用客户端私有协议，参考 [Parrot 国际版登录及查询测试](https://github.com/danger-dream/Parrot/blob/c1542f6078872bc515061a3636258af1a2ec76b8/src/tests/test_workbuddy_international_cli.py)，不保证服务端长期兼容。企业身份不支持。
 
 #### 官方账号管理

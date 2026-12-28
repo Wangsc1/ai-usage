@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "2.72"
+export const VERSION = "2.73"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -3171,6 +3171,7 @@ export function isGlobalWorkBuddy(a: Account) {
 export function workBuddyTitle(a: Account) { return isGlobalWorkBuddy(a) ? "WorkBuddy国际" : "WorkBuddy国内" }
 export type WorkBuddyCredits = {
   realm?: "cn" | "global"
+  summaryNote?: string
   checkin?: WorkBuddyCheckin
   remaining: number | null; capacity: number | null; used: number | null; reliable: boolean
   status: string; complete: boolean; fetchedAt: number | null; currentStatus?: string; error?: string
@@ -3189,6 +3190,7 @@ namespace WorkBuddy {
 type Region = "cn" | "global"
 const KEYS = { cn: "ai_usage_workbuddy_cn_cli_v1", global: "ai_usage_workbuddy_global_cli_v1" }
 const GLOBAL = "https://www.workbuddy.ai"
+const SUMMARY = "/billing/meter/get-user-resource-summary"
 function region(id: string): Region { return id.startsWith("workbuddy:global:cli:") ? "global" : "cn" }
 function accountID(area: Region, uid: string) { return `workbuddy:${area}:cli:${encodeURIComponent(uid)}` }
 const AUTH = "https://copilot.tencent.com"
@@ -3265,11 +3267,12 @@ function active(d: Login, valid: () => boolean) {
 // Scripting fetch docs: handleRedirect returns null to prevent redirects; cookies are NOT shared automatically.
 async function wire(area: Region, path: string, method: string, h: Record<string, string>, body?: any, d?: Login, pending = false): Promise<any> {
   const base = area === "global" ? GLOBAL : path.startsWith("/v2/billing/") ? BILLING : AUTH
+  if (path === SUMMARY && area !== "global") throw new WBError("WorkBuddy积分汇总区域不符")
   if (d && d.region !== area) throw new WBError("WorkBuddy登录区域不符")
   if (d?.cancelled) throw new WBError("WorkBuddy登录已取消")
   let r: any
   try {
-    r = await fetch(base + path, { method, headers: h, ...(body === undefined ? {} : { body: JSON.stringify(body) }), timeout: 20,
+    r = await fetch(base + path, { method, headers: h, ...(body === undefined ? {} : { body: JSON.stringify(body) }), timeout: path === SUMMARY ? 4 : 20,
       handleRedirect: async () => null, ...(d?.controller ? { signal: d.controller.signal } : {}) })
   } catch { throw new WBError(d?.cancelled ? "WorkBuddy登录已取消" : "WorkBuddy网络请求失败，请重试") }
   if (d?.cancelled) throw new WBError("WorkBuddy登录已取消")
@@ -3393,6 +3396,18 @@ function globalTime(v: any): string | null {
   if (typeof v === "number" || typeof v === "string" && /^\d+$/.test(v)) return epoch(v)
   return typeof v === "string" && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(v.trim()) ? cnTime(v) : null
 }
+// International Plans & Usage treats TotalCredits as the balance, not the package capacity.
+async function globalSummary(c: Credential): Promise<{ remaining: number | null; note?: string }> {
+  try {
+    const result = await wire("global", SUMMARY, "POST", headers("global", c), {})
+    const remaining = number(result.TotalCredits)
+    if (remaining != null) return { remaining }
+    return { remaining: null, note: "官网汇总未返回有效剩余积分" }
+  } catch (e) {
+    const status = e instanceof WBError ? e.message.match(/(?:HTTP|code) \d+/)?.[0] : undefined
+    return { remaining: null, note: status ? `官网汇总查询失败（${status}）` : "官网汇总暂时不可用" }
+  }
+}
 function normalize(p: any, area: Region) {
   const international = area === "global", date = international ? globalTime : cnTime
   const expiresAt = date(p.PackageEndTime) ?? date(p.EndTime) ?? epoch(p.DeductionEndTime) ?? (international ? globalTime(p.ExpiredTime) : null)
@@ -3454,7 +3469,18 @@ export async function read(c: Credential, observed?: (value: unknown) => void): 
     const sum = (k: "remaining" | "capacity" | "used") => packages.length && packages.every(p => p[k] != null) ? packages.reduce((n,p) => n + p[k]!, 0) : null
     const reliable = packages.length > 0 && packages.every(p => p.reliable) && number(sum("remaining")) != null
     const credits: WorkBuddyCredits = { remaining: sum("remaining"), capacity: sum("capacity"), used: sum("used"), reliable, status: packages.length ? reliable ? "known" : "partial" : "empty", complete, fetchedAt: Date.now(), packages: packages.map(({ reliable, ...p }) => p) }
-    if (area === "cn") {
+    if (area === "global") {
+      if (!same(token)) return null
+      const summary = await globalSummary(token)
+      if (!same(token)) return null
+      if (summary.remaining != null) {
+        const matched = reliable && credits.remaining != null && Math.abs(credits.remaining - summary.remaining) <= 0.000001
+        return make({ ...credits, remaining: summary.remaining, reliable: true, status: "known", fetchedAt: Date.now(),
+          ...(matched ? {} : { capacity: null, used: null, complete: false,
+            summaryNote: packages.length ? "剩余积分来自官网汇总，资源包明细与汇总未完全匹配" : "剩余积分来自官网汇总，未返回资源包明细" }) })
+      }
+      if (!reliable) credits.summaryNote = summary.note
+    } else {
       // Read-only upstream queries. Never call checkin, claim_trial, payment or refresh-status actions.
       const started = Date.now()
       try {
@@ -3470,7 +3496,10 @@ export async function read(c: Credential, observed?: (value: unknown) => void): 
     }
     if (!same(token)) return null
     const previous = officialCached()?.accounts.find(a => a.id === c.id)?.credits
-    if (!reliable && previous?.reliable) return make({ ...previous, checkin: credits.checkin, currentStatus: credits.status, error: `本次${credits.status}，显示此前快照` }, "WorkBuddy本次积分未可靠提供")
+    if (!reliable && previous?.reliable) {
+      const message = area === "global" ? `${credits.summaryNote}，显示此前快照` : `本次${credits.status}，显示此前快照`
+      return make({ ...previous, checkin: credits.checkin, currentStatus: credits.status, error: message }, message)
+    }
     return make(credits)
   } catch (e) {
     if (!credential(c.id)) return null
