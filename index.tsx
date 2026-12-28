@@ -291,8 +291,10 @@ function maskedHomeName(value: string) {
   if (!value || value === "邮箱未提供" || /^账号 \d+（邮箱未提供）$/.test(value)) return value
   const at = value.lastIndexOf("@")
   const chars = Array.from(at > 0 ? value.slice(0, at) : value)
-  const keep = chars.length > 1 ? Math.max(1, chars.length - 4) : 0
-  return chars.slice(0, keep).join("") + "****" + (at > 0 ? value.slice(at) : "")
+  const keep = chars.length >= 6 ? 2 : 1
+  const first = chars.length > 1 ? chars.slice(0, keep).join("") : ""
+  const last = chars.length > 2 ? chars.slice(-keep).join("") : ""
+  return first + "****" + last + (at > 0 ? value.slice(at) : "")
 }
 function AccountHeaderLine({ provider, name, fixed = false, alias = "", acc, privacy = false }: { provider: string; name: string; fixed?: boolean; alias?: string; acc?: Account; privacy?: boolean }) {
   const label = privacy && alias && (alias === name || alias.includes("@")) ? maskedHomeName(alias) : alias || accountPlan(acc)
@@ -1313,7 +1315,7 @@ function SettingsView() {
           setPrivacy(enabled)
           setPrivacySaveFailed(!saveHomePrivacy(enabled))
         }}>
-          <SettingControlLabel icon="eye.slash.fill" title="隐私模式" subtitle="隐藏首页邮箱前缀和用户名的末尾" fgColor={ACCENT} bgColor={SOFT_BG.blue} />
+          <SettingControlLabel icon="eye.slash.fill" title="隐私模式" subtitle="遮挡邮箱前缀和用户名的中间字符" fgColor={ACCENT} bgColor={SOFT_BG.blue} />
         </Toggle>
         {privacySaveFailed ? <Text font={12} foregroundStyle={ORANGE}>设置未保存，仅本次生效</Text> : null}
       </Section>

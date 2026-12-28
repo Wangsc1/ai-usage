@@ -17,7 +17,7 @@ const context=vm.createContext({console,Date:Clock,Map,Set,Math,Promise,
  WebViewController:class{constructor(o){assert.equal(o.ephemeral,true)}loadURL(){return Promise.resolve(true)}present(){return new Promise(r=>closeBrowser=r)}dismiss(){closeBrowser?.()}dispose(){disposed++}},
  fetch:async(u,o)=>{calls.push({u,o});if(!handler)throw Error('unmocked request');return handler(u,o)}
 })
-function load(name){if(modules[name])return modules[name].exports;let s=fs.readFileSync(path.join(root,name),'utf8');if(name==='index.tsx')s=s.replace(/\nrun\(\)\s*$/,'\nexport { SettingsView, AccountLine, AccountCacheSections, WidgetNamePage, AccountOrderPage, run as runApp }');if(name==='widget.tsx')s=s.replace(/\nrun\(\)\s*$/,'\nexport { Root, ProviderIcon, run as runWidget }');const out=ts.transpileModule(s,{fileName:name,compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,jsxImportSource:'scripting'},reportDiagnostics:true});assert.equal(out.diagnostics.filter(d=>d.category===ts.DiagnosticCategory.Error).length,0,name);const m=modules[name]={exports:{}};const jsx=(type,props,key)=>({type,props,key});const req=n=>n==='scripting'?scripting:n==='scripting/jsx-runtime'?{jsx,jsxs:jsx,Fragment:'Fragment'}:load(n.slice(2)+(fs.existsSync(path.join(root,n.slice(2)+'.tsx'))?'.tsx':'.ts'));vm.runInContext(`(function(require,module,exports){${out.outputText}\n})`,context)(req,m,m.exports);return m.exports}
+function load(name){if(modules[name])return modules[name].exports;let s=fs.readFileSync(path.join(root,name),'utf8');if(name==='index.tsx')s=s.replace(/\nrun\(\)\s*$/,'\nexport { maskedHomeName, SettingsView, AccountLine, AccountCacheSections, WidgetNamePage, AccountOrderPage, run as runApp }');if(name==='widget.tsx')s=s.replace(/\nrun\(\)\s*$/,'\nexport { Root, ProviderIcon, run as runWidget }');const out=ts.transpileModule(s,{fileName:name,compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,jsxImportSource:'scripting'},reportDiagnostics:true});assert.equal(out.diagnostics.filter(d=>d.category===ts.DiagnosticCategory.Error).length,0,name);const m=modules[name]={exports:{}};const jsx=(type,props,key)=>({type,props,key});const req=n=>n==='scripting'?scripting:n==='scripting/jsx-runtime'?{jsx,jsxs:jsx,Fragment:'Fragment'}:load(n.slice(2)+(fs.existsSync(path.join(root,n.slice(2)+'.tsx'))?'.tsx':'.ts'));vm.runInContext(`(function(require,module,exports){${out.outputText}\n})`,context)(req,m,m.exports);return m.exports}
 const api=load('api.ts'),initialApp=load('index.tsx'),widget=load('widget.tsx'),KEY='ai_usage_antigravity_oauth_v1'
 const resp=(status,b={})=>({status,json:async()=>b}),ok=b=>resp(200,b),flush=async(n=40)=>{while(n--)await Promise.resolve()}
 const creds=()=>JSON.parse(kc.get(KEY)||'[]'),credential=()=>creds()[0]
@@ -58,6 +58,7 @@ function network(s){return async(u,o={})=>{
  throw Error('unexpected fixture URL '+u)
 }}
 async function main(){
+ for(const [name,expected] of [['甲乙丙','甲****丙'],['abcde@example.test','a****e@example.test'],['ab🙂def','ab****ef'],['longusername','lo****me'],['邮箱未提供','邮箱未提供']])assert.equal(app.maskedHomeName(name),expected)
  for(const s of ['official','parrot','sub2api']){
   const accounts=seed(s),names=['example@domain.test','sample7','阿明','a@test.invalid']
   accounts.forEach((a,i)=>a.name=names[i]);store.set(cacheKey(s),usage(accounts))
@@ -69,7 +70,7 @@ async function main(){
   privacy(tree).onChanged(true);tree=render()
   const check=tree=>{
    assert.equal(privacy(tree).value,true);assert.ok(names.every(n=>!tree.includes(n)),s)
-   for(const text of ['exa****@domain.test','sam****','阿****','****@test.invalid'])assert.ok(tree.includes(text),s+' '+text)
+   for(const text of ['ex****le@domain.test','sa****e7','阿****','****@test.invalid'])assert.ok(tree.includes(text),s+' '+text)
   }
   check(tree);assert.equal(hash(widget.Root({data:usage(accounts),error:null})),before)
   const link=tree.find(n=>n?.type==='NavigationLink'&&n.props.destination?.props?.account?.id===accounts[0].id)
