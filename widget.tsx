@@ -1,5 +1,5 @@
 import { Button, Gauge, HStack, VStack, ZStack, Text, Spacer, Image, SVG, RoundedRectangle, Rectangle, GeometryReader, Widget, VirtualNode, modifiers } from "scripting"
-import { staleQuotaLabel, cacheTokens, cacheRateText, tide, quotaTone, quotaSegment, accountPlan, isWeeklyOnly, quotaForecast, forecastText, visibleAccounts, cachedLocalWidgetProjection, cachedWidgetUsage, loadUsage, getSource, refreshWidgetForecasts, LoadResult, Account, QuotaWindow, UsageData, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd, widgetAccounts, getRefreshMinutes, getWidgetName, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyCheckin, workBuddyBrandImage, antigravityBrandImage, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, openDesignIcon, DEEPSEEK_SVG } from "./api"
+import { staleQuotaLabel, cacheTokens, cacheRateText, tide, quotaTone, quotaSegment, accountPlan, isWeeklyOnly, quotaForecast, unusedWeek, weeklyForecastLabel, visibleAccounts, cachedLocalWidgetProjection, cachedWidgetUsage, loadUsage, getSource, refreshWidgetForecasts, LoadResult, Account, QuotaWindow, UsageData, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd, widgetAccounts, getRefreshMinutes, getWidgetName, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyCheckin, workBuddyBrandImage, antigravityBrandImage, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, openDesignIcon, DEEPSEEK_SVG } from "./api"
 
 import { RefreshUsageIntent } from "./app_intents"
 
@@ -164,19 +164,12 @@ function RefreshTime({ data }: { data: UsageData }) {
 // At 3× the last statistics digits end 5 pixels below the compact forecast.
 const FORECAST_BASELINE = 5 / 3
 type Win = { provider: string; compactDual?: { bar: number; gap: number; lineHeight: number }; muted?: boolean; label: string; w: QuotaWindow; fmt: (iso: string | null) => string; prediction?: { text: string; height: number } }
-function unusedWeek(a: Account) {
-  return !a.readError && a.provider !== "opendesign" && a.provider !== "workbuddy" && a.provider !== "deepseek" &&
-    a.sevenDay?.remainingPercent === 100 && (a.sevenDay.usedPercent == null || a.sevenDay.usedPercent === 0)
-}
 // Reserve the same two-window height even when the week has no forecast. Keep the title fixed.
 function quotaRows(a: Account, render: (w: Win) => VirtualNode, rowHeight: number, gap: number, scale?: Scale, alignForecast = false, extra = 0) {
   const muted = isQuotaExhausted(a)
   const week: Win = { provider: a.provider, label: "7d", w: a.sevenDay, muted, fmt: fmtResetDays }
   const height = 2 * rowHeight + gap
-  const forecast = quotaForecast(a)
-  // Only home-screen widgets show the placeholder for an unused week.
-  const reserve = (!scale || scale.quotaFont != null) && unusedWeek(a)
-  const text = forecast ? forecastText(forecast) : reserve ? "周额度预估 --" : undefined
+  const text = weeklyForecastLabel(a, !scale || scale.quotaFont != null)
   if (!isWeeklyOnly(a)) {
     const five: Win = { provider: a.provider, label: "5h", w: a.fiveHour, muted, fmt: fmtReset }
     if (!text) return [render(five), render(week)]

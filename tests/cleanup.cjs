@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '2.66')
+assert.equal(api.VERSION, '2.67')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 for (const provider of ['openai', 'codex', 'claude', 'deepseek', 'opendesign', 'antigravity', 'workbuddy']) {
   for (const muted of [false, true]) {
@@ -108,6 +108,18 @@ for (const weekly of [false,true]) {
   }
   assert.equal(predicted.children[1].props.children,'周额度预估 931.0M · $833.95')
   assert.equal(row({fiveHour:f}).children[1],null) // old cached projections
+  const fresh = {...a, sevenDay:{...w,usedPercent:0,remainingPercent:100}, forecasts:{sevenDay:f}}
+  const homeLine = acc => JSON.parse(current.snapshot(app.AccountDashboardMeta({acc}))).props.children[1]
+  for (const provider of ['openai','codex','claude','antigravity']) {
+    const line=homeLine({...fresh,provider})
+    assert.equal(line.props.children,'周额度预估 --')
+    assert.deepEqual({...line.props,children:null},{...predicted.children[1].props,children:null})
+  }
+  assert.equal(homeLine({...fresh,sevenDay:{...fresh.sevenDay,usedPercent:null}}).props.children,'周额度预估 --')
+  assert.equal(homeLine({...fresh,readError:'offline'}),null)
+  assert.equal(homeLine({...fresh,sevenDay:{...fresh.sevenDay,usedPercent:0.1}}),null)
+  assert.equal(homeLine({...fresh,provider:'opendesign'}),null)
+  assert.ok(!detailText(fresh).includes('周额度预估 --'))
   const blocks = forecasts => {
     const tree=JSON.parse(current.snapshot(app.AccountCacheSections({account:{...a,forecasts}})))
     const section=tree.props.children.find(n=>n?.type==='Section' && n.props.header?.props.children==='额度窗口')
@@ -430,7 +442,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 2.66 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 2.67 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')
