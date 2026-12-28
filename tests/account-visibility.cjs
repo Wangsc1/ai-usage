@@ -58,7 +58,7 @@ function network(s){return async(u,o={})=>{
  throw Error('unexpected fixture URL '+u)
 }}
 async function main(){
- for(const [name,expected] of [['甲乙丙','甲****丙'],['abcde@example.test','a****e@example.test'],['ab🙂def','ab****ef'],['longusername','lo****me'],['邮箱未提供','邮箱未提供']])assert.equal(app.maskedHomeName(name),expected)
+ for(const [name,expected] of [['甲乙丙','甲****丙'],['abcde@example.test','a****e@****.test'],['example@gmail.com','ex****le@****.com'],['example@mail.domain.co.uk','ex****le@****.uk'],['test@localhost','t****t@****'],['ab🙂def','ab****ef'],['longusername','lo****me'],['邮箱未提供','邮箱未提供']])assert.equal(app.maskedHomeName(name),expected)
  for(const s of ['official','parrot','sub2api']){
   const accounts=seed(s),names=['example@domain.test','sample7','阿明','a@test.invalid']
   accounts.forEach((a,i)=>a.name=names[i]);store.set(cacheKey(s),usage(accounts))
@@ -74,7 +74,8 @@ async function main(){
    assert.equal(privacy(tree).value,true);assert.ok(names.every(n=>!tree.includes(n)),s)
    assert.ok(!tree.includes('example')&&tree.includes('ex****le'),s+' email prefix alias must be masked')
    assert.ok(tree.includes('主号'),'independent alias stays visible')
-   for(const text of ['ex****le@domain.test','sa****e7','阿****','****@test.invalid'])assert.ok(tree.includes(text),s+' '+text)
+   assert.ok(!tree.some(x=>typeof x==='string'&&/@(?:domain\.test|test\.invalid)/i.test(x)),s+' original email domains hidden')
+   for(const text of ['ex****le@****.test','sa****e7','阿****','****@****.invalid'])assert.ok(tree.includes(text),s+' '+text)
   }
   check(tree);assert.equal(hash(widget.Root({data:usage(accounts),error:null})),before)
   const link=tree.find(n=>n?.type==='NavigationLink'&&n.props.destination?.props?.account?.id===accounts[0].id)

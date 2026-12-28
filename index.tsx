@@ -304,7 +304,12 @@ function maskedHomeName(value: string) {
   const keep = chars.length >= 6 ? 2 : 1
   const first = chars.length > 1 ? chars.slice(0, keep).join("") : ""
   const last = chars.length > 2 ? chars.slice(-keep).join("") : ""
-  return first + "****" + last + (at > 0 ? value.slice(at) : "")
+  const masked = first + "****" + last
+  if (at <= 0) return masked
+  const domain = value.slice(at + 1).trim()
+  const dot = domain.lastIndexOf(".")
+  const suffix = dot > 0 && /^\.[^\s.@/]+$/.test(domain.slice(dot)) ? domain.slice(dot) : ""
+  return masked + "@****" + suffix
 }
 function maskedHomeAlias(alias: string, name: string) {
   if (!alias || alias.includes("@")) return maskedHomeName(alias)
@@ -1350,7 +1355,7 @@ function SettingsView() {
           setPrivacy(enabled)
           setPrivacySaveFailed(!saveHomePrivacy(enabled))
         }}>
-          <SettingControlLabel icon="eye.slash.fill" title="隐私模式" subtitle="遮挡邮箱前缀和用户名的中间字符" fgColor={ACCENT} bgColor={SOFT_BG.blue} />
+          <SettingControlLabel icon="eye.slash.fill" title="隐私模式" subtitle="隐藏邮箱域名及账号名中间字符" fgColor={ACCENT} bgColor={SOFT_BG.blue} />
         </Toggle>
         {privacySaveFailed ? <Text font={12} foregroundStyle={ORANGE}>设置未保存，仅本次生效</Text> : null}
       </Section>
