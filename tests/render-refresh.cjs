@@ -74,7 +74,9 @@ async function main() {
     const row = r.render().find(n => n?.type === 'HStack' && n.key === 'official-0')
     assert.ok(row); await row.props.trailingSwipeActions.actions[0].props.action()
     assert.equal(r.counts().reloads, 1, 'local deletion reloads once even when remote read fails')
-    assert.equal(r.counts().requests, count - 1, 'only remaining accounts are requested; last-account removal still reloads')
+    assert.equal(r.counts().requests, 0, 'removal never fetches other accounts or stats')
+    assert.equal(r.api.cachedLocalWidgetProjection().data.accounts.length, count-1)
+    assert.equal(r.render().find(n => n?.type === 'Button' && n.props.title === '添加账号').props.disabled, false)
     assert.ok(!r.api.officialAccounts().some(a => a.id === 'official-0'))
   }
   const r = runtime(2)

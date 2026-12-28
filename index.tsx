@@ -1244,7 +1244,8 @@ function SettingsView() {
             setOfficialRemovalActive(true)
             setLogins(officialAccounts())
             setAccounts(cachedAccounts())
-            if (!await test()) await Widget.reloadAll()
+            requestLocalWidgetProjection("official")
+            await Widget.reloadAll()
           } catch { /* local removal failure leaves the row in place */ }
           finally {
             officialRemoval.pending = false

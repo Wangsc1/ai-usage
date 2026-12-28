@@ -139,8 +139,25 @@ async function main(){
  }
  console.log('PASS source+deployment isolation, unchanged config retention/changed config cleanup, GET-only refresh and stale fallback retain hiding/full cache; late list response cannot revive hidden rows; old rows/restore/move/details and ABA configuration responses rejected')
  // Official left-swipe still logs out only that local account; not a hidden record.
- const accounts=seed('official',2);localReloads();handler=async(u,o)=>u.endsWith(':loadCodeAssist')?ok({cloudaicompanionProject:'fixture'}):u.endsWith(':retrieveUserQuotaSummary')?ok({groups:[]}):(()=>{throw Error('offline stats')})();const tree=render();await swipes(tree)[0].props.trailingSwipeActions.actions[0].props.action();assert.deepEqual(ids(api.officialAccounts()),[accounts[1].id]);assert.deepEqual(Array.from(api.hiddenAccountIds('official')),[]);assert.deepEqual(ids(api.cachedAccounts()),[accounts[1].id]);console.log('PASS actual official destructive swipe retains local logout, other credentials/cache survive; never converts official removal to hiding')
- // Reproduce two consecutive official swipes while the first deletion's refresh is held.
+ for(const count of [1,2]){
+  const accounts=seed('official',count);localReloads();scripting.Widget.parameter=''
+  api.saveConfig('https://parrot.example','FIXTURE-KEY');api.saveStatisticsSource('parrot')
+  const stamp=store.get(cacheKey('official')).fetchedAt
+  const tree=render();await swipes(tree)[0].props.trailingSwipeActions.actions[0].props.action()
+  const remaining=ids(accounts.slice(1))
+  assert.deepEqual(ids(api.officialAccounts()),remaining);assert.deepEqual(Array.from(api.hiddenAccountIds('official')),[])
+  assert.deepEqual(ids(api.cachedAccounts()),remaining);assert.equal(api.cachedLocalWidgetProjection().data.fetchedAt,stamp)
+  assert.equal(reloads,1);assert.equal(presentations.length,7);assert.equal(calls.length,0,'neither deletion nor widget reloads fetch quota or stats')
+  assert.equal(button(render(),'添加账号').props.disabled,false)
+  if(count===1)assert.ok(presentations.every(p=>JSON.stringify(p.tree).includes('账号未配置')))
+  else {
+   const before=calls.length;await find(render(),'Form').props.refreshable();assert.ok(calls.length>before,'manual refresh remains live')
+   now+=api.getRefreshMinutes()*60000;assert.equal(api.cachedLocalWidgetProjection(),null)
+   const prior=calls.length;await widget.runWidget();assert.ok(calls.length>prior,'scheduled refresh resumes')
+  }
+ }
+ console.log('PASS official deletion: immediate list, seven cache-only widgets, no requests even with stats configured, last-account empty state, manual and scheduled refresh retained')
+ // Keep the widget reload outstanding to exercise interaction during the removal.
  for(const hasNative of [true,false]){
   const [a,b,c]=seed('official',3);native=hasNative;delete modules['index.tsx'];app=load('index.tsx');localReloads()
   scripting.Widget.reloadAll=async()=>{reloads++}
@@ -151,15 +168,21 @@ async function main(){
   // Failed Keychain removal leaves the same swipe host, account list and refresh count.
   failSave=true;await deleteRow(rows(first)[0])();failSave=false
   assert.deepEqual(rows(render()).map(n=>n.key),[a.id,b.id,c.id]);assert.equal(find(render(),'ForEach')?.key,oldList?.key);assert.equal(calls.length,0);assert.equal(reloads,0)
-  let release;const networkGate=new Promise(r=>release=r)
-  handler=async(u)=>{await networkGate;return u.endsWith(':loadCodeAssist')?ok({cloudaicompanionProject:'fixture'}):ok({groups:[]})}
+  let release;const widgetGate=new Promise(r=>release=r)
+  scripting.Widget.reloadAll=async()=>{reloads++;await widgetGate}
   const deleting=deleteRow(rows(first)[0])()
   await flush();const during=render()
   assert.deepEqual(rows(during).map(n=>n.key),[b.id,c.id],'survivors stay visible and in order during refresh')
   assert.equal(find(during,'ForEach'),undefined,'detach native swipe host while deleting')
   assert.deepEqual(swipes(during),[],'no stale red action during refresh')
-  await oldSecond();assert.deepEqual(ids(api.officialAccounts()),[b.id,c.id]);assert.equal(reloads,0)
+  assert.equal(calls.length,0);assert.equal(button(during,'添加账号').props.disabled,false)
+  const picker=during.find(n=>n?.type==='Picker'&&n.props.title==='');assert.equal(picker.props.disabled,false)
+  picker.props.onChanged('deepseek');await button(render(),'添加账号').props.action()
+  assert.ok(render().some(n=>n?.type==='SecureField'&&n.props.title==='DeepSeek凭据'),'add form opens before widget reload finishes')
+  await oldSecond();assert.deepEqual(ids(api.officialAccounts()),[b.id,c.id]);assert.equal(reloads,1)
   release();await deleting
+  assert.ok(render().some(n=>n?.type==='SecureField'&&n.props.title==='DeepSeek凭据'),'late widget completion preserves add flow')
+  render().find(n=>n?.type==='Picker'&&n.props.title==='').props.onChanged('codex')
   const ready=render(),freshList=find(ready,'ForEach');assert.equal(!!freshList,hasNative)
   if(hasNative){assert.notEqual(freshList.key,oldList.key,'remount with a fresh native swipe identity');assert.equal(freshList.props.data,oldList.props.data)}
   const readyRows=rows(ready);assert.deepEqual(readyRows.map(n=>n.key),[b.id,c.id]);assert.equal(swipes(ready).length,2)
@@ -169,7 +192,7 @@ async function main(){
   await deleteRow(readyRows[0])()
   assert.deepEqual(rows(render()).map(n=>n.key),[c.id]);assert.deepEqual(ids(api.cachedAccounts()),[c.id]);assert.equal(swipes(render()).length,1);assert.equal(reloads,2)
  }
- console.log('PASS official consecutive swipes: after local deletion rows stay visible without swipe actions until refresh/reload, remount gets a fresh key, stale callbacks ignored, failed local delete unchanged; native and fallback (not iOS gesture proof)')
+ console.log('PASS official consecutive swipes: add enabled during widget reload; surviving rows visible without stale swipe actions, remount gets a fresh key, stale callbacks ignored, failed local delete unchanged; native and fallback (not iOS gesture proof)')
  // All child entries must stay on the root native stack, never present another modal.
  const shown=[];let exited=0
  scripting.Navigation.present=async options=>{shown.push(options)}
