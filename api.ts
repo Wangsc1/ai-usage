@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "2.73"
+export const VERSION = "2.74"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -3396,12 +3396,36 @@ function globalTime(v: any): string | null {
   if (typeof v === "number" || typeof v === "string" && /^\d+$/.test(v)) return epoch(v)
   return typeof v === "string" && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(v.trim()) ? cnTime(v) : null
 }
+// CreditGroups and Packages describe the same balance at different levels. Never add them together.
+function cycleTotals(rows: unknown, balance: number, grouped: boolean) {
+  if (!Array.isArray(rows) || !rows.length) return
+  const kinds = new Set<string>()
+  let capacity = 0, remaining = 0
+  for (const row of rows) {
+    if (!row || typeof row !== "object") return
+    if (grouped) {
+      if (!["plan_base", "plan_bonus", "addon", "benefit"].includes(row.Kind) || kinds.has(row.Kind)) return
+      kinds.add(row.Kind)
+    }
+    const left = number(row.CycleRemainCapacity), spent = number(row.CycleUsedCapacity), total = number(row.CycleTotalCapacity)
+    if (left == null || (row.CycleUsedCapacity != null && spent == null) || (row.CycleTotalCapacity != null && total == null)) return
+    if (total == null && spent == null) return
+    const size = total ?? left + spent!
+    if (left > size || (spent != null && Math.abs(size - left - spent) > 0.000001)) return
+    capacity += size; remaining += left
+  }
+  if (capacity > 0 && capacity <= Number.MAX_SAFE_INTEGER && balance <= capacity && Math.abs(remaining - balance) <= 0.000001)
+    return { capacity, used: capacity - balance }
+}
 // International Plans & Usage treats TotalCredits as the balance, not the package capacity.
-async function globalSummary(c: Credential): Promise<{ remaining: number | null; note?: string }> {
+async function globalSummary(c: Credential): Promise<{ remaining: number | null; totals?: { capacity: number; used: number }; note?: string }> {
   try {
     const result = await wire("global", SUMMARY, "POST", headers("global", c), {})
     const remaining = number(result.TotalCredits)
-    if (remaining != null) return { remaining }
+    if (remaining != null) {
+      const totals = cycleTotals(result.CreditGroups, remaining, true) ?? cycleTotals(result.Packages, remaining, false)
+      return { remaining, totals }
+    }
     return { remaining: null, note: "官网汇总未返回有效剩余积分" }
   } catch (e) {
     const status = e instanceof WBError ? e.message.match(/(?:HTTP|code) \d+/)?.[0] : undefined
@@ -3475,8 +3499,9 @@ export async function read(c: Credential, observed?: (value: unknown) => void): 
       if (!same(token)) return null
       if (summary.remaining != null) {
         const matched = reliable && credits.remaining != null && Math.abs(credits.remaining - summary.remaining) <= 0.000001
-        return make({ ...credits, remaining: summary.remaining, reliable: true, status: "known", fetchedAt: Date.now(),
-          ...(matched ? {} : { capacity: null, used: null, complete: false,
+        const totals = summary.totals ?? (matched ? { capacity: credits.capacity, used: credits.used } : { capacity: null, used: null })
+        return make({ ...credits, ...totals, remaining: summary.remaining, reliable: true, status: "known", fetchedAt: Date.now(),
+          ...(matched ? {} : { complete: false,
             summaryNote: packages.length ? "剩余积分来自官网汇总，资源包明细与汇总未完全匹配" : "剩余积分来自官网汇总，未返回资源包明细" }) })
       }
       if (!reliable) credits.summaryNote = summary.note

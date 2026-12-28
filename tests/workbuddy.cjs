@@ -303,6 +303,32 @@ async function internationalCases(){
  resourceOverride=()=>resource(null,0);summary=()=>ok({TotalCredits:'167.256'})
  const full=await read();assert.equal(full.credits.remaining,167.256);assert.equal(full.credits.capacity,null);assert.equal(full.credits.used,null)
  assert.match(display(full),/剩余积分 167.26/);assert.ok(walk(widget.CreditsRows({acc:full})).includes('剩余积分 167.26'))
+ const group=(Kind,total,left)=>({Kind,CycleTotalCapacity:String(total),CycleRemainCapacity:String(left),CycleUsedCapacity:String(total-left)})
+ const progress=async(payload,expected)=>{
+  summary=()=>ok(payload);const acc=await read(),c=acc.credits
+  assert.equal(c.capacity,expected);assert.equal(c.used,expected==null?null:expected-c.remaining)
+  const bars=account=>[walk(app.AccountDashboardMeta({acc:account})),walk(app.AccountCacheSections({account,source:'official'}))]
+   .map(tree=>tree.filter(n=>n?.type==='RoundedRectangle'&&n.props.frame?.maxWidth==='infinity').map(n=>[n.props.fill,n.props.frame.height]))
+  const [home,detail]=bars(acc)
+  if(expected==null){assert.equal(home.length,0);assert.equal(detail.length,0);return}
+  assert.equal(home.length,10);assert.equal(detail.length,20)
+  assert.deepEqual([home,detail],bars({...acc,id:cn.id,credits:{...c,realm:'cn'}}))
+  const pct=100*c.remaining/expected
+  for(const [segments,height] of [[home,4],[detail,5]])for(const [i,[fill,h]] of segments.entries()){
+   assert.equal(h,height);assert.deepEqual(fill,api.quotaSegment(i,Math.round(pct/100*segments.length),pct,c.remaining===0))
+  }
+ }
+ const groups=[group('plan_base',100,70),group('plan_bonus',50,10),group('addon',50,20),group('benefit',50,0)]
+ await progress({TotalCredits:'100',CreditGroups:groups,Packages:groups},250)
+ await progress({TotalCredits:0,CreditGroups:[group('plan_base',500,0)]},500)
+ await progress({TotalCredits:'20.25',Packages:[{CycleRemainCapacity:20.25,CycleUsedCapacity:4.75}]},25)
+ await progress({TotalCredits:100,CreditGroups:[group('addon',200,90)],Packages:[group('a',125,100)]},125)
+ await progress({TotalCredits:100,CreditGroups:[group('addon',200,90)]},null)
+ await progress({TotalCredits:100,CreditGroups:[group('addon',100,50),group('addon',100,50)]},null)
+ await progress({TotalCredits:100,CreditGroups:[{...group('addon',200,100),CycleUsedCapacity:45}]},null)
+ await progress({TotalCredits:100,CreditGroups:[{...group('addon',200,100),CycleTotalCapacity:'bad'}]},null)
+ await progress({TotalCredits:100,CreditGroups:[{Kind:'addon',CycleRemainCapacity:100}]},null)
+ console.log('PASS INTL progress: CN-identical 10 and 20 segments, colors, heights, zero, grouped and package totals, no double count or false ratio')
  summary=()=>ok({TotalCredits:0});const zero=await read();assert.equal(zero.credits.remaining,0);assert.equal(zero.credits.reliable,true);assert.match(display(zero),/剩余积分 0.00/)
  resourceOverride=()=>resource([pkg(3)]);summary=()=>response(403,{code:1001,msg:'private'})
  const fromPackages=await read();assert.equal(fromPackages.credits.remaining,412.5);assert.equal(fromPackages.credits.reliable,true)
