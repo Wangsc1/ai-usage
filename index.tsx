@@ -214,7 +214,7 @@ function MiniQuotaBlock({ provider, label, remaining, resetsAt, fmt, muted = fal
       <Text font={11} fontWeight="semibold" monospaced foregroundStyle={SUB} lineLimit={1}>{label}</Text>
       {showReset ? <Text font={10} monospacedDigit foregroundStyle={SUB} minScaleFactor={0.72} lineLimit={1}>{`· ${countdown}`}</Text> : null}
       <Spacer minLength={1} />
-      <Text font={17} fontWeight="bold" monospacedDigit minScaleFactor={0.75} foregroundStyle={quotaTone(remaining, muted)} lineLimit={1}>{fmtPct(remaining, provider)}</Text>
+      <Text font={15} fontWeight="bold" monospacedDigit minScaleFactor={0.75} foregroundStyle={quotaTone(remaining, muted)} lineLimit={1}>{fmtPct(remaining, provider)}</Text>
     </HStack>
     <MiniQuotaBar remaining={remaining} count={14} height={6} muted={muted} />
   </VStack>

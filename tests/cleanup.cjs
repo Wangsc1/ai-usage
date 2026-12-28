@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '2.70')
+assert.equal(api.VERSION, '2.71')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 for (const provider of ['openai', 'codex', 'claude', 'deepseek', 'opendesign', 'opencode', 'antigravity', 'workbuddy']) {
   for (const muted of [false, true]) {
@@ -128,6 +128,15 @@ for (const weekly of [false,true]) {
   const rows=blocks({fiveHour:f,sevenDay:{...f,prompt:10000,output:1000,cache:8000}})
   const keys=weekly?['7 d']:['5 h','7 d']
   assert.deepEqual(rows.map(n=>n.key),[...keys,'weeklyUsage'])
+  const homeWindows = predicted.children[0].props.children.filter(Boolean)
+  assert.equal(homeWindows.length, keys.length)
+  for (const [i, block] of homeWindows.entries()) {
+    const home = block.props.children[0].props.children.at(-1).props
+    const detail = rows[i].props.children[0].props.children[1].props
+    assert.equal(home.font, 15); assert.equal(home.font, detail.font)
+    assert.equal(home.fontWeight, detail.fontWeight); assert.equal(home.monospacedDigit, true)
+    assert.equal(home.children, api.fmtPct(w.remainingPercent))
+  }
   for(const n of rows.slice(0,-1)){
     assert.equal(n.type,'VStack');const bar=n.props.children[1]
     assert.equal(bar.type,'HStack');assert.equal(bar.props.children.length,20)
@@ -454,7 +463,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 2.70 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 2.71 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')
