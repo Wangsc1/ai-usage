@@ -216,7 +216,81 @@ async function openCodeCases(){
  assert.ok(calls.every(({u,o})=>u.startsWith(host+'/')&&[device+'code',device+'token','/console/api/user','/console/api/orgs','/zen/go/v1/usage'].includes(u.slice(host.length))&&(o.method==='GET'||u.startsWith(host+device))))
  reset();console.log('PASS OpenCode: device flow, backoff, org selection, three meters, 7 widgets, no Go, refresh rotation, concurrency, stale fallback, cancellation, logout and no token in Storage')
 }
+async function internationalCases(){
+ reset();const cn=await login({uid:'shared'}),cnSaved=kc.get(KEY);calls=[]
+ const key='ai_usage_workbuddy_global_cli_v1',id='workbuddy:global:cli:shared',host='https://www.workbuddy.ai'
+ let domain='www.workbuddy.ai',loginURL=host+'/login?state=global-flow',uid='shared',pending=true,profiles=0,refreshes=0,denied=false
+ const valid=()=>true
+ const globalHandler=async(u,o)=>{
+  assert.equal(await o.handleRedirect({url:'https://invalid.test'}),null);assert.ok(u.startsWith(host+'/'))
+  const path=u.slice(host.length),h=o.headers;assert.equal(h['X-Product'],'SaaS');assert.equal(h['X-IDE-Type'],'CLI')
+  if(path==='/v2/plugin/auth/state?platform=CLI'){
+   assert.equal(h['X-Domain'],'www.workbuddy.ai');assert.equal(h.Authorization,undefined);assert.equal(h.Cookie,undefined)
+   return response(200,{code:0,data:{authUrl:loginURL,state:'global-flow'}},{cookies:[{name:'stateid',value:'global-only'}]})
+  }
+  if(path==='/v2/plugin/auth/token?state=global-flow'){
+   assert.equal(h.Cookie,'stateid=global-only');assert.equal(h.Authorization,undefined);assert.equal(h['X-Domain'],undefined)
+   return ok({accessToken:'INT-ACCESS',refreshToken:'INT-REFRESH',domain,expiresIn:7200})
+  }
+  if(path==='/v2/plugin/login/account?state=global-flow'){
+   assert.equal(h.Authorization,'Bearer INT-ACCESS');assert.equal(h.Cookie,'stateid=global-only');assert.equal(h['X-No-Authorization'],undefined)
+   profiles++;if(pending){pending=false;return response(200,{code:12151})}
+   return ok({uid,nickname:'International fixture'})
+  }
+  assert.equal(h.Cookie,undefined);assert.equal(h['X-User-Id'],uid)
+  if(path==='/v2/plugin/auth/token/refresh'){
+   refreshes++;assert.equal(h.Authorization,undefined);assert.equal(h['X-Auth-Refresh-Source'],'plugin');assert.equal(h['X-Refresh-Token'],'INT-REFRESH');assert.equal(o.body,'{}')
+   return ok({accessToken:'INT-NEW',refreshToken:'INT-ROTATED',domain,expiresIn:7200})
+  }
+  assert.equal(path,'/v2/billing/meter/get-user-resource');assert.equal(h.Origin,host);assert.equal(h.Authorization,refreshes?'Bearer INT-NEW':'Bearer INT-ACCESS')
+  const body=JSON.parse(o.body);assert.equal(body.PackageEndTimeRangeBegin,new Date(now).toISOString().slice(0,19).replace('T',' '));assert.equal(body.ProductCode,'p_tcaca')
+  if(denied){denied=false;return response(401,{})}
+  return resource([pkg(1,{PackageEndTime:'2030-01-02T03:04:05Z'}),pkg(2,{CapacityType:4,SlicePeriodUsageDetails:[{SlicePeriodCapacitySizePrecise:'100',SlicePeriodCapacityRemainPrecise:'60.25'}]})])
+ }
+ handler=globalHandler
+ const d=await api.beginWorkBuddyLogin(valid,'global');const job=api.finishWorkBuddyLogin(d,valid);await flush();await tick(2000);await job
+ assert.equal(profiles,2);assert.equal(calls.filter(x=>x.u.includes('/auth/token?')).length,1);assert.equal(d.state,'')
+ assert.equal(JSON.parse(kc.get(key))[0].id,id);assert.equal(kc.get(KEY),cnSaved);assert.equal(api.officialAccounts().length,2)
+ denied=true;const result=await api.refreshAccount(id,'official');assert.equal(result.error,null);const a=result.account
+ assert.equal(refreshes,1);assert.equal(a.credits.remaining,472.75);assert.equal(a.credits.checkin,undefined);assert.equal(a.credits.packages[1].expiresAt,null)
+ assert.equal(a.credits.packages[0].expiresAt,'2030-01-02T03:04:05.000Z');assert.ok(kc.get(key).includes('INT-ROTATED'))
+ assert.equal(kc.get(KEY),cnSaved);assert.ok(calls.every(({u})=>u.startsWith(host+'/')&&!/checkin|trial|payment/.test(u)))
+ assert.doesNotMatch(JSON.stringify([...store]),/INT-ACCESS|INT-REFRESH|INT-ROTATED|global-only|INT-NEW/)
+ const cnAccount=api.managementAccounts().find(x=>x.id===cn.id)
+ for(const [acc,title] of [[cnAccount,'WorkBuddy国内'],[a,'WorkBuddy国际']]){
+  const header=walk(app.AccountHeaderLine({provider:acc.provider,name:acc.name,alias:'Custom',acc}))
+  assert.ok(header.includes(title)&&header.includes('Custom'))
+  states=[];hook=0;const detail=walk(app.WidgetNamePage({account:acc,source:'official',onSaved(){}}))
+  assert.ok(detail.includes(title));assert.equal(detail.includes('签到状态'),acc===cnAccount)
+ }
+ assert.ok(!walk(app.AccountDashboardMeta({acc:a})).some(x=>typeof x==='string'&&x.includes('签到')))
+ for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge','accessoryRectangular','accessoryCircular','accessoryInline']){
+  scripting.Widget.family=family
+  const text=walk(widget.Root({data:{accounts:[a],fetchedAt:now,today:null,month:null},error:null})).filter(x=>typeof x==='string').join(' ')
+  assert.match(text,/WorkBuddy国际/,family);assert.doesNotMatch(text,/签到|中国区|WorkBuddy国内/,family)
+ }
+ scripting.Widget.family='systemLarge'
+ const remote=api.mapWorkBuddySnapshot({realm:'global',status:'known',complete:true,credits:{reliable:true,remaining:12}})
+ assert.equal(api.workBuddyTitle({provider:'workbuddy',id:'remote1',credits:remote}),'WorkBuddy国际')
+ domain='www.codebuddy.cn';const rejected=await api.beginWorkBuddyLogin(valid,'global');await assert.rejects(api.finishWorkBuddyLogin(rejected,valid),/域名/);assert.equal(profiles,2)
+ loginURL='https://www.workbuddy.cn/login';await assert.rejects(api.beginWorkBuddyLogin(valid,'global'),/授权地址/)
+ loginURL=host+'/login';domain='www.workbuddy.ai';const cancel=await api.beginWorkBuddyLogin(valid,'global');api.cancelWorkBuddyLogin(cancel);await assert.rejects(api.finishWorkBuddyLogin(cancel,valid),/取消/)
+ const intSaved=kc.get(key),before=calls.length
+ kc.set(key,cnSaved);assert.deepEqual(Array.from(api.officialAccounts(),a=>a.id),[cn.id]);kc.set(key,intSaved)
+ kc.set(KEY,intSaved);assert.deepEqual(Array.from(api.officialAccounts(),a=>a.id),[id]);kc.set(KEY,cnSaved)
+ assert.equal(calls.length,before,'wrong-region records cannot send requests')
+ api.logoutOfficial(id);assert.equal(kc.get(key),'[]');assert.equal(kc.get(KEY),cnSaved);assert.equal(api.officialAccounts()[0].id,cn.id)
+ reset();handler=globalHandler;refreshes=0
+ const picker=render().find(x=>x?.type==='Picker'&&x.props.title==='')
+ assert.ok(picker.props.children.some(x=>x.props.tag==='workbuddy'&&x.props.children==='WorkBuddy国内'))
+ assert.ok(picker.props.children.some(x=>x.props.tag==='workbuddy-global'&&x.props.children==='WorkBuddy国际'))
+ picker.props.onChanged('workbuddy-global');await button(render(),'添加账号').props.action();await button(render(),'点击登录').props.action()
+ assert.equal(loadedURL,loginURL);assert.equal(api.managementAccounts()[0].credits.remaining,472.75);assert.equal(kc.has(KEY),false)
+ assert.ok(calls.every(({u})=>u.startsWith(host+'/')&&!/checkin|trial|payment/.test(u)))
+ reset();console.log('PASS WorkBuddy International: same UID isolated, identity-pending without token replay, region and cookie boundaries, precise credits, UTC, refresh, no checkin or trial, independent logout')
+}
 async function main(){
+ await internationalCases()
  await openCodeCases()
  await openDesignCases()
  reset();handler=loginHandler({pending:1});const d=await api.beginWorkBuddyLogin(()=>true);const p=api.finishWorkBuddyLogin(d,()=>true);await flush();assert.equal(kc.has(KEY),false);assert.equal(timers.size,1);await tick(2000);await p;assert.equal(timers.size,0);assert.equal(d.cancelled,true);assert.deepEqual(Object.keys(d.cookies),[]);assert.equal(api.officialAccounts().length,1);assert.equal(credential().domain,'www.codebuddy.cn');assert.ok(!kc.get(KEY).includes('cookie'));assert.ok(!kc.get(KEY).includes('fixture-state'))

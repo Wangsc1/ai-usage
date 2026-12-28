@@ -20,10 +20,10 @@ const homePull=()=>render().find(n=>n?.type==='Form').props.refreshable
 let previousPull
 const button=title=>{const b=render().find(n=>n?.type==='Button'&&n.props.title===title);assert.ok(b,title);return b},dest=()=>render().find(n=>n?.type==='Form').props.navigationDestination,flush=async(n=40)=>{while(n--)await Promise.resolve()}
 function reset(){states=[];effects=[];source='official';flows=[];accounts=[];instances=[];timers.clear();mode='pending';holdExchange=false;finishExchange=null;loginError=false;rejectLoad=null;resolveLoad=null;refreshes=0;holdPreparation=false;finishPreparation=null}
-const polling=provider=>provider==='workbuddy'||provider==='opendesign'||provider==='opencode'
+const polling=provider=>provider==='workbuddy'||provider==='workbuddy-global'||provider==='opendesign'||provider==='opencode'
 async function prepare(provider){reset();previousPull=homePull();render().find(n=>n?.type==='Picker'&&n.props.title==='').props.onChanged(provider);await button('添加账号').props.action();if(polling(provider))assert.ok(!render().some(n=>typeof n==='string'&&n.includes('国内个人账号 · 客户端私有协议')));return flows.at(-1)}
 async function main(){
- for(const provider of ['codex','claude','antigravity','workbuddy','opendesign','opencode'])for(const action of ['back','success','false','throw','timeout','loaded','cancel','source','unmount','late-exchange','back-exchange']){
+ for(const provider of ['codex','claude','antigravity','workbuddy','workbuddy-global','opendesign','opencode'])for(const action of ['back','success','false','throw','timeout','loaded','cancel','source','unmount','late-exchange','back-exchange']){
   const flow=await prepare(provider);mode=action==='false'?'false':action==='throw'?'throw':'pending';holdExchange=['late-exchange','back-exchange'].includes(action)||(polling(provider)&&action!=='success');
   const task=button('点击登录').props.action();await flush();const view=instances.at(-1);assert.ok(view);const binding=dest();if(!['false','throw','success'].includes(action)){assert.equal(binding.isPresented,true);assert.equal(binding.content.type,'WebView');assert.equal(binding.content.props.controller,view);assert.equal(binding.content.props.navigationTitle,'官方授权（临时会话）');assert.equal(binding.content.props.toolbar,undefined);assert.equal(binding.content.props.navigationBarBackButtonHidden,undefined);}assert.equal(view.loads.length,1)
   if(['false','throw'].includes(action)){await task;assert.equal(dest().isPresented,false);assert.ok(render().some(n=>typeof n==='string'&&/失败|重试|fixture load failure/.test(n)))}
@@ -49,7 +49,7 @@ async function main(){
   assert.equal(view.disposed,1,provider+' '+action);assert.equal(timers.size,0);binding.onChanged(false);assert.equal(view.disposed,1,'back notification after release is idempotent');if(rejectLoad)rejectLoad(Error('late load rejection'));await flush()
  }
  // Cancel at prepared screen, without opening WebView, releases every blocking flow ref.
- for(const provider of ['codex','claude','antigravity','workbuddy','opendesign','opencode']){
+ for(const provider of ['codex','claude','antigravity','workbuddy','workbuddy-global','opendesign','opencode']){
   const flow=await prepare(provider);assert.equal(homePull(),undefined)
   button('取消登录').props.action();assert.equal(flow.cancelled,true);assert.equal(typeof homePull(),'function')
   const count=refreshes;await homePull()();assert.equal(refreshes,count+1)
@@ -67,7 +67,7 @@ async function main(){
   if(action!=='unmount'){assert.equal(typeof homePull(),'function');const count=refreshes;await homePull()();assert.equal(refreshes,count+1)}
  }
  // Old completion/browser finally must not unlock or clear a subsequent attempt's exchange/release.
- for(const provider of ['codex','claude','antigravity','workbuddy','opendesign','opencode']){
+ for(const provider of ['codex','claude','antigravity','workbuddy','workbuddy-global','opendesign','opencode']){
   const oldFlow=await prepare(provider);holdExchange=true;const oldTask=button('点击登录').props.action();await flush();if(!polling(provider))oldFlow.callback();await flush();const finishOld=finishExchange
   button('取消登录').props.action();await button('添加账号').props.action();const nextFlow=flows.at(-1);const nextTask=button('点击登录').props.action();await flush();if(!polling(provider))nextFlow.callback();await flush();const finishNew=finishExchange
   finishOld();await oldTask;await flush();assert.equal(homePull(),undefined,provider+' old finally does not clear new busy');const count=refreshes;await previousPull();assert.equal(refreshes,count)
@@ -92,7 +92,7 @@ async function main(){
   const flow=await prepare('claude');flow.manual=true;const task=button('点击登录').props.action();dest().onChanged(false);await task
   await button('添加账号').props.action();assert.equal(flow.cancelled,true);assert.notEqual(flows.at(-1),flow);button('取消登录').props.action();assert.equal(typeof homePull(),'function')
  }
- for(const provider of ['codex','claude','antigravity','workbuddy','opendesign','opencode'])for(const change of ['source','unmount']){
+ for(const provider of ['codex','claude','antigravity','workbuddy','workbuddy-global','opendesign','opencode'])for(const change of ['source','unmount']){
   const flow=await prepare(provider);holdExchange=true;const task=button('点击登录').props.action();await flush();if(!polling(provider))flow.callback();await flush();const finish=finishExchange
   if(change==='source')await render().find(n=>(n?.type==='Picker'&&(n.props.title==='账号来源'||n.props.label?.props?.title==='账号来源'))).props.onChanged('sub2api')
   else effects.map(f=>f()).filter(f=>typeof f==='function').forEach(f=>f())

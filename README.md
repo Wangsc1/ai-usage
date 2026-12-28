@@ -12,7 +12,8 @@
 | [OpenCode](#opencode) | Go 的 5h、每周及月度剩余额度、重置时间和授权工作区 | OpenCode Console 设备授权 |
 | [OpenDesign](#opendesign个人工作区) | 个人工作区 Coding Plan、5h／7d 额度、可用重置卡数量和到期时间 | OpenDesign 网页登录，重置卡仅在官网使用 |
 | [DeepSeek](#deepseek) | 分币种余额、充值和赠送余额；已有网页 Token 账号还可查近 7 日消费 | 官方 API Key |
-| [WorkBuddy](#workbuddy国内个人) | 国内个人账号积分、资源包、有效期和今日签到状态；不代签到或领奖 | 腾讯 WorkBuddy 网页登录 |
+| [WorkBuddy国内](#workbuddy国内个人) | 个人积分、资源包、有效期和今日签到状态；不代签到或领奖 | 腾讯国内个人账号登录 |
+| [WorkBuddy国际](#workbuddy国际个人) | 个人积分、资源包和有效期；不查询签到或领取试用 | WorkBuddy 国际站网页登录 |
 
 只看个人账号额度，**不需要自建服务器**。如已部署 [Parrot](#parrot) 或 [Sub2API](#sub2api)，还可以从管理端读取账号，或只把它用作[统计来源](#配置统计来源)。各服务实际显示的窗口和明细取决于账号权限及接口返回。
 
@@ -42,7 +43,7 @@ https://scripting.fun/import_scripts?urls=["https%3A%2F%2Fgithub.com%2FWangsc1%2
 ### App 首页
 
 - **统计卡**：并排显示今日与本月的花费、请求次数，下方列出输入、输出、缓存、缓存率和 Token 总量。统计与额度的更新时间不同时分别标注。
-- **账号卡**：有额度窗口的账号显示剩余百分比和倒计时。仅有周额度时只显示 `7d`；`5h` 已用完仍显示 `0%`。DeepSeek 显示余额，WorkBuddy 显示积分和签到状态。
+- **账号卡**：有额度窗口的账号显示剩余百分比和倒计时。仅有周额度时只显示 `7d`；`5h` 已用完仍显示 `0%`。DeepSeek 显示余额，WorkBuddy 显示个人积分，国内账号还显示签到状态。
 - **刷新**：打开首页先读本机缓存，不自动联网或续期。下拉刷新当前来源的账号和统计，并请求重载小组件。新增账号、完成授权、切换数据来源及「保存并测试」也会触发读取。
 - **查看详情**：点账号卡可看用量明细、管理重置卡或设置小组件名称。右上角刷新只更新当前账号，不刷新其他账号或全站统计。[单账号刷新的例外](#账号详情与单独刷新)
 
@@ -149,9 +150,9 @@ Claude 使用官方 OAuth 权限组合，包含资料、订阅推理、Claude Co
 
 #### WorkBuddy（国内个人）
 
-1. 账号来源选 **OAuth,API,Token**，在“添加账号”右侧选 **WorkBuddy**，点“添加账号”再点“点击登录”。
+1. 账号来源选 **OAuth,API,Token**，在“添加账号”右侧选 **WorkBuddy国内**，点“添加账号”再点“点击登录”。
 2. 在导航栈内的临时授权页登录腾讯WorkBuddy个人身份。服务返回令牌并成功保存本机Keychain后，自动关闭网页返回App并读取真实积分。
-3. 本机等待期限为10分钟，不是官方公布的授权有效期。取消、关闭网页、退出脚本或切换服务／来源会结束本次尝试；迟到响应不会保存账号。企业身份和国际版不支持。
+3. 本机等待期限为10分钟，不是官方公布的授权有效期。取消、关闭网页、退出脚本或切换服务／来源会结束本次尝试；迟到响应不会保存账号。仅支持个人身份；国际账号请选「WorkBuddy国际」。
 
 - 使用已核实开源实现的国内 **CLI** 客户端私有 `state → token → account` 协议，不是公开第三方OAuth或API Key接口。认证固定访问 `copilot.tencent.com`，积分固定访问 `www.codebuddy.cn`；不跟随API重定向、不复制浏览器或其他应用Cookie，仅在同一state流程内保留该接口自身返回的临时Cookie。参考 [Parrot认证实现](https://github.com/danger-dream/Parrot/blob/25b93d344b7cfc81dce0c210cb579ada4d8b48a1/src/oauth/workbuddy/auth.py)。私有接口和客户端profile可能变化或受到风控，不能保证每次登录成功。
 - 访问令牌临期或积分接口返回401时，单次读取最多续期一次，并保存轮换令牌。网络失败不等于凭据失效；保存失败可在当前执行内重试保存轮换候选，不重复使用已轮换的旧refresh token。多个系统执行仍可能竞争，不能保证跨进程互斥；失效时重新登录。
@@ -160,6 +161,14 @@ Claude 使用官方 OAuth 权限组合，包含资料、订阅推理、Claude Co
 - 签到状态只读查询：官方国内个人账号刷新积分时读取本日状态；Parrot仅读取管理详情中的签到快照，不直连腾讯、不触发远端刷新。App缓存详情显示签到状态；小中大／锁屏矩形中，WorkBuddy账号信息行显示“已签到／未签到”。按接口实现的北京时间日界线校验签到自身观察时间；缺字段、无观察时间、非布尔值或查询失败显示未知，跨日旧缓存不冒充今天。圆形／单行锁屏保留剩余积分，不显示签到行。查询失败不影响已有积分和登录；没有签到按钮，不自动签到或领取奖励。私有查询依据见[上游只读状态实现](https://github.com/danger-dream/Parrot/blob/25b93d344b7cfc81dce0c210cb579ada4d8b48a1/src/oauth/workbuddy/billing.py)。
 - Parrot来源继续只读其管理详情积分快照，不直连腾讯、不触发服务刷新状态、签到或试用。缺少字段或旧版服务不影响其他账号；保留此前可靠积分及真实采集时间并标注读取失败／此前快照。
 - 官方彩色[品牌图标](https://assets.workbuddy.cn/web/workbuddy/f4728a12fe9cfe5a34da6b2fa827614041c84386/assets/logo.svg)由原官方SVG直接转换为离线内嵌彩色PNG，以原色图像模式显示，不重画或改变正常品牌色；可靠零积分时灰显，锁屏最终颜色受系统控制。
+
+#### WorkBuddy（国际个人）
+
+1. 在设置中选择 **OAuth,API,Token**，回首页，在「添加账号」右侧选 **WorkBuddy国际**，点「添加账号」→「点击登录」。
+2. 在 [WorkBuddy 国际站](https://www.workbuddy.ai/) 使用个人账号登录。保存成功后自动返回并刷新。国内账号仍用 **WorkBuddy国内**，无需重新登录。
+3. 首页和小组件显示国际版个人积分，详情页列出资源包和可确认的有效期。服务未注明时区的国际版日期显示为未提供，不假定为北京时间。国际账号不查询国内签到，不领取试用、奖励或执行付费操作。
+
+两个区域的登录凭据、账号标识和积分缓存分开，即使用户 ID 相同也能并存。国际版的登录、续期和积分请求使用 `www.workbuddy.ai`，不会将国内令牌发送到国际站。认证采用客户端私有协议，参考 [Parrot 国际版登录及查询测试](https://github.com/danger-dream/Parrot/blob/c1542f6078872bc515061a3636258af1a2ec76b8/src/tests/test_workbuddy_international_cli.py)，不保证服务端长期兼容。企业身份不支持。
 
 #### 官方账号管理
 
@@ -278,7 +287,7 @@ Parrot／Sub2API 左滑点“隐藏”只在本机隐藏账号，不删除服务
 | OpenCode | 工作区、Go 的 5 小时、每周和月度剩余额度与重置时间 |
 | OpenDesign | 个人套餐、剩余额度、可用重置卡总数、每张卡的到期时间和官网入口 |
 | DeepSeek | 各币种余额、可用状态，已有网页 Token 账号的近 7 日消费 |
-| WorkBuddy | 积分、资源包有效期和签到状态 |
+| WorkBuddy国内／WorkBuddy国际 | 个人积分、资源包和有效期；仅国内版显示签到状态 |
 
 缺失信息不会补零。普通刷新不会主动提交兑换、签到或领奖请求。
 
@@ -337,7 +346,7 @@ Parrot 查询 Claude 卡片时通过 POST 获取不扣卡的计划，确认后�
 
 - 当前和曾保存的部署地址、当前管理密钥／会话和官方令牌只保存在本机脚本隔离的 Keychain，默认不开启 iCloud 同步；Codex、Claude、Antigravity、OpenDesign、OpenCode、DeepSeek 和 WorkBuddy 的凭据分别保存。排序、名称、额度和统计使用本机缓存，切换来源不会跨源拼接账号或重置卡。授权码、state 与 PKCE 仅用于本次内存流程，不写日志或持久保存。
 - Parrot 和 Sub2API 管理密钥具有高权限。不要公开密钥、token、完整授权码或带凭据的备份；HTTP 会明文传输服务凭据，建议 HTTPS。
-- 官方账号直接访问相应官方服务：Codex 使用 `auth.openai.com`、`chatgpt.com`；Claude 授权页使用 `claude.com`，令牌与资料／额度使用 `platform.claude.com`、`api.anthropic.com`；Antigravity 授权与接口固定使用 `accounts.google.com`、`oauth2.googleapis.com`、`www.googleapis.com`、`cloudcode-pa.googleapis.com`、`daily-cloudcode-pa.googleapis.com`。OpenCode 在 `opencode.ai` 完成设备授权、续期和 Go 额度查询。OpenDesign 通过 `open-design.ai` 登录，访问 `amr-api.open-design.ai` 查询个人额度和可用重置卡。DeepSeek API Key 仅用于 `api.deepseek.com` 的余额查询，已有网页 Token 账号使用 `platform.deepseek.com`。WorkBuddy 国内个人认证与续期使用 `copilot.tencent.com`，积分使用 `www.codebuddy.cn`，token只发送到这两个固定已核实国内域名。不把官方 token 发给 Parrot、Sub2API 或 GitHub，不复制浏览器 Cookie 或其他应用的登录文件。
+- 官方账号直接访问相应官方服务：Codex 使用 `auth.openai.com`、`chatgpt.com`；Claude 授权页使用 `claude.com`，令牌与资料／额度使用 `platform.claude.com`、`api.anthropic.com`；Antigravity 授权与接口固定使用 `accounts.google.com`、`oauth2.googleapis.com`、`www.googleapis.com`、`cloudcode-pa.googleapis.com`、`daily-cloudcode-pa.googleapis.com`。OpenCode 在 `opencode.ai` 完成设备授权、续期和 Go 额度查询。OpenDesign 通过 `open-design.ai` 登录，访问 `amr-api.open-design.ai` 查询个人额度和可用重置卡。DeepSeek API Key 仅用于 `api.deepseek.com` 的余额查询，已有网页 Token 账号使用 `platform.deepseek.com`。WorkBuddy 国际个人登录、续期及积分只访问 `www.workbuddy.ai`；WorkBuddy 国内个人认证与续期使用 `copilot.tencent.com`，积分使用 `www.codebuddy.cn`，token只发送到这两个固定已核实国内域名。不把官方 token 发给 Parrot、Sub2API 或 GitHub，不复制浏览器 Cookie 或其他应用的登录文件。
 - 只读取真实汇总额度，模型专属限额、钱包余额和额外付费金额不充当汇总额度或重置卡。字段缺失、无权限或查询失败保持未知，不凭空填零。
 - 本项目是第三方脚本，不是上述任何服务的官方客户端。官方授权、接口版本、风控、组织权限和 Scripting／iOS 兼容性可能变化；当前不支持需要专用路由的 FedRAMP 账号。
 - 临时浏览器、Codex／Claude／Antigravity 本机回调、后台刷新、锁屏着色和字体效果均受设备与系统限制，不能保证每次登录成功或刷新准点。

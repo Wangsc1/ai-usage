@@ -4,7 +4,7 @@ import {
   ScrollView, LazyVGrid, ReorderableForEach, Rectangle, RoundedRectangle, modifiers, useObservable,
 } from "scripting"
 import { VERSION, formatBeijingDeadline, acknowledgeReset, staleQuotaLabel, cacheTokens, cacheRateText, tide, quotaTone, quotaSegment, Account, QuotaForecast, quotaForecast, weeklyForecastLabel, forecastTokens, forecastMoney, forecastText, refreshAppForecasts, accountPlan, isWeeklyOnly, inspectResetCards, ResetExpiry, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, openCodeIcon, openDesignIcon, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getHomePrivacy, saveHomePrivacy, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens } from "./api"
-import { officialAccounts, logoutOfficial, addDeepSeekAccount, ANTIGRAVITY_MODES, AntigravityMode, getAntigravityMode, saveAntigravityMode, projectAntigravityAccount, antigravityModeHint, requestAntigravityWidgetProjection, AntigravityLogin, beginAntigravityLogin, finishAntigravityLogin, cancelAntigravityLogin, CodexBrowserLogin, beginCodexBrowserLogin, finishCodexBrowserLogin, cancelCodexBrowserLogin, OpenCodeLogin, beginOpenCodeLogin, finishOpenCodeLogin, cancelOpenCodeLogin, OpenDesignLogin, beginOpenDesignLogin, finishOpenDesignLogin, cancelOpenDesignLogin, WorkBuddyLogin, beginWorkBuddyLogin, finishWorkBuddyLogin, cancelWorkBuddyLogin, ClaudeLogin, beginClaudeLogin, finishClaudeLogin, cancelClaudeLogin, claudeCooldownUntil, claudeCooldownMessage, fmtDeepSeekMoney, fmtWorkBuddyUsed, fmtWorkBuddyCheckin } from "./api"
+import { officialAccounts, logoutOfficial, isGlobalWorkBuddy, workBuddyTitle, addDeepSeekAccount, ANTIGRAVITY_MODES, AntigravityMode, getAntigravityMode, saveAntigravityMode, projectAntigravityAccount, antigravityModeHint, requestAntigravityWidgetProjection, AntigravityLogin, beginAntigravityLogin, finishAntigravityLogin, cancelAntigravityLogin, CodexBrowserLogin, beginCodexBrowserLogin, finishCodexBrowserLogin, cancelCodexBrowserLogin, OpenCodeLogin, beginOpenCodeLogin, finishOpenCodeLogin, cancelOpenCodeLogin, OpenDesignLogin, beginOpenDesignLogin, finishOpenDesignLogin, cancelOpenDesignLogin, WorkBuddyLogin, beginWorkBuddyLogin, finishWorkBuddyLogin, cancelWorkBuddyLogin, ClaudeLogin, beginClaudeLogin, finishClaudeLogin, cancelClaudeLogin, claudeCooldownUntil, claudeCooldownMessage, fmtDeepSeekMoney, fmtWorkBuddyUsed, fmtWorkBuddyCheckin } from "./api"
 
 // Modern ForEach uses Observable data + builder + editActions="move" (views/for_each).
 // Guard their presence so a runtime without these exports keeps the long-press sub-page instead of failing to render.
@@ -238,7 +238,7 @@ function AccountDashboardMeta({ acc }: { acc?: Account }) {
           {`剩余积分 ${c.reliable ? fmtDashboardCredits(c.remaining) : "未提供"}`}
         </Text>
         <Spacer />
-        <Pill text={checkin} color={checkedIn ? GREEN : SUB} bg={checkedIn ? GREEN_PILL_BG : MUTED_PILL_BG} />
+        {!isGlobalWorkBuddy(acc) ? <Pill text={checkin} color={checkedIn ? GREEN : SUB} bg={checkedIn ? GREEN_PILL_BG : MUTED_PILL_BG} /> : null}
       </HStack>
       {pct != null ? <MiniQuotaBar remaining={pct} muted={exhausted} /> : null}
       {c.error || acc.readError ? <Text font={11} foregroundStyle={ORANGE} lineLimit={1}>{c.error || acc.readError}</Text> : null}
@@ -310,7 +310,7 @@ function AccountHeaderLine({ provider, name, fixed = false, alias = "", acc, pri
     </ZStack>
     <VStack alignment="leading" spacing={3}>
       <HStack spacing={6}>
-        <Text font={15} fontWeight="semibold" foregroundStyle={muted ? SUB : FG} lineLimit={1} minScaleFactor={1} layoutPriority={1}>{providerWord(provider)}</Text>
+        <Text font={15} fontWeight="semibold" foregroundStyle={muted ? SUB : FG} lineLimit={1} minScaleFactor={1} layoutPriority={1}>{providerWord(provider, acc)}</Text>
         {label ? <Text font={11} fontWeight="medium" foregroundStyle={ACCENT} lineLimit={1} minScaleFactor={0.75}
           padding={{ horizontal: 6, vertical: 2 }} background={<RoundedRectangle cornerRadius={6} fill={PILL_BG} />}>{label}</Text> : null}
       </HStack>
@@ -381,7 +381,7 @@ function providerIconCode(provider: string, muted = false) {
   }
   return provider === "claude" ? CLAUDE_SVG : provider === "deepseek" ? DEEPSEEK_SVG : provider === "codex" || provider === "openai" ? OPENAI_SVG : null
 }
-function providerWord(provider: string) { return provider === "opencode" ? "OpenCode" : provider === "opendesign" ? "OpenDesign" : provider === "antigravity" ? "Antigravity" : provider === "workbuddy" ? "WorkBuddy" : provider === "deepseek" ? "DeepSeek" : provider === "claude" ? "Claude" : provider === "codex" || provider === "openai" ? "Codex" : provider }
+function providerWord(provider: string, acc?: Account) { return provider === "opencode" ? "OpenCode" : provider === "opendesign" ? "OpenDesign" : provider === "antigravity" ? "Antigravity" : provider === "workbuddy" ? (acc ? workBuddyTitle(acc) : "WorkBuddy国内") : provider === "deepseek" ? "DeepSeek" : provider === "claude" ? "Claude" : provider === "codex" || provider === "openai" ? "Codex" : provider }
 // Compact row in the fallback reorder page.
 function AccountLine({ provider, name, fixed = false, muted = false }: { provider: string; name: string; fixed?: boolean; muted?: boolean }) {
   const code = providerIconCode(provider, muted)
@@ -434,7 +434,7 @@ function AccountOrderPage({ source, onSaved, expectedScope }: { source: DataSour
                 fill={active.value?.id === a.id ? "tertiarySystemFill" : "secondarySystemGroupedBackground"} />)
               .contentShape({ kind: "dragPreview", shape: { type: "rect", cornerRadius: 12 } })}
           >
-            <AccountLine provider={a.provider} name={a.name} />
+            <AccountLine provider={a.provider} name={a.provider === "workbuddy" ? `${workBuddyTitle(a)} · ${a.name}` : a.name} />
             <Spacer />
             <Image systemName="line.3.horizontal" antialiased interpolation="high" font={13} foregroundStyle={SUB} />
           </HStack>}
@@ -558,7 +558,7 @@ function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: 
         </ZStack>
         <VStack alignment="leading" spacing={4}>
           <HStack spacing={6}>
-            <Text font={17} fontWeight="semibold" foregroundStyle={FG} lineLimit={1} minScaleFactor={0.75}>{providerWord(detailAccount.provider)}</Text>
+            <Text font={17} fontWeight="semibold" foregroundStyle={FG} lineLimit={1} minScaleFactor={0.75}>{providerWord(detailAccount.provider, detailAccount)}</Text>
             {plan ? <Text font={11} lineLimit={1} minScaleFactor={0.7} foregroundStyle={SUB} padding={{ horizontal: 6, vertical: 3 }} background={<RoundedRectangle cornerRadius={6} fill={TILE_BG} />}>{plan}</Text> : null}
           </HStack>
           <Text font={12} foregroundStyle={SUB} fixedSize={{ horizontal: false, vertical: true }}>{detailAccount.name}</Text>
@@ -624,7 +624,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
       ? (c.remaining / c.capacity) * 100 : null
     const err = refreshError || c?.error || account.readError
     return <>
-      <Section listRowBackground={rowPaper()} header={<Text>WorkBuddy个人积分</Text>}>
+      <Section listRowBackground={rowPaper()} header={<Text>{`${workBuddyTitle(account)} · 个人积分`}</Text>}>
         <VStack alignment="leading" spacing={7} padding={{ vertical: 2 }}>
           <HStack spacing={8}>
             <Text font={13} foregroundStyle={SUB}>{c?.reliable ? "剩余积分" : "积分状态"}</Text>
@@ -636,11 +636,11 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
           {totalPct != null ? <MiniQuotaBar remaining={totalPct} count={20} height={5} muted={exhausted} /> : null}
         </VStack>
         <DetailKV label="积分消耗" value={fmtWorkBuddyUsed(c?.used, c?.capacity)} mono />
-        <HStack spacing={8}>
+        {!isGlobalWorkBuddy(account) ? <HStack spacing={8}>
           <Text font={13} foregroundStyle={SUB}>签到状态</Text>
           <Spacer />
           <Pill text={checkinText} color={checkedIn ? GREEN : SUB} bg={checkedIn ? GREEN_PILL_BG : MUTED_PILL_BG} />
-        </HStack>
+        </HStack> : null}
         {err ? warningRow(err) : null}
       </Section>
       {(c?.packages ?? []).map((p, i) => {
@@ -873,7 +873,7 @@ function maskedKey(value: string): string {
   const chars = Array.from(value)
   return chars.length > 4 ? chars.slice(0, 4).join("") + "*".repeat(chars.length - 4) : "*".repeat(chars.length)
 }
-type PollingLogin = { provider: "opencode"; flow: OpenCodeLogin } | { provider: "opendesign"; flow: OpenDesignLogin } | { provider: "workbuddy"; flow: WorkBuddyLogin }
+type PollingLogin = { provider: "opencode"; flow: OpenCodeLogin } | { provider: "opendesign"; flow: OpenDesignLogin } | { provider: "workbuddy" | "workbuddy-global"; flow: WorkBuddyLogin }
 function cancelPollingLogin(d: PollingLogin) {
   if (d.provider === "opencode") cancelOpenCodeLogin(d.flow)
   else if (d.provider === "opendesign") cancelOpenDesignLogin(d.flow)
@@ -985,7 +985,7 @@ function SettingsView() {
       if (!auth.alive || auth.running || busy || auth.claude || getSource() !== "official") return
       setBrowserError(""); setDSToken(""); setDSAdding(true); return
     }
-    if (loginProvider === "workbuddy" || loginProvider === "opendesign" || loginProvider === "opencode") { await startPollingLogin(loginProvider); return }
+    if (loginProvider === "workbuddy" || loginProvider === "workbuddy-global" || loginProvider === "opendesign" || loginProvider === "opencode") { await startPollingLogin(loginProvider); return }
     if (loginProvider === "claude") { startClaude(); return }
     if (loginProvider === "antigravity") { startLoopback("antigravity"); return }
     startLoopback("codex")
@@ -1000,7 +1000,7 @@ function SettingsView() {
     try {
       const d: PollingLogin = provider === "opencode" ? { provider, flow: await beginOpenCodeLogin(valid) }
         : provider === "opendesign" ? { provider, flow: await beginOpenDesignLogin(valid) }
-        : { provider, flow: await beginWorkBuddyLogin(valid) }
+        : { provider, flow: await beginWorkBuddyLogin(valid, provider === "workbuddy-global" ? "global" : "cn") }
       if (!valid()) { cancelPollingLogin(d); return }
       auth.pollingLogin = d; setPollingLogin(d)
     } catch (e: any) { if (valid()) setBrowserError(e.message || "设备登录准备失败") }
@@ -1428,7 +1428,7 @@ function SettingsView() {
             : <Text foregroundStyle="secondaryLabel">{loginProvider === "deepseek" ? "API Key" : "授权进行中"}</Text>}
           <Spacer />
           <Picker title="" pickerStyle="menu" tint="secondaryLabel" value={loginProvider} onChanged={(value: string) => { stopAuth(); setLoginProvider(value); setBusy(false); setBrowserError("") }} disabled={busy}>
-            <Text tag="antigravity">Antigravity</Text><Text tag="codex">Codex</Text><Text tag="claude">Claude</Text><Text tag="deepseek">DeepSeek</Text><Text tag="workbuddy">WorkBuddy</Text><Text tag="opendesign">OpenDesign</Text><Text tag="opencode">OpenCode</Text>
+            <Text tag="antigravity">Antigravity</Text><Text tag="codex">Codex</Text><Text tag="claude">Claude</Text><Text tag="deepseek">DeepSeek</Text><Text tag="workbuddy">WorkBuddy国内</Text><Text tag="workbuddy-global">WorkBuddy国际</Text><Text tag="opendesign">OpenDesign</Text><Text tag="opencode">OpenCode</Text>
           </Picker>
         </HStack>
         {loginProvider === "deepseek" && dsAdding ? <>
