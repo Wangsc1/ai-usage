@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "2.76"
+export const VERSION = "2.77"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -538,10 +538,10 @@ export function unusedWeek(a: Account) {
   return !a.readError && a.provider !== "opencode" && a.provider !== "opendesign" && a.provider !== "workbuddy" && a.provider !== "deepseek" &&
     a.sevenDay?.remainingPercent === 100 && (a.sevenDay.usedPercent == null || a.sevenDay.usedPercent === 0)
 }
-export function weeklyForecastLabel(a: Account, showUnused = true) {
+export function weeklyForecastLabel(a: Account) {
   const forecast = quotaForecast(a)
   if (forecast) return forecastText(forecast)
-  return showUnused && unusedWeek(a) ? "周额度预估 --" : undefined
+  return unusedWeek(a) ? "周额度预估 --" : undefined
 }
 function projection(w: QuotaWindow, facts: Partial<QuotaForecast>, weekly?: any, basis = w.usedPercent): QuotaForecast | undefined {
   // `used` identifies the quota snapshot on screen. Only `basis` belongs to

@@ -783,12 +783,20 @@ async function main() {
       assert.ok(!active.includes(placeholder))
       assert.ok(clean.includes('100%'))
     }
-    for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge']){
+    for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge','accessoryRectangular']){
       scripting.Widget.family=family
       for(const fixture of [a,dual]){
         compareUnused([fixture],[unused(fixture)])
         assert.ok(!render([{...unused(fixture),readError:'error'}]).includes('周额度预估 --'))
         assert.ok(!render([{...fixture,forecasts:undefined}]).includes('周额度预估 --'))
+      }
+      if(family==='accessoryRectangular'){
+        const fresh={...unused(a),forecasts:undefined}
+        const tree=render([fresh])
+        assert.deepEqual(tree.filter(n=>['5h','7d','100%','周额度预估 --'].includes(n)),['7d','100%','周额度预估 --'])
+        assert.equal(weeklyFrame(tree).props.frame.height,34)
+        assert.ok(!render([{...fresh,provider:'opendesign'}]).includes('周额度预估 --'))
+        continue
       }
       const mixed=[a,{...dual,id:accounts[1].id},{...dual,id:accounts[2].id}]
       if(family!=='systemSmall')compareUnused(mixed,[unused(mixed[0]),mixed[1],unused(mixed[2])])

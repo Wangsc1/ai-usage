@@ -173,7 +173,7 @@ function quotaRows(a: Account, render: (w: Win) => VirtualNode, rowHeight: numbe
   const muted = isQuotaExhausted(a)
   const week: Win = { provider: a.provider, label: "7d", w: a.sevenDay, muted, fmt: fmtResetDays }
   const height = 2 * rowHeight + gap
-  const text = weeklyForecastLabel(a, !scale || scale.quotaFont != null)
+  const text = weeklyForecastLabel(a)
   if (!isWeeklyOnly(a)) {
     const five: Win = { provider: a.provider, label: "5h", w: a.fiveHour, muted, fmt: fmtReset }
     if (!text) return [render(five), render(week)]
