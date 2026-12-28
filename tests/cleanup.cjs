@@ -41,7 +41,7 @@ function runtime(dir) {
   return { load, scripting, store, kc, snapshot: n => JSON.stringify(expand(n)) }
 }
 const current = runtime(root), api = current.load('api.ts'), app = current.load('index.tsx'), widget = current.load('widget.tsx')
-assert.equal(api.VERSION, '2.68')
+assert.equal(api.VERSION, '2.69')
 assert.equal(api.VERSION, JSON.parse(fs.readFileSync(path.join(root, 'script.json'))).version)
 for (const provider of ['openai', 'codex', 'claude', 'deepseek', 'opendesign', 'opencode', 'antigravity', 'workbuddy']) {
   for (const muted of [false, true]) {
@@ -250,6 +250,18 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   const headerLine = current.snapshot(app.AccountHeaderLine({ provider: 'claude', name: 'u@example.test', alias: '主号', acc: { ...account, resetCredits: 3 } }))
   assert.ok(headerLine.includes('u@example.test') && headerLine.includes('主号') && headerLine.includes('重置卡 3 张'))
   assert.equal(app.AccountHeaderLine({provider:'openai',name:'123.abc@example.test'}).props.children[1].props.children[1].props.children,'123.abc@example.test')
+  for (const provider of ['openai','codex','claude','antigravity','deepseek','workbuddy','opendesign','opencode']) {
+    for (const fixed of [true,false]) for (const alias of ['', 'A long workspace alias']) {
+      const acc = {...account, provider, resetCredits: 3}
+      const header = app.AccountHeaderLine({provider, fixed, alias, acc, privacy: true, name: 'test@example.test'})
+      const [top, identity] = header.props.children[1].props.children
+      const [title, badge] = top.props.children
+      assert.deepEqual([title.props.font,title.props.fontWeight,title.props.lineLimit,title.props.minScaleFactor,title.props.layoutPriority], [15,'semibold',1,1,1],provider)
+      assert.equal(identity.props.font,12)
+      if (alias) assert.equal(badge.props.font,11)
+    }
+  }
+  console.log('PASS home titles: 7 providers plus OpenAI alias, uniform 15pt semibold, no scaling, original account and badge fonts')
   // The list title uses the same exact-zero rule and gray assets as the quota rows.
   const mutedColors = { light: '#60737D', dark: '#A7BAC3' }
   for (const provider of ['claude', 'codex', 'openai', 'antigravity', 'workbuddy']) {
@@ -442,7 +454,7 @@ assert.ok(detailText({ ...account, provider: 'deepseek', balance: { fetchedAt: 1
   current.store.clear()
   current.kc.clear()
 }
-console.log('PASS cleanup: shared 2.68 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
+console.log('PASS cleanup: shared 2.69 version, standalone SVG, zero unused symbols, reset/date, fmtTime(0), float precision, AG summary, zero-KC hero, symmetric cleanup, settings UI, hourly intervals, test feedback/reload and WorkBuddy dashboard precision')
 if (process.env.CLEANUP_BASELINE_DIR) {
   const baselineDir = process.env.CLEANUP_BASELINE_DIR, previous = runtime(baselineDir), oldApi = previous.load('api.ts'), oldApp = previous.load('index.tsx'), oldWidget = previous.load('widget.tsx')
   assert.equal(svg, oldApi.WORKBUDDY_SVG ?? fs.readFileSync(path.join(baselineDir, 'assets/workbuddy-original.svg'), 'utf8'), 'SVG source preserved byte-for-byte')

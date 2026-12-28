@@ -310,7 +310,7 @@ function AccountHeaderLine({ provider, name, fixed = false, alias = "", acc, pri
     </ZStack>
     <VStack alignment="leading" spacing={3}>
       <HStack spacing={6}>
-        <Text font={15} fontWeight="semibold" foregroundStyle={muted ? SUB : FG} lineLimit={1} minScaleFactor={0.72}>{providerWord(provider)}</Text>
+        <Text font={15} fontWeight="semibold" foregroundStyle={muted ? SUB : FG} lineLimit={1} minScaleFactor={1} layoutPriority={1}>{providerWord(provider)}</Text>
         {label ? <Text font={11} fontWeight="medium" foregroundStyle={ACCENT} lineLimit={1} minScaleFactor={0.75}
           padding={{ horizontal: 6, vertical: 2 }} background={<RoundedRectangle cornerRadius={6} fill={PILL_BG} />}>{label}</Text> : null}
       </HStack>
