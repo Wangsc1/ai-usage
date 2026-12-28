@@ -150,7 +150,74 @@ async function openDesignCases(){
  api.logoutOfficial(id);assert.equal(api.officialAccounts().length,0);assert.equal(api.managementAccounts().length,0);assert.equal(kc.get(key),'[]')
  reset();console.log('PASS OpenDesign: device login, personal preflight, dual/week, read-only card pages, counts, expiry, failure fallback, widget, web-only reset, deduplication and cancellation')
 }
+async function openCodeCases(){
+ reset()
+ const host='https://opencode.ai',device='/console/auth/device/',key='ai_usage_opencode_v1',id='opencode:usr:org1'
+ const code={device_code:'OC-device',user_code:'TEST-2345',expires_in:600,interval:1,verification_uri_complete:'/console/device?user_code=TEST-2345&client_id=opencode-cli'}
+ const meter=(percent,h)=>({status:'ok',percent,resetsAt:new Date(now+h*3600000).toISOString()})
+ const usage={rolling:meter(11,2),weekly:meter(22,99),monthly:meter(33,480)}
+ let org='org1',polls=0,rotations=0,status=200,deny=false,hold,release
+ handler=async(u,o)=>{
+  assert.equal(await o.handleRedirect({url:'https://invalid.test'}),null);assert.ok(u.startsWith(host+'/'))
+  const path=u.slice(host.length)
+  if(path.startsWith(device)){
+   assert.equal(o.method,'POST');assert.equal(o.headers.Authorization,undefined);assert.equal(o.headers['Content-Type'],'application/json')
+   const body=JSON.parse(o.body);assert.equal(body.client_id,'opencode-cli')
+   if(path===device+'code'){assert.equal(body.supports_org_scope,true);return response(200,code)}
+   assert.equal(path,device+'token')
+   if(body.grant_type==='refresh_token'){
+    assert.equal(body.refresh_token,'OC-refresh'+rotations);rotations++
+    if(hold)await new Promise(r=>release=r)
+   }else{
+    assert.equal(body.grant_type,'urn:ietf:params:oauth:grant-type:device_code');assert.equal(body.device_code,code.device_code)
+    if(deny)return response(400,{error:'access_denied'})
+    if(++polls===1)return response(400,{error:'authorization_pending'})
+    if(polls===2)return response(400,{error:'slow_down'})
+   }
+   return response(200,{access_token:'OC-access'+rotations,refresh_token:'OC-refresh'+rotations,org_id:org,expires_in:120})
+  }
+  assert.equal(o.method,'GET');assert.equal(o.headers.Authorization,'Bearer OC-access'+rotations)
+  if(path==='/console/api/user')return response(200,{id:'usr',email:'tester@example.test'})
+  if(path==='/console/api/orgs')return response(200,[{id:'org2',name:'Other'},{id:'org1',name:'Primary'}])
+  assert.equal(path,'/zen/go/v1/usage');assert.equal(o.headers['x-opencode-org-id'],org)
+  if(status===401){status=200;return response(401,{})}
+  return response(status,{usage})
+ }
+ const picker=render().find(x=>x?.type==='Picker'&&x.props.title==='')
+ assert.ok(picker.props.children.some(n=>n.props.tag==='opencode'&&n.props.children==='OpenCode'))
+ picker.props.onChanged('opencode');await button(render(),'添加账号').props.action()
+ assert.ok(render().some(s=>typeof s==='string'&&s.includes(code.user_code)))
+ const login=button(render(),'点击登录').props.action();await flush();assert.equal(loadedURL,host+code.verification_uri_complete)
+ await tick(1000);await tick(1000);await tick(5999);assert.equal(polls,2);assert.ok(!kc.has(key));await tick(1);await login
+ assert.equal(disposed,1);assert.equal(timers.size,0);assert.equal(api.officialAccounts()[0].id,id)
+ assert.doesNotMatch(kc.get(key),/OC-device|TEST-2345/);assert.doesNotMatch(JSON.stringify([...store]),/OC-access|OC-refresh|OC-device|TEST-2345/)
+ const a=api.managementAccounts()[0];assert.equal(a.name,'tester@example.test');assert.equal(a.openCode.workspace,'Primary')
+ assert.deepEqual([a.fiveHour.remainingPercent,a.sevenDay.remainingPercent,a.openCode.monthly.remainingPercent],[89,78,67]);assert.equal(api.accountPlan(a),'Go')
+ const home=walk(app.AccountDashboardMeta({acc:a}));assert.ok(home.includes('89%')&&home.includes('78%'))
+ const detail=walk(app.AccountCacheSections({account:a,source:'official'}));assert.ok(detail.includes('剩余额度 67%')&&detail.includes('Primary')&&!detail.includes('重置卡'))
+ assert.equal(api.weeklyForecastLabel({...a,sevenDay:{...a.sevenDay,usedPercent:0,remainingPercent:100}}),undefined)
+ const families=['systemSmall','systemMedium','systemLarge','systemExtraLarge','accessoryRectangular','accessoryInline','accessoryCircular']
+ const screen=(family,account)=>{scripting.Widget.family=family;return walk(widget.Root({data:{accounts:[account],fetchedAt:now,today:null,month:null},error:null})).filter(x=>typeof x==='string').join(' ')}
+ for(const family of families){const text=screen(family,a);assert.match(text,/89%/,family);if(family!=='accessoryCircular')assert.match(text,/78%/,family)}
+ status=401;const renewed=await api.refreshAccount(id,'official');assert.equal(renewed.error,null);assert.equal(rotations,1);assert.ok(kc.get(key).includes('OC-refresh1'))
+ now+=65000;await Promise.all([api.loadOfficialUsage(),api.loadOfficialUsage()]);assert.equal(rotations,2)
+ usage.weekly.percent=120;const failed=await api.loadOfficialUsage();assert.ok(failed.stale);assert.equal(failed.data.accounts[0].sevenDay.remainingPercent,78);usage.weekly.percent=22
+ status=403;const noGo=(await api.refreshAccount(id,'official')).account;assert.equal(noGo.fiveHour.remainingPercent,null);assert.equal(api.accountPlan(noGo),'')
+ for(const family of families)assert.match(screen(family,noGo),/未提供 Go 额度/,family)
+ scripting.Widget.family='systemLarge';status=200
+ const valid=()=>true,again=async()=>{const d=await api.beginOpenCodeLogin(valid);const task=api.finishOpenCodeLogin(d,valid);await tick(1000);await task}
+ await again();assert.equal(api.officialAccounts().length,1);org='org2';await again();assert.equal(api.officialAccounts().length,2)
+ api.logoutOfficial('opencode:usr:org2');assert.equal(api.officialAccounts()[0].id,id)
+ org=null;await assert.rejects(again(),/工作区/);org='org1';deny=true;await assert.rejects(again(),/未通过/);deny=false
+ const d=await api.beginOpenCodeLogin(valid),cancelled=api.finishOpenCodeLogin(d,valid);api.cancelOpenCodeLogin(d);await assert.rejects(cancelled,/取消/);assert.equal(d.device,'');assert.equal(timers.size,0)
+ code.verification_uri_complete='https://opencode.ai.invalid.test/console/device?user_code=TEST-2345';await assert.rejects(api.beginOpenCodeLogin(valid),/授权地址/)
+ hold=true;now+=65000;const late=api.refreshAccount(id,'official');await flush();assert.ok(release);api.logoutOfficial(id);release();await late
+ assert.equal(api.officialAccounts().length,0);assert.equal(kc.get(key),'[]');assert.equal(api.managementAccounts().length,0)
+ assert.ok(calls.every(({u,o})=>u.startsWith(host+'/')&&[device+'code',device+'token','/console/api/user','/console/api/orgs','/zen/go/v1/usage'].includes(u.slice(host.length))&&(o.method==='GET'||u.startsWith(host+device))))
+ reset();console.log('PASS OpenCode: device flow, backoff, org selection, three meters, 7 widgets, no Go, refresh rotation, concurrency, stale fallback, cancellation, logout and no token in Storage')
+}
 async function main(){
+ await openCodeCases()
  await openDesignCases()
  reset();handler=loginHandler({pending:1});const d=await api.beginWorkBuddyLogin(()=>true);const p=api.finishWorkBuddyLogin(d,()=>true);await flush();assert.equal(kc.has(KEY),false);assert.equal(timers.size,1);await tick(2000);await p;assert.equal(timers.size,0);assert.equal(d.cancelled,true);assert.deepEqual(Object.keys(d.cookies),[]);assert.equal(api.officialAccounts().length,1);assert.equal(credential().domain,'www.codebuddy.cn');assert.ok(!kc.get(KEY).includes('cookie'));assert.ok(!kc.get(KEY).includes('fixture-state'))
  await login();assert.equal(api.officialAccounts().length,1);await login({uid:'second'});assert.equal(api.officialAccounts().length,2);api.saveAccountOrder(['workbuddy:cn:cli:second','workbuddy:cn:cli:fixture-user'],'official');api.saveWidgetName('workbuddy:cn:cli:second','🦜 私人','official');assert.equal(api.managementAccounts()[0].id,'workbuddy:cn:cli:second');api.logoutOfficial('workbuddy:cn:cli:fixture-user');assert.equal(api.officialAccounts().length,1);assert.equal(api.getWidgetName('workbuddy:cn:cli:second','official'),'🦜 私人')

@@ -3,8 +3,8 @@ import {
   SecureField, SVG, Image, Text, TextField, Toggle, Widget, WebView, VStack, ZStack, useState, useEffect,
   ScrollView, LazyVGrid, ReorderableForEach, Rectangle, RoundedRectangle, modifiers, useObservable,
 } from "scripting"
-import { VERSION, formatBeijingDeadline, acknowledgeReset, staleQuotaLabel, cacheTokens, cacheRateText, tide, quotaTone, quotaSegment, Account, QuotaForecast, quotaForecast, weeklyForecastLabel, forecastTokens, forecastMoney, forecastText, refreshAppForecasts, accountPlan, isWeeklyOnly, inspectResetCards, ResetExpiry, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, openDesignIcon, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getHomePrivacy, saveHomePrivacy, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens } from "./api"
-import { officialAccounts, logoutOfficial, addDeepSeekAccount, ANTIGRAVITY_MODES, AntigravityMode, getAntigravityMode, saveAntigravityMode, projectAntigravityAccount, antigravityModeHint, requestAntigravityWidgetProjection, AntigravityLogin, beginAntigravityLogin, finishAntigravityLogin, cancelAntigravityLogin, CodexBrowserLogin, beginCodexBrowserLogin, finishCodexBrowserLogin, cancelCodexBrowserLogin, OpenDesignLogin, beginOpenDesignLogin, finishOpenDesignLogin, cancelOpenDesignLogin, WorkBuddyLogin, beginWorkBuddyLogin, finishWorkBuddyLogin, cancelWorkBuddyLogin, ClaudeLogin, beginClaudeLogin, finishClaudeLogin, cancelClaudeLogin, claudeCooldownUntil, claudeCooldownMessage, fmtDeepSeekMoney, fmtWorkBuddyUsed, fmtWorkBuddyCheckin } from "./api"
+import { VERSION, formatBeijingDeadline, acknowledgeReset, staleQuotaLabel, cacheTokens, cacheRateText, tide, quotaTone, quotaSegment, Account, QuotaForecast, quotaForecast, weeklyForecastLabel, forecastTokens, forecastMoney, forecastText, refreshAppForecasts, accountPlan, isWeeklyOnly, inspectResetCards, ResetExpiry, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, openCodeIcon, openDesignIcon, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getHomePrivacy, saveHomePrivacy, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens } from "./api"
+import { officialAccounts, logoutOfficial, addDeepSeekAccount, ANTIGRAVITY_MODES, AntigravityMode, getAntigravityMode, saveAntigravityMode, projectAntigravityAccount, antigravityModeHint, requestAntigravityWidgetProjection, AntigravityLogin, beginAntigravityLogin, finishAntigravityLogin, cancelAntigravityLogin, CodexBrowserLogin, beginCodexBrowserLogin, finishCodexBrowserLogin, cancelCodexBrowserLogin, OpenCodeLogin, beginOpenCodeLogin, finishOpenCodeLogin, cancelOpenCodeLogin, OpenDesignLogin, beginOpenDesignLogin, finishOpenDesignLogin, cancelOpenDesignLogin, WorkBuddyLogin, beginWorkBuddyLogin, finishWorkBuddyLogin, cancelWorkBuddyLogin, ClaudeLogin, beginClaudeLogin, finishClaudeLogin, cancelClaudeLogin, claudeCooldownUntil, claudeCooldownMessage, fmtDeepSeekMoney, fmtWorkBuddyUsed, fmtWorkBuddyCheckin } from "./api"
 
 // Modern ForEach uses Observable data + builder + editActions="move" (views/for_each).
 // Guard their presence so a runtime without these exports keeps the long-press sub-page instead of failing to render.
@@ -90,6 +90,7 @@ const separatedCard = () => <VStack padding={{ vertical: ACCOUNT_CARD_INSET }}><
 
 function isAccountExhausted(acc?: Account): boolean {
   if (!acc) return false
+  if (acc.provider === "opencode" && (acc.openCode?.limited || acc.openCode?.monthly?.remainingPercent === 0)) return true
   if (acc.provider === "workbuddy") return acc.credits?.reliable === true && acc.credits?.remaining === 0
   return [acc.fiveHour?.remainingPercent, acc.sevenDay?.remainingPercent].some(v => typeof v === "number" && Number.isFinite(v) && v === 0)
 }
@@ -283,6 +284,7 @@ function AccountDashboardMeta({ acc }: { acc?: Account }) {
       {acc.readError ? <Text font={11} foregroundStyle={ORANGE} lineLimit={1}>{acc.readError}</Text> : null}
     </VStack>
   }
+  if (acc?.provider === "opencode" && acc.openCode && !acc.readError) return <Text font={11} foregroundStyle={SUB}>当前工作区未提供 Go 额度</Text>
   if (acc?.provider === "opendesign" && acc.quotaAt && !acc.readError) return <Text font={11} foregroundStyle={SUB}>未提供 Coding Plan 额度窗口</Text>
   if (acc?.readError) return <Text font={11} foregroundStyle={ORANGE} lineLimit={1}>{acc.readError}</Text>
   return <Text font={11} foregroundStyle={SUB} lineLimit={1}>暂未读取缓存 · 点此查看详情或设置名称</Text>
@@ -371,6 +373,7 @@ function DashboardHeroCard({ source, statisticsSource, accountCount, hiddenCount
   </VStack>
 }
 function providerIconCode(provider: string, muted = false) {
+  if (provider === "opencode") return openCodeIcon(muted)
   if (provider === "opendesign") return openDesignIcon(muted)
   if (muted && (provider === "claude" || provider === "codex" || provider === "openai")) {
     const path = provider === "claude" ? CLAUDE_PATH : OPENAI_PATH
@@ -378,7 +381,7 @@ function providerIconCode(provider: string, muted = false) {
   }
   return provider === "claude" ? CLAUDE_SVG : provider === "deepseek" ? DEEPSEEK_SVG : provider === "codex" || provider === "openai" ? OPENAI_SVG : null
 }
-function providerWord(provider: string) { return provider === "opendesign" ? "OpenDesign" : provider === "antigravity" ? "Antigravity" : provider === "workbuddy" ? "WorkBuddy" : provider === "deepseek" ? "DeepSeek" : provider === "claude" ? "Claude" : provider === "codex" || provider === "openai" ? "Codex" : provider }
+function providerWord(provider: string) { return provider === "opencode" ? "OpenCode" : provider === "opendesign" ? "OpenDesign" : provider === "antigravity" ? "Antigravity" : provider === "workbuddy" ? "WorkBuddy" : provider === "deepseek" ? "DeepSeek" : provider === "claude" ? "Claude" : provider === "codex" || provider === "openai" ? "Codex" : provider }
 // Compact row in the fallback reorder page.
 function AccountLine({ provider, name, fixed = false, muted = false }: { provider: string; name: string; fixed?: boolean; muted?: boolean }) {
   const code = providerIconCode(provider, muted)
@@ -692,8 +695,9 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
       </Section>)}
     </>
   }
+  const openCode = source === "official" && account.provider === "opencode"
   const openDesign = source === "official" && account.provider === "opendesign"
-  const percent = (v: number | null | undefined) => typeof v === "number" && Number.isFinite(v) ? (account.provider === "antigravity" || account.provider === "opendesign" ? fmtPct(v, account.provider) : `${Number(v.toPrecision(12))}%`) : "未提供"
+  const percent = (v: number | null | undefined) => typeof v === "number" && Number.isFinite(v) ? (account.provider === "antigravity" || openCode || account.provider === "opendesign" ? fmtPct(v, account.provider) : `${Number(v.toPrecision(12))}%`) : "未提供"
   const err = refreshError || (account.quotaStale && account.quotaAt ? `${staleQuotaLabel(account)} · ${account.readError}` : account.readError)
   const diagnostic = source === "official" && (account.provider === "openai" || account.provider === "codex") &&
     account.fiveHour?.remainingPercent == null && account.sevenDay?.remainingPercent == null ? account.codexDiagnostic : undefined
@@ -705,7 +709,9 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
   const forecast = quotaForecast(account)
   const weeklyUsage = forecast && forecastDetails(forecast)
   const missing = cardCount - details.reduce((sum, item) => sum + item.count, 0)
-  const quotaRows = ([["5 h", account.fiveHour, fmtReset], ["7 d", account.sevenDay, fmtResetDays]] as const).slice(isWeeklyOnly(account) ? 1 : 0).map(([label, w, fmtCountdown]) => {
+  const windows: [string, Account["sevenDay"], typeof fmtReset][] = [["5 h", account.fiveHour, fmtReset], ["7 d", account.sevenDay, fmtResetDays]]
+  if (openCode && account.openCode?.monthly) windows.push(["月", account.openCode.monthly, fmtResetDays])
+  const quotaRows = windows.slice(isWeeklyOnly(account) ? 1 : 0).map(([label, w, fmtCountdown]) => {
     const remaining = typeof w?.remainingPercent === "number" && Number.isFinite(w.remainingPercent) ? w.remainingPercent : null
     const countdown = fmtCountdown(w?.resetsAt ?? null)
     const showCountdown = countdown !== "--"
@@ -740,7 +746,8 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
       </VStack>)}
     </Section> : null}
     <Section listRowBackground={rowPaper()} header={<Text>额度窗口</Text>}>
-      {openDesign && account.sevenDay.remainingPercent == null ? <Text foregroundStyle={SUB}>未提供 Coding Plan 额度窗口</Text> : quotaRows}
+      {openCode && !account.openCode?.monthly ? <Text foregroundStyle={SUB}>{account.openCode ? "当前工作区未提供 Go 额度" : "暂未读取 Go 额度"}</Text>
+        : openDesign && account.sevenDay.remainingPercent == null ? <Text foregroundStyle={SUB}>未提供 Coding Plan 额度窗口</Text> : quotaRows}
     </Section>
     {account.provider === "antigravity" ? <>
       <Section listRowBackground={rowPaper()} header={<Text>Antigravity AI Credits</Text>}>
@@ -764,7 +771,11 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
           </VStack>
         })}
       </Section>)}
-    </> : openDesign ? <Section listRowBackground={rowPaper()} header={<Text>重置卡</Text>}>
+    </> : openCode ? <Section listRowBackground={rowPaper()} header={<Text>OpenCode Console</Text>}>
+      <DetailKV label="工作区" value={account.openCode?.workspace ?? "未提供"} />
+      {account.openCode?.monthly ? <DetailKV label="月额度重置（北京时间）" value={iso(Date.parse(account.openCode.monthly.resetsAt ?? ""))} mono /> : null}
+      {account.openCode?.limited ? <Text font={12} foregroundStyle={ORANGE}>当前 Go 额度已受限</Text> : null}
+    </Section> : openDesign ? <Section listRowBackground={rowPaper()} header={<Text>重置卡</Text>}>
       <DetailKV label={account.quotaStale && hasCards ? "可用重置卡（缓存）" : "可用重置卡"}
         value={hasCards ? `${cardCount} 张` : "未知"} mono />
       {details.map((card, i) => <DetailKV key={String(i)} label={`重置卡 ${i + 1}`}
@@ -862,9 +873,10 @@ function maskedKey(value: string): string {
   const chars = Array.from(value)
   return chars.length > 4 ? chars.slice(0, 4).join("") + "*".repeat(chars.length - 4) : "*".repeat(chars.length)
 }
-type PollingLogin = { provider: "opendesign"; flow: OpenDesignLogin } | { provider: "workbuddy"; flow: WorkBuddyLogin }
+type PollingLogin = { provider: "opencode"; flow: OpenCodeLogin } | { provider: "opendesign"; flow: OpenDesignLogin } | { provider: "workbuddy"; flow: WorkBuddyLogin }
 function cancelPollingLogin(d: PollingLogin) {
-  if (d.provider === "opendesign") cancelOpenDesignLogin(d.flow)
+  if (d.provider === "opencode") cancelOpenCodeLogin(d.flow)
+  else if (d.provider === "opendesign") cancelOpenDesignLogin(d.flow)
   else cancelWorkBuddyLogin(d.flow)
 }
 function SettingsView() {
@@ -973,7 +985,7 @@ function SettingsView() {
       if (!auth.alive || auth.running || busy || auth.claude || getSource() !== "official") return
       setBrowserError(""); setDSToken(""); setDSAdding(true); return
     }
-    if (loginProvider === "workbuddy" || loginProvider === "opendesign") { await startPollingLogin(loginProvider); return }
+    if (loginProvider === "workbuddy" || loginProvider === "opendesign" || loginProvider === "opencode") { await startPollingLogin(loginProvider); return }
     if (loginProvider === "claude") { startClaude(); return }
     if (loginProvider === "antigravity") { startLoopback("antigravity"); return }
     startLoopback("codex")
@@ -986,8 +998,8 @@ function SettingsView() {
     const valid = () => auth.alive && auth.epoch === epoch && getSource() === "official"
     auth.running = true; setBusy(true); setDevicePreparing(true)
     try {
-      const d: PollingLogin = provider === "opendesign"
-        ? { provider, flow: await beginOpenDesignLogin(valid) }
+      const d: PollingLogin = provider === "opencode" ? { provider, flow: await beginOpenCodeLogin(valid) }
+        : provider === "opendesign" ? { provider, flow: await beginOpenDesignLogin(valid) }
         : { provider, flow: await beginWorkBuddyLogin(valid) }
       if (!valid()) { cancelPollingLogin(d); return }
       auth.pollingLogin = d; setPollingLogin(d)
@@ -1005,7 +1017,9 @@ function SettingsView() {
     try {
       // Presentation starts before polling; its own ephemeral cookies are never copied into fetch.
       const shown = presentIsolatedAuthorization(release => { if (valid()) auth.releaseBrowser = release }, d.flow.url, pushAuthorization)
-      const completed = (d.provider === "opendesign" ? finishOpenDesignLogin(d.flow, valid) : finishWorkBuddyLogin(d.flow, valid)).then(() => {
+      const login = d.provider === "opencode" ? finishOpenCodeLogin(d.flow, valid)
+        : d.provider === "opendesign" ? finishOpenDesignLogin(d.flow, valid) : finishWorkBuddyLogin(d.flow, valid)
+      const completed = login.then(() => {
         if (!valid()) return
         saved = true; setLogins(officialAccounts()); auth.releaseBrowser?.(); auth.releaseBrowser = null
       })
@@ -1413,7 +1427,7 @@ function SettingsView() {
             : <Text foregroundStyle="secondaryLabel">{loginProvider === "deepseek" ? "API Key" : "授权进行中"}</Text>}
           <Spacer />
           <Picker title="" pickerStyle="menu" tint="secondaryLabel" value={loginProvider} onChanged={(value: string) => { stopAuth(); setLoginProvider(value); setBusy(false); setBrowserError("") }} disabled={busy}>
-            <Text tag="antigravity">Antigravity</Text><Text tag="codex">Codex</Text><Text tag="claude">Claude</Text><Text tag="deepseek">DeepSeek</Text><Text tag="workbuddy">WorkBuddy</Text><Text tag="opendesign">OpenDesign</Text>
+            <Text tag="antigravity">Antigravity</Text><Text tag="codex">Codex</Text><Text tag="claude">Claude</Text><Text tag="deepseek">DeepSeek</Text><Text tag="workbuddy">WorkBuddy</Text><Text tag="opendesign">OpenDesign</Text><Text tag="opencode">OpenCode</Text>
           </Picker>
         </HStack>
         {loginProvider === "deepseek" && dsAdding ? <>
@@ -1428,6 +1442,7 @@ function SettingsView() {
         {loginProvider === "claude" && claudeProgress && claudeProgress !== "等待Claude回调（尚未收到）" ? <StatusNotice text={claudeProgress} icon="info.circle" color={SUB} /> : null}
         {devicePreparing ? <Button title="取消登录" role="destructive" action={() => { stopAuth(); setBusy(false) }} /> : null}
         {pollingLogin ? <>
+          {pollingLogin.provider === "opencode" ? <Text font={13} foregroundStyle={SUB}>{`OpenCode 设备码：${pollingLogin.flow.code}，请在官网核对后授权`}</Text> : null}
           <Button title="点击登录" systemImage="safari" action={openPollingLogin} disabled={busy} />
           <Button title="取消登录" role="destructive" action={() => { stopAuth(); auth.running = false; setBusy(false) }} />
         </> : null}

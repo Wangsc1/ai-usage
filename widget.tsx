@@ -1,5 +1,5 @@
 import { Button, Gauge, HStack, VStack, ZStack, Text, Spacer, Image, SVG, RoundedRectangle, Rectangle, GeometryReader, Widget, VirtualNode, modifiers } from "scripting"
-import { staleQuotaLabel, cacheTokens, cacheRateText, tide, quotaTone, quotaSegment, accountPlan, isWeeklyOnly, quotaForecast, unusedWeek, weeklyForecastLabel, visibleAccounts, cachedLocalWidgetProjection, cachedWidgetUsage, loadUsage, getSource, refreshWidgetForecasts, LoadResult, Account, QuotaWindow, UsageData, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd, widgetAccounts, getRefreshMinutes, getWidgetName, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyCheckin, workBuddyBrandImage, antigravityBrandImage, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, openDesignIcon, DEEPSEEK_SVG } from "./api"
+import { staleQuotaLabel, cacheTokens, cacheRateText, tide, quotaTone, quotaSegment, accountPlan, isWeeklyOnly, quotaForecast, unusedWeek, weeklyForecastLabel, visibleAccounts, cachedLocalWidgetProjection, cachedWidgetUsage, loadUsage, getSource, refreshWidgetForecasts, LoadResult, Account, QuotaWindow, UsageData, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd, widgetAccounts, getRefreshMinutes, getWidgetName, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyCheckin, workBuddyBrandImage, antigravityBrandImage, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, openCodeIcon, openDesignIcon, DEEPSEEK_SVG } from "./api"
 
 import { RefreshUsageIntent } from "./app_intents"
 
@@ -61,6 +61,7 @@ function ProviderIcon({ provider, size, muted = false }: { provider: string; siz
   // SVG paths have explicit fills; changing only the parent's foregroundStyle cannot gray them.
   const graySvg = (path: string) => ({ light: iconSvg(path, SUB.light), dark: iconSvg(path, SUB.dark) })
   if (provider === "antigravity") return <Image image={antigravityBrandImage(muted)} renderingMode="original" resizable antialiased interpolation="high" frame={{ width: size, height: size }} />
+  if (provider === "opencode") return <SVG code={openCodeIcon(muted)} resizable antialiased interpolation="high" frame={{ width: size, height: size }} />
   if (provider === "opendesign") return <SVG code={openDesignIcon(muted)} resizable antialiased interpolation="high" frame={{ width: size, height: size }} />
   if (provider === "workbuddy") return <Image image={workBuddyBrandImage(muted)} renderingMode="original" resizable antialiased interpolation="high" frame={{ width: size, height: size }} />
   if (provider === "deepseek") return <SVG code={DEEPSEEK_SVG} resizable antialiased interpolation="high" frame={{ width: size, height: size }} />
@@ -74,10 +75,11 @@ function shortName(acc: Account) {
 }
 
 function providerName(p: string) {
-  return p === "opendesign" ? "OpenDesign" : p === "antigravity" ? "Antigravity" : p === "workbuddy" ? "WorkBuddy" : p === "claude" ? "Claude" : p === "openai" || p === "codex" ? "Codex" : p === "deepseek" ? "DeepSeek" : p
+  return p === "opencode" ? "OpenCode" : p === "opendesign" ? "OpenDesign" : p === "antigravity" ? "Antigravity" : p === "workbuddy" ? "WorkBuddy" : p === "claude" ? "Claude" : p === "openai" || p === "codex" ? "Codex" : p === "deepseek" ? "DeepSeek" : p
 }
 
 export function isQuotaExhausted(acc: Account): boolean {
+  if (acc.provider === "opencode" && (acc.openCode?.limited || acc.openCode?.monthly?.remainingPercent === 0)) return true
   if (acc.provider === "workbuddy") return acc.credits?.reliable === true && acc.credits?.remaining === 0
   return [acc.fiveHour.remainingPercent, acc.sevenDay.remainingPercent].some(v => typeof v === "number" && Number.isFinite(v) && v === 0)
 }
@@ -166,6 +168,7 @@ const FORECAST_BASELINE = 5 / 3
 type Win = { provider: string; compactDual?: { bar: number; gap: number; lineHeight: number }; muted?: boolean; label: string; w: QuotaWindow; fmt: (iso: string | null) => string; prediction?: { text: string; height: number } }
 // Reserve the same two-window height even when the week has no forecast. Keep the title fixed.
 function quotaRows(a: Account, render: (w: Win) => VirtualNode, rowHeight: number, gap: number, scale?: Scale, alignForecast = false, extra = 0) {
+  if (a.provider === "opencode" && !a.openCode?.monthly) return <Text font={scale?.quotaFont ?? 10} foregroundStyle={SUB}>{a.openCode ? "未提供 Go 额度" : "Go 额度未知"}</Text>
   const muted = isQuotaExhausted(a)
   const week: Win = { provider: a.provider, label: "7d", w: a.sevenDay, muted, fmt: fmtResetDays }
   const height = 2 * rowHeight + gap
@@ -520,6 +523,8 @@ function AccessoryRoot({ data, error, family }: { data: UsageData | null; error:
   if (!acc) return <Text font={11} lineLimit={2} multilineTextAlignment="center">
     {!data ? accountEmptyText(error) : data.accounts.length ? "请检查小组件参数" : "账号未配置"}
   </Text>
+  if (acc.provider === "opencode" && !acc.openCode?.monthly && family !== "accessoryRectangular")
+    return <Text font={10} lineLimit={2} minScaleFactor={0.65}>{acc.openCode ? "OpenCode · 未提供 Go 额度" : "OpenCode · 额度未知"}</Text>
   if (family === "accessoryCircular") return <AccessoryCircular acc={acc} />
   if (family === "accessoryInline") return <AccessoryInline acc={acc} />
   return <AccessoryRectangular acc={acc} />

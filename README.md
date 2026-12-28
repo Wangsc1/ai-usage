@@ -9,6 +9,7 @@
 | [Codex](#codex) | 5h／7d 剩余额度、重置倒计时、套餐和重置卡 | ChatGPT 网页授权 |
 | [Claude](#claude) | 5h／7d 剩余额度、重置倒计时、套餐和重置卡 | Claude 网页授权 |
 | [Antigravity](#antigravity) | 分组额度、最低剩余额度汇总、套餐和 AI Credits | Google 授权 |
+| [OpenCode](#opencode) | Go 的 5h、每周及月度剩余额度、重置时间和授权工作区 | OpenCode Console 设备授权 |
 | [OpenDesign](#opendesign个人工作区) | 个人工作区 Coding Plan、5h／7d 额度、可用重置卡数量和到期时间 | OpenDesign 网页登录，重置卡仅在官网使用 |
 | [DeepSeek](#deepseek) | 分币种余额、充值和赠送余额；已有网页 Token 账号还可查近 7 日消费 | 官方 API Key |
 | [WorkBuddy](#workbuddy国内个人) | 国内个人账号积分、资源包、有效期和今日签到状态；不代签到或领奖 | 腾讯 WorkBuddy 网页登录 |
@@ -89,7 +90,7 @@ DeepSeek频道通过管理接口自动分页发现，无需逐账号填写API Ke
 
 ### OAuth,API,Token（官方直连账号）
 
-选择 **OAuth,API,Token**，返回首页，再在“添加账号”右侧选择对应服务。官方登录和额度读取不需要 Parrot 或 Sub2API；今日／本月统计需要另外配置统计来源。可以添加多个 Codex、Claude、Antigravity、WorkBuddy、OpenDesign 账号，重复登录同一身份会更新原记录。
+选择 **OAuth,API,Token**，返回首页，再在“添加账号”右侧选择对应服务。官方登录和额度读取不需要 Parrot 或 Sub2API；今日／本月统计需要另外配置统计来源。可以添加多个 Codex、Claude、Antigravity、WorkBuddy、OpenDesign、OpenCode 账号，重复登录同一身份会更新原记录。
 
 #### Codex
 
@@ -126,6 +127,16 @@ Claude 使用官方 OAuth 权限组合，包含资料、订阅推理、Claude Co
 - 参考 [SylvanRoe/Scripting · DashBoard-Kit](https://github.com/SylvanRoe/Scripting/tree/9eadd3070c9385df8828928ad7eae77316eb8507/DashBoard-Kit) 的endpoint、字段与主余额／次明细思路，独立实现；不自动读取其他脚本或共享目录的密钥，不复制其源代码／素材。
 
 主屏小中大在原账号格位显示账户余额和明细／7日消费及错误，不在余额下方显示采集时刻；主屏组件底栏刷新时间保留。锁屏矩形显示余额明细，圆形／单行显示余额，不绘制额度百分比。多币种或较长金额可能受系统格位限制缩小／截断。
+
+#### OpenCode
+
+1. 选择 **OAuth,API,Token**，回首页，在「添加账号」右侧选择 **OpenCode**，点「添加账号」→「点击登录」。
+2. 在 [OpenCode Console](https://opencode.ai/console) 登录，核对本次设备码并授权目标工作区。无需粘贴 API Key 或 Cookie。请勿分享设备码或确认他人发起的登录。
+3. 保存成功后自动返回并刷新。首页和主屏小组件显示 [OpenCode Go](https://opencode.ai/docs/console/go/) 的 5 小时与每周剩余额度；详情页另列月额度、月度重置时间（北京时间）和工作区。月额度按订阅账期，不是首页的自然月统计。锁屏按尺寸展示。
+
+同一用户和工作区重复授权会更新已有记录，不同工作区分别保存。若授权未指定工作区且有多个可选项，脚本不会猜选。没有可读取的 Go 额度时显示提示，不将工作区余额、预算或其他模型订阅折算成 Go 额度。该账号不参与周费用预估或重置卡操作。
+
+设备授权和用量查询参照 OpenCode 开源客户端的[设备登录](https://github.com/anomalyco/opencode/blob/730406d683bfbdaba14f32047fb4b9a8aa019650/packages/core/src/plugin/provider/opencode.ts)和[额度读取](https://github.com/anomalyco/opencode/blob/730406d683bfbdaba14f32047fb4b9a8aa019650/packages/core/src/usage-limits.ts)，并非专为本脚本提供的只读授权，权限可能超出用量查询所需。登录令牌只保存在本机 Keychain，临期或遇到 401 时尝试续期。脚本不发送模型请求、不充值、不更改订阅。删除账号仅清除本机记录，不撤销官网会话。
 
 #### OpenDesign（个人工作区）
 
@@ -264,6 +275,7 @@ Parrot／Sub2API 左滑点“隐藏”只在本机隐藏账号，不删除服务
 | --- | --- |
 | Codex、Claude | 额度窗口、倒计时、周预估与明细、重置卡 |
 | Antigravity | 额度窗口、套餐、AI Credits 和可用分组或模型额度 |
+| OpenCode | 工作区、Go 的 5 小时、每周和月度剩余额度与重置时间 |
 | OpenDesign | 个人套餐、剩余额度、可用重置卡总数、每张卡的到期时间和官网入口 |
 | DeepSeek | 各币种余额、可用状态，已有网页 Token 账号的近 7 日消费 |
 | WorkBuddy | 积分、资源包有效期和签到状态 |
@@ -277,6 +289,8 @@ Parrot／Sub2API 左滑点“隐藏”只在本机隐藏账号，不删除服务
 ### 重置卡
 
 卡片跟随**账号来源**，不从统计来源补齐。卡片到期与 `5h`／`7d` 额度重置是两回事。首页和主屏小组件仅在有可用卡时显示票券图标和数量。
+
+**OpenCode Go：按周期恢复。** 目前[官方说明](https://opencode.ai/docs/console/go/)未列出重置卡。5 小时窗口从首次使用开始，每周额度于北京时间周一 08:00 重置，月额度按订阅账期恢复。超额后可使用免费模型，或在官网开启 `Use balance`，从工作区余额另行扣费。使用余额不会重置订阅额度，脚本也不会替你开启付费选项。
 
 **OpenDesign：只读查询，官网使用。** 首页下拉或在详情页点右上角刷新时，脚本一并查询可用卡。详情页显示总数和按到期时间排序的明细。查到空列表显示「0 张」；无权限、超时或列表不完整显示「未知」。要使用卡片，请打开[官网重置卡页面](https://open-design.ai/cloud/dashboard#quota-reset)，先核对浏览器当前账号，使用后回到脚本刷新。脚本不代为兑换。
 
@@ -301,7 +315,7 @@ Parrot 查询 Claude 卡片时通过 POST 获取不扣卡的计划，确认后�
 
 ## 背景
 
-账号列表和小组件共用内嵌品牌图标：Claude 为橙色，OpenAI 和 OpenDesign 随浅深色模式显示深色／白色，Antigravity 与 WorkBuddy 使用官方彩色图标，DeepSeek 使用[官方图形](https://api-docs.deepseek.com/img/logo-mark-light.svg)并着色为蓝色 `#4D6BFE`，无需联网加载图标。
+账号列表和小组件共用内嵌品牌图标：Claude 为橙色，OpenAI、OpenCode 和 OpenDesign 随浅深色模式显示深色／白色，Antigravity 与 WorkBuddy 使用官方彩色图标，DeepSeek 使用[官方图形](https://api-docs.deepseek.com/img/logo-mark-light.svg)并着色为蓝色 `#4D6BFE`，无需联网加载图标。
 
 主屏小组件跟随系统外观，浅色模式使用纯白背景，深色模式使用墨炭黑渐变，不提供手动切换。锁屏仍由系统按锁屏样式着色。
 
@@ -321,9 +335,9 @@ Parrot 查询 Claude 卡片时通过 POST 获取不扣卡的计划，确认后�
 
 ## 安全与实际限制
 
-- 当前和曾保存的部署地址、当前管理密钥／会话和官方令牌只保存在本机脚本隔离的 Keychain，默认不开启 iCloud 同步；Codex、Claude、Antigravity、OpenDesign、DeepSeek 和 WorkBuddy 的凭据分别保存。排序、名称、额度和统计使用本机缓存，切换来源不会跨源拼接账号或重置卡。授权码、state 与 PKCE 仅用于本次内存流程，不写日志或持久保存。
+- 当前和曾保存的部署地址、当前管理密钥／会话和官方令牌只保存在本机脚本隔离的 Keychain，默认不开启 iCloud 同步；Codex、Claude、Antigravity、OpenDesign、OpenCode、DeepSeek 和 WorkBuddy 的凭据分别保存。排序、名称、额度和统计使用本机缓存，切换来源不会跨源拼接账号或重置卡。授权码、state 与 PKCE 仅用于本次内存流程，不写日志或持久保存。
 - Parrot 和 Sub2API 管理密钥具有高权限。不要公开密钥、token、完整授权码或带凭据的备份；HTTP 会明文传输服务凭据，建议 HTTPS。
-- 官方账号直接访问相应官方服务：Codex 使用 `auth.openai.com`、`chatgpt.com`；Claude 授权页使用 `claude.com`，令牌与资料／额度使用 `platform.claude.com`、`api.anthropic.com`；Antigravity 授权与接口固定使用 `accounts.google.com`、`oauth2.googleapis.com`、`www.googleapis.com`、`cloudcode-pa.googleapis.com`、`daily-cloudcode-pa.googleapis.com`。OpenDesign 通过 `open-design.ai` 登录，访问 `amr-api.open-design.ai` 查询个人额度和可用重置卡。DeepSeek API Key 仅用于 `api.deepseek.com` 的余额查询，已有网页 Token 账号使用 `platform.deepseek.com`。WorkBuddy 国内个人认证与续期使用 `copilot.tencent.com`，积分使用 `www.codebuddy.cn`，token只发送到这两个固定已核实国内域名。不把官方 token 发给 Parrot、Sub2API 或 GitHub，不复制浏览器 Cookie 或其他应用的登录文件。
+- 官方账号直接访问相应官方服务：Codex 使用 `auth.openai.com`、`chatgpt.com`；Claude 授权页使用 `claude.com`，令牌与资料／额度使用 `platform.claude.com`、`api.anthropic.com`；Antigravity 授权与接口固定使用 `accounts.google.com`、`oauth2.googleapis.com`、`www.googleapis.com`、`cloudcode-pa.googleapis.com`、`daily-cloudcode-pa.googleapis.com`。OpenCode 在 `opencode.ai` 完成设备授权、续期和 Go 额度查询。OpenDesign 通过 `open-design.ai` 登录，访问 `amr-api.open-design.ai` 查询个人额度和可用重置卡。DeepSeek API Key 仅用于 `api.deepseek.com` 的余额查询，已有网页 Token 账号使用 `platform.deepseek.com`。WorkBuddy 国内个人认证与续期使用 `copilot.tencent.com`，积分使用 `www.codebuddy.cn`，token只发送到这两个固定已核实国内域名。不把官方 token 发给 Parrot、Sub2API 或 GitHub，不复制浏览器 Cookie 或其他应用的登录文件。
 - 只读取真实汇总额度，模型专属限额、钱包余额和额外付费金额不充当汇总额度或重置卡。字段缺失、无权限或查询失败保持未知，不凭空填零。
 - 本项目是第三方脚本，不是上述任何服务的官方客户端。官方授权、接口版本、风控、组织权限和 Scripting／iOS 兼容性可能变化；当前不支持需要专用路由的 FedRAMP 账号。
 - 临时浏览器、Codex／Claude／Antigravity 本机回调、后台刷新、锁屏着色和字体效果均受设备与系统限制，不能保证每次登录成功或刷新准点。

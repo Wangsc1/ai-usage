@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "2.67"
+export const VERSION = "2.68"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -163,6 +163,7 @@ function parrotPlan(provider: string, detail: any, summary?: any) {
 // Plan data belongs to the quota snapshot, never to the user's override store.
 export function accountPlan(a?: Account): string {
   if (a?.provider === "openai" || a?.provider === "codex") return codexPlan(a.planName, true) ?? ""
+  if (a?.provider === "opencode") return a.openCode?.monthly ? "Go" : ""
   if (a?.provider === "opendesign") return a.planName ?? ""
   if (a?.provider === "claude") return claudePlan(a.planName) ?? ""
   if (a?.provider === "antigravity") return tierLabel(a.planName) ?? tierLabel(a.antigravity?.tier) ?? ""
@@ -254,6 +255,7 @@ export type Account = {
   resetExpiries?: ResetExpiry[]
   resetUnsupported?: boolean
   openDesignCardError?: string
+  openCode?: { workspace: string; monthly?: QuotaWindow; limited?: boolean }
 }
 
 export type UsageData = {
@@ -533,7 +535,7 @@ export function forecastText(f: QuotaForecast) {
   return `周额度预估 ${forecastTokens(f.tokens)}${f.cost == null ? "" : ` · ${forecastMoney(f.cost)}`}`
 }
 export function unusedWeek(a: Account) {
-  return !a.readError && a.provider !== "opendesign" && a.provider !== "workbuddy" && a.provider !== "deepseek" &&
+  return !a.readError && a.provider !== "opencode" && a.provider !== "opendesign" && a.provider !== "workbuddy" && a.provider !== "deepseek" &&
     a.sevenDay?.remainingPercent === 100 && (a.sevenDay.usedPercent == null || a.sevenDay.usedPercent === 0)
 }
 export function weeklyForecastLabel(a: Account, showUnused = true) {
@@ -1098,6 +1100,7 @@ class DetailRefreshError extends Error {}
 function officialDetailCredential(account: Account): unknown {
   return account.provider === "claude" ? ClaudeOAuth.detailCredential(account.id)
     : account.provider === "deepseek" ? dsCredentials().find(a => a.id === account.id)
+    : account.provider === "opencode" ? OpenCode.credentials().find(a => a.id === account.id)
     : account.provider === "opendesign" ? OpenDesign.credentials().find(a => a.id === account.id)
     : account.provider === "workbuddy" ? WorkBuddyCN.credentials().find(a => a.id === account.id)
     : account.provider === "antigravity" ? Antigravity.credentials().find(a => a.id === account.id)
@@ -1114,7 +1117,8 @@ export async function refreshAccount(id: string, source: DataSource, scope = acc
   let expectedCredential: string | undefined
   // Renewal may return a normalized record while Keychain preserves unrelated metadata.
   const signature = (value: unknown) => {
-    const fields = old?.provider === "opendesign" ? ["id", "control", "workspace", "member"]
+    const fields = old?.provider === "opencode" ? ["id", "uid", "org", "access", "refresh", "expiresAt"]
+      : old?.provider === "opendesign" ? ["id", "control", "workspace", "member"]
       : old?.provider === "deepseek" ? ["id", "mode", "token"] : old?.provider === "workbuddy" ? ["id", "uid", "domain", "access", "refresh", "expiresAt"]
       : old?.provider === "antigravity" ? ["id", "access", "refresh", "expiresAt"] : old?.provider === "claude" ? ["id", "accountId", "organizationId", "access", "refresh", "expiresAt", "scope"] : ["id", "accountId", "subject", "access", "refresh", "expiresAt"]
     return value ? JSON.stringify(fields.map(field => (value as Record<string, unknown>)[field])) : undefined
@@ -1135,6 +1139,7 @@ export async function refreshAccount(id: string, source: DataSource, scope = acc
       observe(credential)
       if (old.provider === "claude") account = await ClaudeOAuth.readOne(id, observe, current)
       else if (old.provider === "deepseek") account = await dsOfficial(credential as DeepSeekCredential)
+      else if (old.provider === "opencode") account = await OpenCode.read(credential as ReturnType<typeof OpenCode.credentials>[number], observe)
       else if (old.provider === "opendesign") account = await OpenDesign.read(credential as ReturnType<typeof OpenDesign.credentials>[number])
       else if (old.provider === "workbuddy") account = await WorkBuddyCN.read(credential as ReturnType<typeof WorkBuddyCN.credentials>[number], observe)
       else if (old.provider === "antigravity") account = await Antigravity.read(credential as ReturnType<typeof Antigravity.credentials>[number], observe, current)
@@ -1265,6 +1270,11 @@ export const iconSvg = (path: string, color: string) =>
 export const CLAUDE_SVG = iconSvg(CLAUDE_PATH, "#D97757")
 export const OPENAI_SVG = { light: iconSvg(OPENAI_PATH, "#1C1C1E"), dark: iconSvg(OPENAI_PATH, "#FFFFFF") }
 
+// opencode.ai/brand/files/opencode-logo-{light,dark}-square.svg
+export function openCodeIcon(muted: boolean) {
+  const mark = (outer: string, inner: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 300 300"><g transform="translate(30 0)"><path d="M180 240H60V120H180V240Z" fill="${inner}"/><path d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z" fill="${outer}"/></g></svg>`
+  return { light: mark(muted ? tide.secondary.light : "#1F1F1F", "#D2D2D2"), dark: mark(muted ? tide.secondary.dark : "#EEEEEE", "#4B4B4B") }
+}
 const openDesignMark = (color: string) => `<svg width="291" height="291" viewBox="0 0 291 291" fill="none" xmlns="http://www.w3.org/2000/svg">
 <path fill-rule="evenodd" clip-rule="evenodd" d="M145.5 0C225.857 0 291 65.1426 291 145.5C291 225.857 225.857 291 145.5 291H19.3581C8.64385 291 0.000681982 282.358 0.000616442 271.644C0.000417939 239.193 1.50624e-09 174.523 0 145.5C0 65.1426 65.1426 5.2069e-06 145.5 0ZM145.501 29.1004C81.2147 29.1004 29.1004 81.2147 29.1004 145.501C29.1005 209.786 81.2147 261.9 145.501 261.9C209.786 261.9 261.9 209.786 261.9 145.501C261.9 81.2147 209.786 29.1004 145.501 29.1004Z" fill="${color}"/>
 <path d="M137.934 215.04L94.3119 100.247C92.9002 96.5317 96.5286 92.8895 100.219 94.3172L215.067 138.749C219.793 140.578 218.491 147.633 213.427 147.633H146.769V213.4C146.769 218.499 139.744 219.804 137.934 215.04Z" fill="${color}"/>
@@ -1381,7 +1391,7 @@ function persist(items: Credential[]) {
 function officialDisplay(item: Credential, index: number): string {
   return item.email || `账号 ${index + 1}（邮箱未提供）`
 }
-export function officialAccounts(): { id: string; name: string; email: string; provider: "codex" | "claude" | "deepseek" | "workbuddy" | "antigravity" | "opendesign" }[] {
+export function officialAccounts(): { id: string; name: string; email: string; provider: "codex" | "claude" | "deepseek" | "workbuddy" | "antigravity" | "opendesign" | "opencode" }[] {
   function safe<T>(fn: () => T[]): T[] { try { return fn() } catch { return [] } }
   // Legacy Codex records have no provider field; their dedicated credential collection identifies them.
   return [
@@ -1391,6 +1401,7 @@ export function officialAccounts(): { id: string; name: string; email: string; p
     ...safe(WorkBuddyCN.accounts),
     ...safe(Antigravity.accounts),
     ...safe(OpenDesign.accounts),
+    ...safe(OpenCode.accounts),
   ]
 }
 // Local management includes authorized accounts even before their first usage collection.
@@ -1426,6 +1437,7 @@ export function officialCached(accounts?: ReturnType<typeof officialAccounts>, s
 }
 export function logoutOfficial(id: string) {
   if (id.startsWith("antigravity:")) { Antigravity.logout(id); forgetRenewalCooldown("Antigravity", id); saveAntigravityMode(id, "summary", "official") }
+  else if (id.startsWith("opencode:")) OpenCode.logout(id)
   else if (id.startsWith("opendesign:")) OpenDesign.logout(id)
   else if (id.startsWith("workbuddy:")) WorkBuddyCN.logout(id)
   else if (id.startsWith("deepseek:")) { if (!Keychain.set(DS_KEY, JSON.stringify(dsCredentials().filter(x => x.id !== id)))) throw new Error("DeepSeek钥匙串保存失败"); changeDetailIdentity(id) }
@@ -1790,12 +1802,13 @@ export async function loadOfficialUsage(): Promise<LoadResult> {
   const source = getSource(), sourceRevision = officialRenewalScope, identities = new Map(detailIdentityRevisions), version = readVersion(Storage.get<UsageData>(CACHE))
   try {
     const items = credentials()
-    if (!items.length && !claudeAccounts().length && !dsCredentials().length && !WorkBuddyCN.credentials().length && !Antigravity.credentials().length && !OpenDesign.credentials().length) return { data: null, stale: false, error: "请在脚本中添加官方账号" }
+    if (!items.length && !claudeAccounts().length && !dsCredentials().length && !WorkBuddyCN.credentials().length && !Antigravity.credentials().length && !OpenDesign.credentials().length && !OpenCode.credentials().length) return { data: null, stale: false, error: "请在脚本中添加官方账号" }
     // A throttled Claude or offline Codex must not discard other successful reads.
-    const [codex, claude, openDesign] = await Promise.all([
+    const [codex, claude, openDesign, openCode] = await Promise.all([
       Promise.all(items.map((item, i) => fetchAccount(item, i).catch(e => quotaFallback(item.id, officialDisplay(item, i), "openai", e)))),
       loadClaudeAccounts(true),
       Promise.all(OpenDesign.credentials().map(OpenDesign.read)),
+      Promise.all(OpenCode.credentials().map(c => OpenCode.read(c))),
     ])
     const deepseek = (await Promise.all(dsCredentials().map(dsOfficial))).filter((a): a is Account => !!a)
     const workbuddy = (await Promise.all(WorkBuddyCN.credentials().map(item => WorkBuddyCN.read(item)))).filter((a): a is Account => !!a)
@@ -1809,7 +1822,7 @@ export async function loadOfficialUsage(): Promise<LoadResult> {
       return { data: null, stale: false, error: "账号来源或登录已改变" }
     const latest = Storage.get<UsageData>(CACHE)
     if (latest && (latest.batchVersion ?? 0) > version) return { data: officialCached(), stale: true, error: null }
-    const rows = [...codex, ...claude, ...deepseek, ...workbuddy, ...antigravity, ...openDesign.filter((a): a is Account => !!a)].filter(a => live.has(a.id))
+    const rows = [...codex, ...claude, ...deepseek, ...workbuddy, ...antigravity, ...[...openDesign, ...openCode].filter((a): a is Account => !!a)].filter(a => live.has(a.id))
     const merged = mergeQuotaRows(rows, latest, version)
     const failures = merged.filter(a => a.quotaStale || a.balance?.stale || a.credits?.error)
     const error = failures.map(a => a.readError || a.balance?.error || a.credits?.error || "额度读取失败").join("；") || null
@@ -2793,10 +2806,182 @@ async function dsSub2(cfg: ReturnType<typeof getSub2APIConfig>, row: any, old?: 
 function quotaFallback(id: string, name: string, provider: string, err?: unknown): Account {
   const old = officialSnapshot()?.accounts.find(a => a.id === id)
   const rawMsg = typeof (err as any)?.message === "string" ? (err as any).message : ""
-  const msg = /^(?:Codex|Claude|Antigravity|OpenDesign|官方|钥匙串)/.test(rawMsg) ? rawMsg : "额度读取失败，保留原账号缓存；可重试"
+  const msg = /^(?:Codex|Claude|Antigravity|OpenDesign|OpenCode|官方|钥匙串)/.test(rawMsg) ? rawMsg : "额度读取失败，保留原账号缓存；可重试"
   return { ...(old ?? { id, name, provider, enabled: true, available: false, fiveHour: { usedPercent: null, remainingPercent: null, resetsAt: null }, sevenDay: { usedPercent: null, remainingPercent: null, resetsAt: null }, resetCredits: null }), quotaStale: true, readError: msg }
 }
 
+
+// OpenCode Console device flow and Go meters, scoped to the authorized workspace.
+namespace OpenCode {
+const KEY = "ai_usage_opencode_v1"
+const CLIENT = "opencode-cli"
+const TOKEN = "/console/auth/device/token"
+const GO = "/zen/go/v1/usage"
+type Credential = { id: string; uid: string; email: string; org: string; workspace: string; access: string; refresh: string; expiresAt: number }
+export type Login = { url: string; code: string; device: string; delay: number; expires: number; started: boolean; cancelled: boolean;
+  timer?: ReturnType<typeof setTimeout>; wake?: () => void; controller?: AbortController }
+class Failure extends Error {}
+function text(v: unknown): v is string { return typeof v === "string" && !!v.trim() && v.length <= 512 && !/[\x00-\x1f\x7f]/.test(v) }
+function idPart(v: unknown): v is string { return text(v) && /^[a-zA-Z0-9_-]+$/.test(v) }
+function secret(v: unknown): v is string { return typeof v === "string" && /^[!-~]{1,16384}$/.test(v) }
+export function credentials(): Credential[] {
+  const raw = Keychain.get(KEY)
+  if (!raw) return []
+  try {
+    const rows = JSON.parse(raw)
+    if (Array.isArray(rows) && rows.every(c => idPart(c?.uid) && idPart(c.org) && c.id === `opencode:${c.uid}:${c.org}` &&
+      text(c.email) && text(c.workspace) && secret(c.access) && secret(c.refresh) && Number.isFinite(c.expiresAt))) return rows
+  } catch {}
+  throw new Failure("OpenCode 登录记录无法读取，请检查钥匙串")
+}
+function persist(rows: Credential[]) {
+  if (!Keychain.set(KEY, JSON.stringify(rows))) throw new Failure("OpenCode 登录保存失败，请检查钥匙串")
+}
+export function accounts() {
+  return credentials().map(c => ({ id: c.id, name: c.email, email: c.email, provider: "opencode" as const }))
+}
+export function logout(id: string) {
+  persist(credentials().filter(c => c.id !== id)); changeDetailIdentity(id); forgetRenewalCooldown("OpenCode", id)
+}
+async function wire(path: string, opts: { body?: object; access?: string; org?: string; flow?: Login } = {}) {
+  const headers: Record<string, string> = { Accept: "application/json", "User-Agent": `ai-usage/${VERSION}` }
+  if (opts.access) headers.Authorization = `Bearer ${opts.access}`
+  if (opts.org) headers["x-opencode-org-id"] = opts.org
+  if (opts.body) headers["Content-Type"] = "application/json"
+  try {
+    return await fetch("https://opencode.ai" + path, { method: opts.body ? "POST" : "GET", headers, timeout: 12,
+      handleRedirect: async () => null, ...(opts.body ? { body: JSON.stringify(opts.body) } : {}),
+      ...(opts.flow?.controller ? { signal: opts.flow.controller.signal } : {}) })
+  } catch { throw new Failure("OpenCode 网络请求失败，请重试") }
+}
+async function jsonBody(res: any, polling = false) {
+  if (res.status === 401) throw new Failure("OpenCode 登录已失效，请重新授权")
+  if (res.status === 429) throw new Failure("OpenCode 请求过于频繁，请稍后重试")
+  if (!(res.status >= 200 && res.status < 300) && !(polling && res.status === 400)) throw new Failure(`OpenCode 请求失败（HTTP ${res.status}）`)
+  try { return await res.json() } catch { throw new Failure("OpenCode 响应格式异常") }
+}
+function tokens(t: any) {
+  if (!secret(t?.access_token) || !secret(t.refresh_token) || !Number.isFinite(t.expires_in) || t.expires_in <= 0 ||
+      (t.org_id != null && !idPart(t.org_id))) throw new Failure("OpenCode 未返回有效登录，请重新授权")
+  return { access: t.access_token as string, refresh: t.refresh_token as string, expiresAt: Date.now() + t.expires_in * 1000 }
+}
+export async function begin(valid: () => boolean): Promise<Login> {
+  if (!valid()) throw new Failure("OpenCode 登录已取消")
+  const d = await jsonBody(await wire("/console/auth/device/code", { body: { client_id: CLIENT, supports_org_scope: true } }))
+  if (!valid() || !secret(d?.device_code) || !text(d.user_code) || !text(d.verification_uri_complete) ||
+      !Number.isFinite(d.expires_in) || d.expires_in <= 0 || !Number.isFinite(d.interval) || d.interval <= 0)
+    throw new Failure("OpenCode 未返回有效的设备授权信息")
+  const path = d.verification_uri_complete.replace(/^https:\/\/opencode\.ai(?=\/)/i, "")
+  if (!/^(?:\/(?:console\/)?|\.\/)?device\/?\?[^#\s\\]+$/.test(path) || path.includes(d.device_code))
+    throw new Failure("OpenCode 设备授权地址无效")
+  const url = "https://opencode.ai" + (path.startsWith("/") ? path : "/console/" + path.replace(/^\.\//, ""))
+  return { url, code: d.user_code, device: d.device_code, delay: Math.max(1000, d.interval * 1000),
+    expires: Date.now() + Math.min(d.expires_in, 900) * 1000, started: false, cancelled: false,
+    controller: typeof AbortController === "function" ? new AbortController() : undefined }
+}
+export function cancel(d: Login) {
+  d.cancelled = true; d.device = ""; d.code = ""; d.url = ""; d.controller?.abort()
+  if (d.timer != null) clearTimeout(d.timer)
+  d.wake?.(); d.wake = undefined; d.timer = undefined
+}
+export async function finish(d: Login, valid: () => boolean) {
+  const guard = () => {
+    if (d.cancelled || !valid() || getSource() !== "official" || Date.now() >= d.expires) throw new Failure("OpenCode 授权已取消或过期")
+  }
+  if (d.started) throw new Failure("OpenCode 请重新发起授权")
+  d.started = true
+  try {
+    while (true) {
+      guard()
+      await new Promise<void>(resolve => { d.wake = resolve; d.timer = setTimeout(resolve, Math.min(d.delay, d.expires - Date.now())) })
+      d.timer = undefined; d.wake = undefined; guard()
+      const res = await wire(TOKEN, { flow: d, body: { client_id: CLIENT, grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code: d.device } })
+      const t = await jsonBody(res, true)
+      guard()
+      if (t?.error === "authorization_pending") continue
+      if (t?.error === "slow_down") { d.delay += 5000; continue }
+      if (t?.error || res.status !== 200) throw new Failure("OpenCode 设备授权未通过，请重新登录")
+      const session = tokens(t)
+      const profile = async (path: string) => jsonBody(await wire(path, { access: session.access, flow: d }))
+      const [user, orgs] = await Promise.all([profile("/console/api/user"), profile("/console/api/orgs")])
+      guard()
+      if (!idPart(user?.id) || !text(user.email) || !user.email.includes("@") || !Array.isArray(orgs)) throw new Failure("OpenCode 无法核对账号或工作区")
+      const matches = t.org_id == null ? orgs : orgs.filter(o => o?.id === t.org_id)
+      if (matches.length !== 1 || !idPart(matches[0]?.id) || !text(matches[0].name)) throw new Failure("OpenCode 未确认唯一工作区，请重新登录并选择工作区")
+      const org = matches[0], id = `opencode:${user.id}:${org.id}`
+      const entry = { id, uid: user.id, email: user.email, org: org.id, workspace: org.name, ...session }
+      const rows = credentials(), index = rows.findIndex(c => c.id === id)
+      if (index < 0) rows.push(entry); else rows[index] = entry
+      guard(); persist(rows); changeDetailIdentity(id); forgetRenewalCooldown("OpenCode", id)
+      return
+    }
+  } catch (e) { throw e instanceof Failure ? e : new Failure("OpenCode 登录未保存，请重试") }
+  finally { cancel(d) }
+}
+const renewals = new Map<string, { previous: string; job: Promise<Credential> }>()
+function isCurrent(c: Credential) {
+  return credentials().some(row => row.id === c.id && row.refresh === c.refresh && row.access === c.access)
+}
+async function renew(c: Credential) {
+  const active = renewals.get(c.id)
+  if (active && active.previous === c.refresh) return active.job
+  const deadline = renewalDeadline("OpenCode", c.id)
+  if (deadline) throw new Failure(renewalWait("OpenCode", deadline))
+  const job = (async () => {
+    const res = await wire(TOKEN, { body: { client_id: CLIENT, grant_type: "refresh_token", refresh_token: c.refresh } })
+    if (!isCurrent(c)) throw new Failure("OpenCode 登录已改变")
+    if (res.status !== 200) throw new Failure((await renewalFailure("OpenCode", c.id, res)).message)
+    const t = await jsonBody(res)
+    const next = { ...c, ...tokens(t) }
+    if (t.org_id != null && t.org_id !== c.org) throw new Failure("OpenCode 工作区已改变，请重新登录")
+    const rows = credentials(), index = rows.findIndex(row => row.id === c.id && row.refresh === c.refresh && row.access === c.access)
+    if (index < 0) throw new Failure("OpenCode 登录已改变")
+    rows[index] = next; persist(rows); forgetRenewalCooldown("OpenCode", c.id)
+    return next
+  })()
+  renewals.set(c.id, { previous: c.refresh, job })
+  try { return await job } finally { if (renewals.get(c.id)?.job === job) renewals.delete(c.id) }
+}
+function windowFor(m: any): QuotaWindow {
+  if (!["ok", "rate-limited"].includes(m?.status) || !Number.isFinite(m.percent) || m.percent < 0 || m.percent > 100 ||
+      !Number.isFinite(timestamp(m.resetsAt))) throw new Failure("OpenCode Go 额度窗口异常")
+  return { usedPercent: m.percent, remainingPercent: cleanPct(100 - m.percent), resetsAt: m.resetsAt }
+}
+export async function read(c: Credential, observe?: (value: Credential) => void): Promise<Account | null> {
+  let session = c
+  const scope = officialRenewalScope, revision = accountIdentityRevision(c.id)
+  const current = () => scope === officialRenewalScope && revision === accountIdentityRevision(c.id) && isCurrent(session)
+  try {
+    const due = renewalDue(c.expiresAt)
+    if (due) session = await renew(c)
+    if (!current()) return null
+    observe?.(session)
+    const usage = () => wire(GO, { access: session.access, org: session.org })
+    let res = await usage()
+    if (!current()) return null
+    if (res.status === 401 && !due) {
+      session = await renew(session)
+      if (!current()) return null
+      observe?.(session); res = await usage()
+    }
+    const base = { id: c.id, name: c.email, provider: "opencode", enabled: true, available: true, resetCredits: null, resetUnsupported: true }
+    if (res.status === 403) return current() ? { ...base, fiveHour: emptyWindow(), sevenDay: emptyWindow(), openCode: { workspace: c.workspace } } : null
+    const data = await jsonBody(res)
+    if (!current()) return null
+    const meters = data?.usage
+    const fiveHour = windowFor(meters?.rolling), sevenDay = windowFor(meters?.weekly), monthly = windowFor(meters?.monthly)
+    const limited = [meters.rolling, meters.weekly, meters.monthly].some(m => m.status === "rate-limited")
+    return { ...base, fiveHour, sevenDay, openCode: { workspace: c.workspace, monthly, limited } }
+  } catch (e) {
+    if (!current()) return null
+    return quotaFallback(c.id, c.email, "opencode", e instanceof Failure ? e : new Failure("OpenCode 额度读取失败"))
+  }
+}
+}
+export type OpenCodeLogin = OpenCode.Login
+export const beginOpenCodeLogin = OpenCode.begin
+export const finishOpenCodeLogin = OpenCode.finish
+export const cancelOpenCodeLogin = OpenCode.cancel
 
 // OpenDesign Vela device authorization. The device secret is transient; only the
 // control credential is stored for personal quota and read-only card queries.
