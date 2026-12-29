@@ -802,7 +802,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
       {account.openCode?.monthly ? <DetailKV label="月额度重置（北京时间）" value={iso(Date.parse(account.openCode.monthly.resetsAt ?? ""))} mono /> : null}
       {account.openCode?.limited ? <Text font={12} foregroundStyle={ORANGE}>当前 Go 额度已受限</Text> : null}
     </Section> : openDesign ? <Section listRowBackground={rowPaper()} header={<Text>重置卡</Text>}>
-      <DetailKV label={(account.quotaStale || account.openDesignCardError) && hasCards ? "可用重置卡（缓存）" : "可用重置卡"}
+      <DetailKV label={(account.quotaStale || account.openDesignCardError) && hasCards ? "可用（缓存）" : "可用"}
         value={hasCards ? `${cardCount} 张` : "未知"} mono />
       {details.map((card, i) => <DetailKV key={String(i)} label={`重置卡 ${i + 1}`}
         value={card.at == null ? "到期时间未提供" : `${iso(card.at)} 到期`} mono />)}
@@ -812,7 +812,6 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
       <Button title="在 OpenDesign 官网管理重置卡" systemImage="arrow.up.right.square" action={() => {
         void Safari.openURL("https://open-design.ai/cloud/dashboard#quota-reset")
       }} />
-      <Text font={12} foregroundStyle={SUB}>请在官网核对账号并确认使用，返回后点右上角刷新额度和卡数。</Text>
     </Section> : <Section listRowBackground={rowPaper()} header={<HStack frame={{ maxWidth: "infinity" }}>
       <Text>重置卡</Text>
       <Spacer />

@@ -98,7 +98,8 @@ async function openDesignCases(){
  const header=account=>walk(app.AccountHeaderLine({provider:account.provider,name:account.name,acc:account}))
  const badge=account=>header(account).find(x=>x?.props?.accessibilityLabel?.startsWith('重置卡'))
  const noBadge=account=>{assert.equal(badge(account),undefined);assert.ok(!header(account).some(x=>x?.props?.systemName==='ticket'))}
- assert.equal(badge(acc).props.children,'2');assert.ok(detail.includes('可用重置卡')&&detail.includes('2 张'))
+ assert.equal(badge(acc).props.children,'2');assert.ok(detail.includes('可用')&&detail.includes('2 张'))
+ assert.ok(!detail.some(t=>typeof t==='string'&&/可用重置卡|请在官网核对账号并确认使用/.test(t)))
  const times=detail.filter(x=>typeof x==='string'&&x.endsWith(' 到期'))
  assert.equal(times.length,2);assert.ok(times[0]<times[1]);assert.ok(!detail.includes('使用'))
  for(const [v,label] of [[null,'--'],[0,'0%'],[0.4,'<1%'],[19.8,'20%'],[34.5,'35%'],[49.9,'50%'],[79.7,'80%'],[99.9,'100%'],[100,'100%']])assert.equal(api.fmtPct(v,'opendesign'),label)
@@ -136,7 +137,7 @@ async function openDesignCases(){
  inventory=()=>response(503,{})
  const fallback=(await api.loadOfficialUsage()).data.accounts[0]
  assert.equal(fallback.resetCredits,1);assert.equal(fallback.quotaStale,undefined)
- assert.ok(walk(page()).includes('可用重置卡（缓存）')&&walk(page()).includes('1 张'))
+ assert.ok(walk(page()).includes('可用（缓存）')&&walk(page()).includes('1 张'))
  assert.ok(walk(page()).includes(times[1]))
  assert.match(widgetBadge(api.cachedWidgetUsage().data.accounts[0]).props.accessibilityLabel,/缓存/)
  assert.match(badge(api.managementAccounts()[0]).props.accessibilityLabel,/缓存/)
