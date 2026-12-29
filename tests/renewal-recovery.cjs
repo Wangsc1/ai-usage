@@ -22,6 +22,7 @@ function runtime(provider) {
         else assert.deepEqual(Object.keys(options.headers), ['Content-Type'])
         assert.equal(body.grant_type, 'refresh_token'); assert.equal(body.refresh_token, 'fixture-refresh-old')
         if (hold) await hold
+        if (fail === 'network') throw Error('SECRET-transport')
         return { status: 200, json: async () => ({ access_token: provider === 'Codex' ? token() : 'fixture-access-new', refresh_token: 'fixture-refresh-rotated', expires_in: 7200 }) }
       }
       if (url.endsWith('/profile')) return { status: 200, json: async () => ({ account: { uuid: 'account', email: 'fixture@example.test' }, organization: { uuid: 'org' } }) }
@@ -77,6 +78,15 @@ async function main() {
       if (changed === 'logout') { r.api.logoutOfficial(r.initial.id); await assert.rejects(r.renew(r.initial), /已退出/); assert.equal(r.saved(), undefined); assert.equal(r.stats().posts, 1) }
       if (changed === 'login') { await r.login(); const got = await r.renew(r.initial); assert.equal(got.refresh, 'fixture-login-new'); assert.equal(r.stats().posts, 1) }
     }
+    for (const race of ['valid', 'expired', 'other identity']) {
+      const r = runtime(provider), release = r.hold(); r.fail('network')
+      const job = r.renew(), next = { ...r.initial, access: 'fixture-new-access', refresh: 'fixture-new-refresh', expiresAt: race === 'expired' ? 1 : 1800010000000 }
+      if (race === 'other identity') next.accountId = 'different'
+      r.kc.set(r.key, JSON.stringify([next])); release()
+      if (race === 'valid') assert.equal((await job).access, next.access)
+      else await assert.rejects(job, e => /网络暂时失败/.test(e.message) && !e.message.includes('SECRET'))
+      assert.equal(r.stats().posts, 1); assert.equal(r.stats().writes, 0)
+    }
     // Changing credentials while the original response is delayed must win over the old job.
     for (const changed of ['source', 'credential', 'logout', 'login']) {
       const r = runtime(provider), release = r.hold(), job = r.renew()
@@ -93,4 +103,4 @@ async function main() {
     console.log(`PASS ${provider}: false/throw + repeated save-only recovery, secret-safe error, expiration/no replay, concurrent singleflight, source/credential/logout/relogin invalidation and delayed-response protection; exact renewal headers/scope retained`)
   }
 }
-main().catch(e => { console.error(e); process.exitCode = 1 })
+require('./finish')(main())

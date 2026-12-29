@@ -4,6 +4,7 @@ const ts=require(process.env.TYPESCRIPT_PATH||'typescript'),root=path.resolve(__
 let states=[],hook=0,effects=[],source='official',flows=[],accounts=[],instances=[],timers=new Map(),seq=0,mode='pending',rejectLoad,resolveLoad,finishExchange,holdExchange=false,loginError=false,refreshes=0,holdPreparation=false,finishPreparation
 const api=new Proxy({
  tide:{card:{light:'#FFFFFF',dark:'#19252E'}},
+ widgetReadGuard:captured=>()=>captured===source,shareWidgetSnapshot:()=>{},
  getSource:()=>source,saveSource:s=>{source=s},officialAccounts:()=>accounts,managementAccounts:()=>accounts,cachedAccounts:()=>[],getConfig:()=>({}),getSub2APIConfig:()=>({}),getStatisticsSource:()=> 'parrot',getRefreshMinutes:()=>30,accountScope:()=>0,hiddenAccountIds:()=>[],claudeCooldownUntil:()=>0,REFRESH_OPTIONS:[],loadUsage:async()=>{refreshes++;return {data:null}},sortAccounts:a=>a,
 },{get:(o,k)=>k in o?o[k]: /^begin.*Login$/.test(k)?(...args)=>{const flow={url:'https://fixture.invalid/'+k,consumed:false,cancelled:false,progress:'',callback:args[0]};flows.push(flow);return ['beginWorkBuddyLogin','beginOpenDesignLogin','beginOpenCodeLogin'].includes(k)?(holdPreparation?new Promise(r=>finishPreparation=()=>r(flow)):Promise.resolve(flow)):flow}: /^cancel.*Login$/.test(k)?d=>{d.cancelled=true}: /^finish.*Login$/.test(k)?async(d,...args)=>{d.consumed=true;if(loginError)throw Error("fixture login network error");const valid=args.at(-1);if(holdExchange)await new Promise(r=>finishExchange=r);if(!d.cancelled&&valid())accounts.push({id:'fixture',provider:'fixture'});}:()=>undefined})
 const scripting=new Proxy({Navigation:{useDismiss:()=>()=>{},present:()=>{throw Error('independent presentation forbidden')}},Widget:{reloadAll:async()=>{}},useState:v=>{const i=hook++;if(!(i in states))states[i]=v;return [states[i],v=>states[i]=typeof v==='function'?v(states[i]):v]},useEffect:f=>effects.push(f)},{get:(o,k)=>k in o?o[k]:k})
@@ -108,4 +109,4 @@ async function main(){
  console.log('PASS WorkBuddy normal return/cancel silent, old explanatory Text removed, poll cancellation/late-save protection retained, genuine loading/timeout/login errors visible')
  console.log('PASS six provider production TSX native navigationDestination/WebView push, no modal/custom back; immediate display with pending load, success pop, native back unlock, failure/timeout, isolated sessions, exactly-once dispose, source/unmount/cancel/late exchange and callbacks, stale destination isolation')
 }
-main().catch(e=>{console.error(e);process.exitCode=1})
+require('./finish')(main())

@@ -19,7 +19,14 @@ TYPESCRIPT_PATH=/absolute/path/to/typescript node tests/run.cjs
 
 该路径必须指向可由 Node `require` 加载的 TypeScript 模块目录或入口文件，不固定依赖任何 `/tmp` 路径。可通过同样的环境变量单独运行 `node tests/mock.cjs` 等套件。
 
-`run.cjs` 为各套件创建独立进程，即使某套失败也继续执行其余套件，最终以非零状态报告失败。不把最后一个命令成功或部分 PASS 当作完整通过。
+`run.cjs` 为各套件创建独立进程，即使某套失败也继续执行其余套件，最终以非零状态报告失败。异步套件使用 `finish.js`，主任务尚未完成就退出也会判失败。不把最后一个命令成功或部分 PASS 当作完整通过。
+
+## 新增隔离与并发回归
+
+- `period-isolation.cjs`：统计来源切换、跨天跨月、乱序写入、损坏配置与退出摘要。
+- `management-isolation.cjs`：管理端身份、单行错误、业务拒绝、库存时效及同源预估。
+- `services-refresh.cjs`：轮换时保留新行、独立查询结果、旧版登录、未保存的轮换凭据。
+- `detail-refresh.cjs` 和 `widget-deadline.cjs` 同步覆盖兑换保护、库存版本、离页、主动刷新及切换期间的视图提交。所有兑换均为模拟，不连接真实账号。
 
 ## 边界
 

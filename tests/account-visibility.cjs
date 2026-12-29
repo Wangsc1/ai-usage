@@ -85,6 +85,33 @@ async function main(){
   assert.ok(tree.includes('example'));assert.equal(api.getWidgetName(accounts[0].id,s),'example')
   assert.equal(JSON.stringify([...kc]),original);assert.equal(JSON.stringify(store.get(cacheKey(s))),snapshot);assert.equal(calls.length,0)
  }
+ for(const s of ['official','parrot','sub2api']){
+  const accounts=seed(s),prefixes=['xy','a','阿明','🦉a'],aliases=['xy-主号','主号·A','（阿明）','🦉a_工作']
+  accounts.forEach((a,i)=>{a.name=prefixes[i]+'@example.test';api.saveWidgetName(a.id,aliases[i],s)})
+  store.set(cacheKey(s),usage(accounts))
+  if(s==='official')kc.set(KEY,JSON.stringify(creds().map((a,i)=>({...a,email:accounts[i].name}))))
+  const tree=render();assert.ok(aliases.every(x=>tree.includes(x)))
+  find(tree,'Toggle').props.onChanged(true);const masked=render()
+  for(const label of ['x****-主号','主号·****','（阿****）','🦉****_工作'])assert.ok(masked.includes(label),s+label)
+  assert.ok(!aliases.some(x=>masked.includes(x)))
+  api.saveWidgetName(accounts[0].id,'proxy',s);assert.ok(render().includes('proxy'),'no masking inside an independent word')
+ }
+ for(const provider of ['openai','claude']){
+  const [a]=seed('parrot',1);a.provider=provider;a.resetCardCached=true;a.resetCredits=2
+  store.set(cacheKey('parrot'),usage([a]))
+  const label='重置卡 2 张（缓存）'
+  assert.ok(!render().some(n=>n?.props?.accessibilityLabel===label),'unverified age is not a live cache')
+  a.managementCardAt=now-30*60000;store.set(cacheKey('parrot'),usage([a]))
+  assert.ok(!render().some(n=>n?.props?.accessibilityLabel===label),'expired inventory stays hidden')
+  a.managementCardAt=now-29*60000;store.set(cacheKey('parrot'),usage([a]))
+  assert.ok(render().some(n=>n?.props?.accessibilityLabel===label));assert.ok(render().includes('2 缓存'))
+  assert.ok(walk(app.AccountCacheSections({account:a,source:'parrot'})).includes('重置卡为缓存，请刷新确认。'))
+  for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge','accessoryRectangular']){
+   scripting.Widget.family=family
+   const tree=expand(widget.Root({data:usage([a]),error:null}));const json=JSON.stringify(tree)
+   assert.ok(json.includes(label),family);assert.ok(json.includes('"systemName":"clock"'),family)
+  }
+ }
  console.log('PASS home privacy: three sources, email, short and Unicode names, instant toggle, persisted state, unchanged details, widgets, credentials and cache')
  for(const s of ['official','parrot','sub2api']){
   const accounts=seed(s);localReloads();
@@ -121,6 +148,22 @@ async function main(){
   const started=find(render(),'Form').props.refreshable();await flush();assert.ok(release);const busyTree=render(),before=JSON.stringify([...store]);modern.move(find(busyTree,'ForEach').props,[0],3);const hide=swipes(busyTree)[0].props.trailingSwipeActions.actions[0],restore=button(busyTree,'恢复全部隐藏账号（1）');assert.equal(hide.props.disabled,true);assert.equal(restore.props.disabled,true);await hide.props.action();await restore.props.action();assert.equal(JSON.stringify([...store]),before);release();await started
   const staleTree=render(),staleRow=swipes(staleTree)[0],staleRestore=button(staleTree,'恢复全部隐藏账号（1）'),staleMove=find(staleTree,'ForEach');api.saveSource(s==='parrot'?'sub2api':'parrot');const snap=JSON.stringify([...store]);await staleRow.props.trailingSwipeActions.actions[0].props.action();await staleRestore.props.action();modern.move(staleMove.props,[0],3);assert.equal(JSON.stringify([...store]),snap)
  }
+ for(const s of ['parrot','sub2api']){
+  seed(s);api.saveStatisticsSource(s);localReloads()
+  handler=()=>{throw Error('offline')}
+  const field=t=>render().find(x=>x.type==='TextField'&&x.props.title===t).props
+  const key=()=>field(s==='parrot'?'管理密钥':'Sub2API管理员密钥')
+  field(s==='parrot'?'地址':'Sub2API地址').onChanged('https://new-site.example')
+  key().onFocus();key().onChanged('FIXTURE-NEW');key().onBlur()
+  const save=render().find(x=>x.type==='Button'&&x.props.children?.props?.title==='保存并测试')
+  await save.props.action()
+  assert.equal((s==='parrot'?api.getConfig():api.getSub2APIConfig()).baseUrl,'https://new-site.example')
+  assert.equal(api.managementAccounts().length,0);assert.equal(reloads,1);assert.equal(presentations.length,7)
+  assert.ok(!JSON.stringify(presentations).includes('Account 1'))
+  assert.equal(api.cachedLocalWidgetProjection().data.accounts.length,0)
+  const attempted=calls.length;assert.ok(attempted>0);await widget.runWidget();assert.equal(calls.length,attempted)
+ }
+ console.log('PASS changed deployment + failed test: one local reload, seven empty timelines')
  console.log('PASS native editing metadata retained; active refresh disables local swipe/restore/move; old source callbacks cannot mutate either source')
  for(const s of ['parrot','sub2api']){
   const accounts=seed(s);localReloads();api.saveStatisticsSource(s);api.hideAccount(accounts[1].id,s);api.hideAccount(accounts[3].id,s);api.saveVisibleAccountOrder([accounts[2].id,accounts[0].id],s);const other=s==='parrot'?'sub2api':'parrot';api.saveSource(other);store.set(cacheKey(other),usage(accounts));assert.deepEqual(ids(api.cachedAccounts()),ids(accounts),'same stable IDs isolated by source');assert.equal(api.cachedLocalWidgetProjection(),null,'local reload marker must not cross sources');api.saveSource(s)
@@ -290,4 +333,4 @@ async function main(){
  console.log('PASS modern Observable full lifecycle: system setValue permutation -> one save -> row/reopened order; mounted mixed official services and remote hidden slots; additions/removals/refresh/hide/restore synchronize without saving; alias/source isolation; malformed/delete rejected; post-render only; subscriptions cleaned/no loops/no network; old methods fall back without count')
  console.log('PASS account visibility suite complete; production TS/TSX, no real network/credentials; not native gesture/pixel proof')
 }
-main().catch(e=>{console.error(e);process.exitCode=1})
+require('./finish')(main())

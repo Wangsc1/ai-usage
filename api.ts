@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "2.81"
+export const VERSION = "2.82"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -11,7 +11,7 @@ const detailIdentityRevisions = new Map<string, number>()
 function changeDetailIdentity(id: string) { officialIdentityRevision++; detailIdentityRevisions.set(id, (detailIdentityRevisions.get(id) ?? 0) + 1) }
 export function accountIdentityRevision(id: string): number { return detailIdentityRevisions.get(id) ?? 0 }
 export function saveSource(source: DataSource) {
-  if (source !== getSource()) { officialRenewalScope++; pendingCodexRenewals.clear(); ClaudeOAuth.clearRenewalCandidates() }
+  if (source !== getSource()) { officialRenewalScope++; pendingCodexRenewals.clear(); ClaudeOAuth.clearRenewalCandidates(); OpenCode.clearRenewalCandidates() }
   Storage.set("ai_usage_source_v1", source)
 }
 
@@ -27,26 +27,38 @@ export function saveStatisticsSource(source: StatisticsSource) {
 }
 // Read legacy keys until the user next saves. The whole connection is then a
 // single Keychain value: readers cannot pair a new URL with a previous key.
-type Connection = { url: string; key: string; timezone?: string; deployments: string[] }
+type Connection = { url: string; key: string; timezone?: string; deployments: string[]; archiveScope?: number; resetScopes?: Record<number, number> }
 const connectionKey = (source: StatisticsSource) => `ai_usage_${source}_connection_v2`
-function connection(source: StatisticsSource): Connection | null {
-  const raw = Keychain.get(connectionKey(source))
+function connection(source: StatisticsSource, raw = Keychain.get(connectionKey(source))): Connection | null | "damaged" {
   if (raw == null) return null
   try {
     const c = JSON.parse(raw)
     if (typeof c?.url === "string" && c.url && typeof c.key === "string" && c.key &&
-      Array.isArray(c.deployments) && c.deployments.includes(c.url)) return c
+      Array.isArray(c.deployments) && c.deployments.every((v: unknown) => typeof v === "string") && c.deployments.includes(c.url)) {
+      if (source === "sub2api" && c.timezone != null) {
+        if (typeof c.timezone !== "string") return "damaged"
+        new Intl.DateTimeFormat("en", { timeZone: c.timezone })
+      }
+      return c
+    }
   } catch { /* never expose raw Keychain data */ }
-  throw new Error("管理端连接记录损坏，请重新配置")
+  return "damaged"
 }
 function legacyKeys(source: StatisticsSource) {
   return source === "parrot" ? [KEY_BASE, KEY_MGMT] : [KEY_SUB_URL, KEY_SUB_KEY, KEY_SUB_TZ]
 }
 // URL history stays in Keychain. Storage contains only integer slots and UI preferences.
 function commitConnection(source: StatisticsSource, previousUrl: string | null, url: string, key: string, timezone?: string) {
-  const id = connectionKey(source), old = connection(source)
+  const id = connectionKey(source), prior = Keychain.get(id), profile = connection(source, prior)
+  const old = profile === "damaged" ? null : profile
+  const archiveScope = profile === "damaged" ? accountScope(source) + 1 : old?.archiveScope
   const deployments = Array.from(new Set([...(old?.deployments ?? []), ...(previousUrl ? [previousUrl] : []), url]))
-  const raw = JSON.stringify({url, key, timezone, deployments})
+  // Freeze the first scope used for each deployment before invalidating old pages.
+  // Reuse the existing pending keys (including pre-upgrade claims); the URL/slot
+  // association remains in this Keychain profile, never in Storage.
+  const resetScopes = { ...old?.resetScopes }
+  if (previousUrl) resetScopes[deployments.indexOf(previousUrl)] ??= accountScope(source)
+  const raw = JSON.stringify({url, key, timezone, deployments, archiveScope, resetScopes})
   const oldSession = source === "parrot" ? Keychain.get(KEY_SESSION) : null
   let written = false
   try {
@@ -60,15 +72,18 @@ function commitConnection(source: StatisticsSource, previousUrl: string | null, 
   } catch {
     try {
       if (written) {
-        if (old) Keychain.set(id, JSON.stringify(old))
+        if (prior != null) Keychain.set(id, prior)
         else Keychain.remove(id)
       }
-      if (oldSession != null && Keychain.get(id) === (old ? JSON.stringify(old) : null)) Keychain.set(KEY_SESSION, oldSession)
+      if (oldSession != null && Keychain.get(id) === prior) Keychain.set(KEY_SESSION, oldSession)
     } catch { /* stop before sending a request */ }
     throw new Error("管理端连接保存失败，未发起测试，请检查钥匙串")
   }
-  if (previousUrl && previousUrl !== url) {
-    const archive = (value: string) => `ai_usage_${source}_display_${deployments.indexOf(value)}_v1`
+  if (profile === "damaged") {
+    // The old deployment is unknown. Its per-account labels must not follow reused IDs.
+    Storage.remove(widgetNameKey(source)); Storage.remove(orderKey(source))
+  } else if (previousUrl && previousUrl !== url) {
+    const archive = (value: string) => `ai_usage_${source}_display_${archiveScope ? archiveScope + "_" : ""}${deployments.indexOf(value)}_v1`
     const names = widgetNameKey(source), order = orderKey(source)
     Storage.set(archive(previousUrl), { names: getWidgetNames(source), order: Storage.get<string[]>(order) ?? [] })
     const saved = Storage.get<{ names: Record<string,string>; order: string[] }>(archive(url))
@@ -87,10 +102,11 @@ function clearConnection(source: StatisticsSource) {
     Keychain.remove(k)
     if (Keychain.get(k) != null) throw new Error("管理端连接清除失败，请检查钥匙串")
   }
-  profile?.deployments.forEach((_, i) => Storage.remove(`ai_usage_${source}_display_${i}_v1`))
+  if (profile && profile !== "damaged") profile.deployments.forEach((_, i) => Storage.remove(`ai_usage_${source}_display_${profile.archiveScope ? profile.archiveScope + "_" : ""}${i}_v1`))
 }
 export function getSub2APIConfig() {
   const c = connection("sub2api")
+  if (c === "damaged") return { baseUrl: null, adminKey: null, timezone: "Asia/Shanghai", damaged: true }
   return c ? { baseUrl: c.url, adminKey: c.key, timezone: c.timezone || "Asia/Shanghai" }
     : { baseUrl: Keychain.get(KEY_SUB_URL), adminKey: Keychain.get(KEY_SUB_KEY), timezone: Keychain.get(KEY_SUB_TZ) || "Asia/Shanghai" }
 }
@@ -253,6 +269,11 @@ export type Account = {
   sevenDay: QuotaWindow
   resetCredits: number | null // 未提供/查询失败为未知
   resetExpiries?: ResetExpiry[]
+  cardVersion?: number // independent of quotaVersion: inventory-only reads and claims also commit
+  resetCardsAt?: number // last verified count, never the retry time
+  resetCardCached?: boolean
+  resetCardError?: string
+  managementCardAt?: number // original manager observation, never advanced by a fallback
   resetUnsupported?: boolean
   openDesignCardError?: string
   openDesignCardsAt?: number
@@ -269,10 +290,10 @@ export type UsageData = {
   accounts: Account[]
   fetchedAt: number
   // Statistics freshness is independent of account/quota freshness.
-  statistics?: { fetchedAt: number | null; stale: boolean; error: string | null }
+  statistics?: { fetchedAt: number | null; stale: boolean; monthOnly?: boolean; error: string | null }
 }
 
-type ParrotStats = Pick<UsageData, "today" | "month" | "todayByFamily" | "monthByFamily" | "fetchedAt">
+type ParrotStats = Pick<UsageData, "today" | "month" | "todayByFamily" | "monthByFamily" | "fetchedAt"> & { statsVersion?: number; statsDay?: string; statsZone?: string }
 export type LoadResult = { data: UsageData | null; stale: boolean; error: string | null; statisticsError?: string | null; partialRefresh?: boolean }
 
 const KEY_HOME_PRIVACY = "ai_usage_home_privacy_v1"
@@ -289,7 +310,14 @@ export function getRefreshMinutes(): number {
   return m != null && REFRESH_OPTIONS.includes(m) ? m : 60
 }
 export function saveRefreshMinutes(minutes: number) {
-  if (REFRESH_OPTIONS.includes(minutes)) Storage.set(KEY_REFRESH, minutes)
+  if (!REFRESH_OPTIONS.includes(minutes)) return
+  Storage.set(KEY_REFRESH, minutes)
+  // An old local projection must not suppress the next, now earlier, timeline.
+  const limit = Date.now() + minutes * 60000
+  for (const source of ["official", "parrot", "sub2api"] as const) {
+    const key = localWidgetKey(source)
+    if ((Storage.get<number>(key) ?? 0) > limit) Storage.set(key, limit)
+  }
 }
 
 // Same-millisecond requests must still be ordered. The stamp travels with the
@@ -297,7 +325,7 @@ export function saveRefreshMinutes(minutes: number) {
 let lastRead = 0
 function readVersion(previous?: UsageData | null, forecastFloor = 0) {
   // A fresh JS runtime may start in the same millisecond as the previous one.
-  const floor = previous?.accounts.reduce((v, a) => Math.max(v, a.quotaVersion ?? 0), previous.batchVersion ?? 0) ?? 0
+  const floor = previous?.accounts.reduce((v, a) => Math.max(v, a.quotaVersion ?? 0, a.cardVersion ?? 0), previous.batchVersion ?? 0) ?? 0
   lastRead = Math.max(lastRead + 1, floor + 1, forecastFloor + 1, Date.now() * 1000)
   return lastRead
 }
@@ -308,15 +336,17 @@ function mergeQuotaRows(rows: Account[], latest: UsageData | null, version: numb
     if (old && (old.quotaVersion ?? 0) > version) return old
     const failed = a.quotaStale || a.balance?.stale || a.credits?.error
     const hasWindow = old?.fiveHour?.remainingPercent != null || old?.sevenDay?.remainingPercent != null
-    const previousAt = old?.quotaAt ?? (hasWindow ? latest?.fetchedAt : null) ?? 0
+    const previousAt = old && old.provider === a.provider ? old.quotaAt ?? (hasWindow ? latest?.fetchedAt : null) ?? 0 : 0
     const row: Account = { ...a, quotaVersion: version, quotaAt: failed ? previousAt : Date.now() }
     if (a.quotaStale && old && old.provider === a.provider) {
       row.fiveHour = old.fiveHour; row.sevenDay = old.sevenDay
-      if (old.antigravity) row.antigravity = old.antigravity
-      if (a.resetCredits == null) { row.resetCredits = old.resetCredits; row.resetExpiries = old.resetExpiries }
+      // A fresh loadCodeAssist profile can accompany a failed quota summary.
+      if (old.antigravity) row.antigravity = a.antigravity?.profileAt != null
+        ? { ...a.antigravity, groups: old.antigravity.groups } : old.antigravity
+      if (a.provider !== "opendesign" && a.resetCredits == null && a.managementCardAt == null && !a.resetCardError && !a.resetUnsupported) { row.resetCredits = old.resetCredits; row.resetExpiries = old.resetExpiries }
     }
     if (row.provider === "opendesign") OpenDesign.mergeCards(row, old)
-    keepResetDates(row, old)
+    mergeResetCards(row, old, version, latest?.fetchedAt)
     return row
   })
 }
@@ -358,7 +388,7 @@ export function hiddenAccountIds(source: DataSource = getSource()): string[] { r
 export function visibleAccounts(accounts: Account[], source: DataSource = getSource()): Account[] {
   const hidden = new Set(hiddenAccountIds(source))
   const list = hidden.size ? accounts.filter(a => !hidden.has(a.id)) : accounts
-  return sortAccounts(source === "official" ? list.map(a => projectAntigravityAccount(a, source)) : list, source)
+  return sortAccounts(source === "official" ? list.map(a => projectAntigravityAccount(a, source)) : list.map(visibleManagedCards), source)
 }
 export function cachedAccounts(): Account[] {
   const source = getSource()
@@ -411,6 +441,7 @@ export function widgetAccounts(accounts: Account[], parameter = ""): Account[] {
 // ---------- 配置 ----------
 export function getConfig() {
   const c = connection("parrot")
+  if (c === "damaged") return { baseUrl: null, managementKey: null, damaged: true }
   return c ? { baseUrl: c.url, managementKey: c.key } : {
     baseUrl: Keychain.get(KEY_BASE),
     managementKey: Keychain.get(KEY_MGMT),
@@ -500,6 +531,7 @@ export type QuotaForecast = {
   total?: number; prompt?: number; output?: number; cache?: number; tps?: number; spent?: number
   group?: string
   parrotDetailAt?: number
+  sub2Basis?: number
 }
 type Forecasts = { sevenDay?: QuotaForecast }
 function nonnegative(v: unknown): number | undefined {
@@ -595,11 +627,13 @@ function parrotForecasts(a: Account, d: any, cross = false): Forecasts {
   return result ? { sevenDay: result } : {}
 }
 function subForecasts(a: Account, usage: any): Forecasts {
-  if (usage?.error || usage?.error_code || usage?.needs_reauth || usage?.is_forbidden) return {}
+  if (sub2UsageError(a.provider, usage)) return {}
   const w = a.sevenDay, remote = usage?.seven_day
   if (!liveWeek(w) || !sameReset(timestamp(w.resetsAt), timestamp(remote?.resets_at))) return {}
-  const stats = remote?.window_stats
-  const result = projection(w, { total: countOf(stats?.tokens), spent: nonnegative(stats?.cost) })
+  // /usage and the on-screen quota (even Sub2API's own /quota) are separate snapshots.
+  const stats = remote?.window_stats, basis = nonnegative(remote?.utilization)
+  if (!basis || basis > 100) return {}
+  const result = projection(w, { total: countOf(stats?.tokens), spent: nonnegative(stats?.cost), sub2Basis: basis }, undefined, basis)
   return result ? { sevenDay: result } : {}
 }
 
@@ -611,6 +645,13 @@ type ForecastCache = { states?: ForecastState[]; backend: StatisticsSource; scop
 function forecastCache(source: DataSource, backend: StatisticsSource): ForecastCache {
   const c = Storage.get<ForecastCache>(forecastKey(source))
   if (c?.backend !== backend || c.scope !== accountScope(backend)) return { backend, scope: accountScope(backend), entries: [] }
+  if (backend === "sub2api") {
+    // Older entries may have divided manager totals by a different quota snapshot.
+    return { ...c, entries: c.entries.filter(e => {
+      const basis = e.data.sevenDay?.sub2Basis
+      return basis != null && Number.isFinite(basis) && basis > 0 && basis <= 100
+    }) }
+  }
   // Pre-2.56 direct-login entries may combine list totals with an unrelated ratio.
   if (source === "official" && backend === "parrot") {
     return { ...c, entries: c.entries.filter(e => Number.isFinite(e.data.sevenDay?.parrotDetailAt)) }
@@ -662,10 +703,15 @@ async function accountDirectory(backend: StatisticsSource, read: (path: string) 
   }
   throw new Error("管理端账号列表不完整或超出分页限制")
 }
-function shareWidgetSnapshot(source: DataSource) {
-  const key = localWidgetKey(source)
-  Storage.set(key, Math.max(Storage.get<number>(key) ?? 0, Date.now() + 15000))
+// Guard asynchronous work on the selected quota AND statistics deployments.
+// A different execution can change the stored scopes without touching our counters.
+export function widgetReadGuard(source: DataSource) {
+  const stats = getStatisticsSource(), scope = accountScope(source), statsScope = accountScope(stats)
+  const revision = officialRenewalScope, login = officialIdentityRevision
+  return () => source === getSource() && stats === getStatisticsSource() && scope === accountScope(source) &&
+    statsScope === accountScope(stats) && revision === officialRenewalScope && (source !== "official" || login === officialIdentityRevision)
 }
+export function shareWidgetSnapshot(source: DataSource) { requestLocalWidgetProjection(source, 15000) }
 
 // A widget can update a subset, just like a detail refresh. Never replace the
 // full App cache with one widget's slots or start a local-only window on a timer.
@@ -682,12 +728,7 @@ export async function refreshWidgetForecasts(result: LoadResult, source: DataSou
   const candidates = withForecasts(accounts, source).filter(a => !a.readError && liveWeek(a.sevenDay) &&
     (selected.has(a.id) || a.forecasts?.sevenDay || retry.get(a.id) === a.provider))
   if (!candidates.length) return
-  const needsSnapshot = (list: Account[]) => list.some(a => isWeeklyOnly(a) || !!a.forecasts?.sevenDay)
-  if (source === "parrot") {
-    // The full Parrot read already includes per-account window statistics.
-    if (manual && needsSnapshot(candidates)) shareWidgetSnapshot(source)
-    return
-  }
+  if (source === "parrot") return // Full Parrot read already includes per-account window statistics.
   // Only attach cache entries for comparison; match using fresh quota responses.
   // Parrot totals can advance while the displayed integer percent stays the
   // same. Recheck visible slots on tap and after the server's 15s fresh interval.
@@ -703,7 +744,6 @@ export async function refreshWidgetForecasts(result: LoadResult, source: DataSou
   const scope = accountScope(source), stats = getStatisticsSource()
   const current = () => active() && source === getSource() && scope === accountScope(source) && stats === getStatisticsSource()
   if (targets.length) await refreshAppForecasts(targets, source, current, true)
-  if (manual && current() && (needsSnapshot(candidates) || needsSnapshot(withForecasts(targets, source)))) shareWidgetSnapshot(source)
 }
 
 export async function refreshAppForecasts(accounts: Account[], source: DataSource, active: () => boolean, partial = false) {
@@ -724,19 +764,19 @@ export async function refreshAppForecasts(accounts: Account[], source: DataSourc
   }
   try {
     if (!targets.length || !valid()) return
-    const pc = getConfig(), sc = getSub2APIConfig(), parrot = backend === "parrot"
-    if (parrot ? !pc.baseUrl || !pc.managementKey : !sc.baseUrl || !sc.adminKey) return
+    const parrot = backend === "parrot", pc = parrot ? getConfig() : null, sc = parrot ? null : getSub2APIConfig()
+    if (parrot ? !pc?.baseUrl || !pc.managementKey : !sc?.baseUrl || !sc.adminKey) return
     const read = async (path: string) => {
       if (!valid()) throw Error()
-      if (!parrot) return sub2Get(sc, path)
-      let cred = Keychain.get(KEY_SESSION) || await login(pc.baseUrl!, pc.managementKey!)
+      if (!parrot) return sub2Get(sc!, path)
+      let cred = Keychain.get(KEY_SESSION) || await login(pc!.baseUrl!, pc!.managementKey!)
       if (!valid()) throw Error()
-      try { return await apiGet(pc.baseUrl!, path, cred) }
+      try { return await apiGet(pc!.baseUrl!, path, cred) }
       catch (e) {
         if (!(e instanceof HttpError) || e.status !== 401 || !valid()) throw e
-        cred = await login(pc.baseUrl!, pc.managementKey!)
+        cred = await login(pc!.baseUrl!, pc!.managementKey!)
         if (!valid()) throw Error()
-        return apiGet(pc.baseUrl!, path, cred)
+        return apiGet(pc!.baseUrl!, path, cred)
       }
     }
     const local = official ? uniqueIndex(officialAccounts(), a => emailKey(a.provider, a.email)) : null
@@ -760,6 +800,7 @@ export async function refreshAppForecasts(accounts: Account[], source: DataSourc
             // statistics there with statsLoading=false while refreshing them.
             const detail = await read(`/oauth/accounts/${encodeURIComponent(row.accountId)}`)
             if (detail?.account?.accountId !== row.accountId || directoryKey(backend, detail.account) !== key) continue
+            checkParrotDetail(row.accountId, a.provider, detail)
             data = parrotForecasts(a, detail, true)
           } else {
             const id = official ? row.id : Number(a.id.slice(8))
@@ -834,45 +875,91 @@ function toFamilies(f: any): Record<string, Metric> {
   return out
 }
 
+// A quota fetch is not proof of inventory. Only reuse a recent positive observation
+// for the same row, never extend its lifetime, and never trust it for redemption.
+const MANAGEMENT_CARD_TTL = 30 * 60000
+function managedCardsLive(a: Account) {
+  if (!a.managementCardAt) return false
+  const age = Date.now() - a.managementCardAt
+  return age >= 0 && age < MANAGEMENT_CARD_TTL && !a.resetExpiries?.some(e => e.at != null && e.at <= Date.now())
+}
+function visibleManagedCards(a: Account): Account {
+  if ((a.resetCredits == null || countOf(a.resetCredits) != null) && (!a.resetCardCached || managedCardsLive(a))) return a
+  return { ...a, resetCredits: null, resetExpiries: undefined, resetCardCached: false }
+}
+function managedCards(a: Account, old: Account | undefined, temporary: boolean, at = Date.now()) {
+  a.resetCardCached = false
+  a.managementCardAt = a.resetCredits == null ? 0 : at
+  if (a.resetCredits != null) return
+  a.resetExpiries = undefined
+  if (temporary && !a.resetUnsupported && old && old.id === a.id && old.provider === a.provider && !old.resetUnsupported &&
+      (countOf(old.resetCredits) ?? 0) > 0 && managedCardsLive(old)) {
+    a.resetCredits = old.resetCredits
+    a.resetExpiries = old.resetExpiries
+    a.managementCardAt = old.managementCardAt
+    a.resetCardCached = true
+  }
+}
+function checkParrotDetail(id: string, provider: string, detail: any) {
+  if (!detail || typeof detail !== "object" || Array.isArray(detail)) throw new DetailRefreshError("Parrot详情响应无效")
+  const service = (v: string) => v === "codex" ? "openai" : v
+  // Older deployments omit account altogether. A supplied identity must agree,
+  // including when both the envelope and nested account carry identifiers.
+  for (const row of [detail, detail.account]) {
+    if (row?.accountId != null && row.accountId !== id || row?.provider != null && service(row.provider) !== service(provider))
+      throw new DetailRefreshError("Parrot详情账号身份或服务不匹配，已拒绝本次结果")
+  }
+}
 function toWindow(list: any[], name: string): QuotaWindow {
-  const w = (list ?? []).find((x: any) => x?.name === name)
+  if (list != null && !Array.isArray(list)) throw new DetailRefreshError("Parrot额度窗口无效")
+  const matches = (list ?? []).filter((x: any) => x?.name === name), w = matches[0]
+  if (matches.length > 1 || [w?.usedPercent, w?.remainingPercent].some(v => v != null && (!Number.isFinite(v) || v < 0 || v > 100)))
+    throw new DetailRefreshError("Parrot额度窗口或百分比无效")
   return {
     usedPercent: w?.usedPercent ?? null,
     remainingPercent: w?.remainingPercent ?? null,
-    resetsAt: w?.resetsAt ?? null,
+    resetsAt: typeof w?.resetsAt === "string" && Number.isFinite(timestamp(w.resetsAt)) ? w.resetsAt : null,
   }
 }
-
+function parrotDetail(base: Account, d: any, old?: Account, summary?: any): Account {
+  checkParrotDetail(base.id, base.provider, d)
+  const wb = base.provider === "workbuddy", count = d.plan?.resetCreditCount ?? d.resetCreditCount ?? d.openai?.resetCreditCount
+  const account: Account = { ...base, planName: parrotPlan(base.provider, d, summary),
+    fiveHour: wb ? emptyWindow() : toWindow(d.usageWindows, "fiveHour"), sevenDay: wb ? emptyWindow() : toWindow(d.usageWindows, "sevenDay"),
+    resetCredits: wb ? null : countOf(count) ?? null, resetExpiries: undefined,
+    ...(wb ? { credits: WorkBuddy.parrot(d.workbuddy, old?.credits) } : {}) }
+  delete account.readError
+  delete account.quotaStale
+  if (d.resetUnsupported || d.resetSupported === false) account.resetCredits = null
+  managedCards(account, old, !wb && count == null && !d.resetUnsupported && d.resetSupported !== false)
+  account.forecasts = parrotForecasts(account, d)
+  return account
+}
 async function fetchAll(baseUrl: string, cred: string): Promise<UsageData> {
   const scope = accountScope("parrot")
   const all = await accountDirectory("parrot", path => apiGet(baseUrl, path, cred), () => accountScope("parrot") === scope)
   const prevAccounts = Storage.get<UsageData>(KEY_CACHE)?.accounts ?? []
   const prevById = new Map(prevAccounts.map(x => [x.id, x]))
-  const accounts: Account[] = await Promise.all(
-    all.map(async (a: any) => {
-      let d: any
-      try { d = await apiGet(baseUrl, `/oauth/accounts/${encodeURIComponent(a.accountId)}`, cred) }
-      catch (e) {
-        if (a.provider !== "workbuddy" || e instanceof HttpError && e.status === 401) throw e
-        const old = prevById.get(a.accountId)
-        return { ...(old ?? { fiveHour: emptyWindow(), sevenDay: emptyWindow(), resetCredits: null }), id: a.accountId, enabled: !!a.enabled, available: !!a.available, provider: a.provider, name: String(a.displayName ?? a.identity ?? a.accountId), fiveHour: emptyWindow(), sevenDay: emptyWindow(), resetCredits: null, credits: { ...(old?.credits ?? WorkBuddy.unknown()), checkin: workBuddyCheckin(null, null, "Parrot详情读取失败"), error: "Parrot WorkBuddy详情读取失败，显示此前快照" }, readError: "Parrot WorkBuddy详情读取失败" }
-      }
-      const rc = d?.plan?.resetCreditCount ?? d?.resetCreditCount ?? d?.openai?.resetCreditCount
-      const account: Account = {
-        id: a.accountId,
-        enabled: !!a.enabled,
-        resetCredits: a.provider === "workbuddy" ? null : typeof rc === "number" ? rc : null,
-        provider: a.provider, planName: parrotPlan(a.provider, d, a),
-        name: String(a.displayName ?? a.identity ?? a.accountId),
-        available: !!a.available,
-        fiveHour: a.provider === "workbuddy" ? emptyWindow() : toWindow(d?.usageWindows, "fiveHour"),
-        sevenDay: a.provider === "workbuddy" ? emptyWindow() : toWindow(d?.usageWindows, "sevenDay"),
-        ...(a.provider === "workbuddy" ? { credits: WorkBuddy.parrot(d?.workbuddy, prevById.get(a.accountId)?.credits) } : {}),
-      }
-      account.forecasts = parrotForecasts(account, d)
-      return account
-    })
-  )
+  const accounts: Account[] = await Promise.all(all.map(async (a: any) => {
+    const prior = prevById.get(a.accountId)
+    const provider = typeof a.provider === "string" ? a.provider : prior?.provider ?? "unknown"
+    const old = prior?.provider === provider ? prior : undefined
+    const base: Account = { id: a.accountId, provider, name: String(a.displayName ?? a.identity ?? a.accountId),
+      enabled: !!a.enabled, available: !!a.available, fiveHour: emptyWindow(), sevenDay: emptyWindow(), resetCredits: null }
+    try {
+      const detail = await apiGet(baseUrl, `/oauth/accounts/${encodeURIComponent(a.accountId)}`, cred)
+      return parrotDetail(base, detail, old, a)
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 401) throw e
+      const reason = e instanceof DetailRefreshError ? e.message : `Parrot详情读取失败${e instanceof HttpError ? `（HTTP ${e.status}）` : ""}`
+      base.quotaStale = true
+      base.readError = reason + (old && old.quotaAt !== 0 ? "，显示上次缓存" : "，暂无缓存")
+      base.planName = old?.planName
+      if (provider === "workbuddy") base.credits = { ...(old?.credits ?? WorkBuddy.unknown()), checkin: workBuddyCheckin(null, null, reason), error: base.readError }
+      managedCards(base, old, !(e instanceof HttpError) || e.status === 408 || e.status === 429 || e.status >= 500)
+      return base
+    }
+  }))
   // Claude 在前，其余按名称
   const ds = await dsParrot(baseUrl, cred, prevAccounts)
   accounts.push(...ds.accounts)
@@ -889,15 +976,35 @@ function parseStats(today: any, month: any): ParrotStats {
   return { today: toMetric(today.overall), month: toMetric(month.overall),
     todayByFamily: toFamilies(today.families), monthByFamily: toFamilies(month.families), fetchedAt: Date.now() }
 }
-function statsOnly(data: ParrotStats): ParrotStats {
-  return { today: data.today, month: data.month, todayByFamily: data.todayByFamily,
-    monthByFamily: data.monthByFamily, fetchedAt: data.fetchedAt }
+// Keep each calendar period independent. Older snapshots predate the explicit day key.
+function periodStats(data?: ParrotStats | null, legacyZone = "Asia/Shanghai"): ParrotStats | null {
+  if (!data?.month || !Number.isFinite(data.fetchedAt) || data.fetchedAt <= 0) return null
+  try {
+    const zone = data.statsZone || legacyZone
+    const today = sub2Date(zone), day = data.statsDay ?? sub2Date(zone, data.fetchedAt)
+    if (day > today || day.slice(0, 7) !== today.slice(0, 7)) return null
+    return { today: day === today ? data.today : null, month: data.month,
+      todayByFamily: day === today ? data.todayByFamily ?? {} : {}, monthByFamily: data.monthByFamily ?? {},
+      fetchedAt: data.fetchedAt, statsVersion: data.statsVersion, statsDay: day, statsZone: zone }
+  } catch { return null }
+}
+function statsVersion(key: string) {
+  return readVersion(null, Storage.get<ParrotStats>(key)?.statsVersion)
+}
+function commitStats(key: string, data: ParrotStats, version: number, day: string, zone: string) {
+  const latest = Storage.get<ParrotStats>(key)
+  if (latest && (latest.statsVersion ?? 0) > version) return periodStats(latest, zone)
+  const next = { ...data, statsVersion: version, statsDay: day, statsZone: zone }
+  if (sub2Date(zone) !== day) return periodStats(latest, zone)
+  Storage.set(key, next)
+  return next
 }
 async function loadParrotStats(): Promise<{ data: ParrotStats | null; error: string | null }> {
   const scope = accountScope("parrot")
   const { baseUrl, managementKey } = getConfig()
   // Older Parrot full cache can seed statistics, but its accounts never enter the composed result.
-  const cached = Storage.get<ParrotStats>(KEY_STATS) ?? Storage.get<UsageData>(KEY_CACHE)
+  const version = statsVersion(KEY_STATS), zone = "Asia/Shanghai", day = sub2Date(zone)
+  const legacy = Storage.get<UsageData>(KEY_CACHE)
   if (!baseUrl || !managementKey) return { data: null, error: "Parrot统计未配置" }
   try {
     let cred = Keychain.get(KEY_SESSION) || await login(baseUrl, managementKey)
@@ -918,11 +1025,11 @@ async function loadParrotStats(): Promise<{ data: ParrotStats | null; error: str
     }
     const current = getConfig()
     if (accountScope("parrot") !== scope || current.baseUrl !== baseUrl || current.managementKey !== managementKey) return { data: null, error: "Parrot统计配置已改变" }
-    Storage.set(KEY_STATS, data)
-    return { data, error: null }
+    const saved = commitStats(KEY_STATS, data, version, day, zone)
+    return { data: saved, error: saved?.today ? null : "统计日期已改变，请刷新" }
   } catch (e: any) {
     const current = getConfig(), same = accountScope("parrot") === scope && current.baseUrl === baseUrl && current.managementKey === managementKey
-    return { data: same && cached?.today && cached?.month ? statsOnly(cached) : null, error: String(e?.message ?? "Parrot统计读取失败") }
+    return { data: same ? periodStats(Storage.get<ParrotStats>(KEY_STATS) ?? legacy, zone) : null, error: String(e?.message ?? "Parrot统计读取失败") }
   }
 }
 
@@ -930,7 +1037,6 @@ async function loadParrotQuota(): Promise<LoadResult> {
   const scope = accountScope("parrot")
   const { baseUrl, managementKey } = getConfig()
   const rawCache = Storage.get<UsageData>(KEY_CACHE), version = readVersion(rawCache)
-  const cached = rawCache ? { ...rawCache, accounts: sortAccounts(rawCache.accounts, "parrot") } : null
   if (!baseUrl || !managementKey) {
     return { data: null, stale: false, error: "未配置：请在 Scripting 中运行本脚本进行设置" }
   }
@@ -954,15 +1060,21 @@ async function loadParrotQuota(): Promise<LoadResult> {
     const latest = Storage.get<UsageData>(KEY_CACHE)
     if (latest && (latest.batchVersion ?? 0) > version) return { data: latest, stale: true, error: null }
     data.batchVersion = version
-    data.accounts = syncAccountOrder(mergeQuotaRows(data.accounts, latest, version), "parrot")
+    const merged = mergeQuotaRows(data.accounts, latest, version)
+    const failures = merged.filter(a => a.quotaStale || a.credits?.error || a.balance?.stale)
+    data.accounts = failures.length ? sortAccounts(merged, "parrot") : syncAccountOrder(merged, "parrot")
+    const partial = failures.length > 0 && failures.length < data.accounts.length
+    if (failures.length) data.fetchedAt = latest?.fetchedAt ?? (partial ? data.fetchedAt : 0)
+    const error = failures.map(a => `${a.id}：${a.readError || a.credits?.error || a.balance?.error || "额度读取失败"}`).join("；") || null
     Storage.set(KEY_CACHE, data)
-    return { data, stale: false, error: null }
+    return { data, stale: !!failures.length, error, ...(partial ? { partialRefresh: true } : {}) }
   } catch (e: any) {
     const msg = e instanceof HttpError
       ? (e.status === 401 || e.code === "AUTHENTICATION_FAILED" ? "管理密钥无效" : e.code === "RATE_LIMITED" ? "登录过于频繁" : e.message)
       : String(e?.message ?? e)
     const current = getConfig(), same = accountScope("parrot") === scope && current.baseUrl === baseUrl && current.managementKey === managementKey
-    return { data: same ? cached : null, stale: same && !!cached, error: msg }
+    const cached = same ? Storage.get<UsageData>(KEY_CACHE) : null
+    return { data: cached ? { ...cached, accounts: sortAccounts(cached.accounts, "parrot") } : null, stale: !!cached, error: msg }
   }
 }
 
@@ -975,10 +1087,15 @@ function sub2Date(tz: string, at = Date.now()): string {
 function sameSub2Config(cfg: ReturnType<typeof getSub2APIConfig>) {
   const c = getSub2APIConfig(); return c.baseUrl === cfg.baseUrl && c.adminKey === cfg.adminKey && c.timezone === cfg.timezone
 }
+class Sub2AccessError extends Error {}
+class Sub2HttpError extends Error {
+  constructor(public status: number, path: string) { super(`Sub2API HTTP ${status}，GET /api/v1/admin${path.split("?")[0]}`) }
+}
 async function sub2Get(cfg: ReturnType<typeof getSub2APIConfig>, path: string): Promise<any> {
   const res = await fetch(`${cfg.baseUrl}/api/v1/admin${path}`, { headers: { "x-api-key": cfg.adminKey! }, timeout: 15 })
-  if (res.status !== 200) throw new Error(`Sub2API HTTP ${res.status}，GET /api/v1/admin${path.split("?")[0]}`)
+  if (res.status !== 200) throw new Sub2HttpError(res.status, path)
   const body = await res.json().catch(() => null)
+  if (body?.code !== 0 && sub2Blocked({ error_code: body?.code })) throw new Sub2AccessError("Sub2API请求被拒绝，请检查权限及管理端版本")
   if (body?.code !== 0 || body.data == null) throw new Error(`Sub2API响应无效，GET /api/v1/admin${path.split("?")[0]}`)
   return body.data
 }
@@ -992,7 +1109,7 @@ export function parseSub2APIStats(today: any, month: any): ParrotStats {
   return { today: metric(today), month: metric(month), todayByFamily: {}, monthByFamily: {}, fetchedAt: Date.now() }
 }
 async function loadSub2APIStats(): Promise<{ data: ParrotStats | null; error: string | null }> {
-  const cfg = getSub2APIConfig(), cached = Storage.get<ParrotStats>(KEY_SUB_STATS)
+  const cfg = getSub2APIConfig(), version = statsVersion(KEY_SUB_STATS), scope = accountScope("sub2api")
   if (!cfg.baseUrl || !cfg.adminKey) return { data: null, error: "Sub2API统计未配置" }
   try {
     const end = sub2Date(cfg.timezone), first = end.slice(0, 8) + "01", tz = encodeURIComponent(cfg.timezone)
@@ -1001,10 +1118,11 @@ async function loadSub2APIStats(): Promise<{ data: ParrotStats | null; error: st
     const todayRead = sub2Get(cfg, path(end))
     const [today, month] = await Promise.all([todayRead, first === end ? todayRead : sub2Get(cfg, path(first))])
     const data = parseSub2APIStats(today, month)
-    if (!sameSub2Config(cfg)) return { data: null, error: "Sub2API统计配置已改变" }
-    Storage.set(KEY_SUB_STATS, data); return { data, error: null }
+    if (accountScope("sub2api") !== scope || !sameSub2Config(cfg)) return { data: null, error: "Sub2API统计配置已改变" }
+    const saved = commitStats(KEY_SUB_STATS, data, version, end, cfg.timezone)
+    return { data: saved, error: saved?.today ? null : "统计日期已改变，请刷新" }
   } catch (e: any) {
-    return { data: sameSub2Config(cfg) && cached?.today && cached?.month ? statsOnly(cached) : null,
+    return { data: accountScope("sub2api") === scope && sameSub2Config(cfg) ? periodStats(Storage.get<ParrotStats>(KEY_SUB_STATS), cfg.timezone) : null,
       error: typeof e?.message === "string" && e.message.startsWith("Sub2API") ? e.message : "Sub2API统计网络或解析失败" }
   }
 }
@@ -1034,10 +1152,97 @@ export function mapSub2APIAccount(row: any, usage: any, credits: any): Account {
   if (!codex) account.forecasts = subForecasts(account, usage)
   return account
 }
+// A successful HTTP envelope may carry an explicit upstream failure. Empty or
+// single-window responses alone do not mean failure, nor does a hit rate limit.
+function sub2Blocked(value: any) {
+  return value?.supported === false || !!value?.needs_reauth || !!value?.is_forbidden ||
+    /^(401|403|404|forbidden|unauthorized|permission_denied|not_supported|unsupported|needs_reauth)$/i.test(String(value?.error_code ?? value?.error?.code ?? ""))
+}
+function sub2UsageError(provider: string, usage: any): string | null {
+  const name = provider === "antigravity" ? "Antigravity" : provider === "claude" ? "Claude" : "Codex"
+  if (usage?.needs_reauth) return `Sub2API ${name} 额度读取失败，请重新授权`
+  if (usage?.is_forbidden) return `Sub2API ${name} 额度读取失败，请检查账号权限`
+  if (!usage || typeof usage !== "object" || Array.isArray(usage) || usage.error || usage.error_code || usage.error_message || usage.success === false)
+    return `Sub2API ${name} 额度读取失败，请检查管理端或重新授权`
+  return null
+}
+type Sub2Card = { cardVersion?: number; count: number | null; at: number; expiries?: ResetExpiry[]; error?: string; retryAt?: number }
+type Sub2Cards = Record<string, Sub2Card>
+function cardDenied(e: unknown) {
+  return e instanceof Sub2AccessError || (e instanceof HttpError || e instanceof Sub2HttpError) && [401, 403, 404, 405, 410].includes(e.status)
+}
+async function readSub2Account(cfg: ReturnType<typeof getSub2APIConfig>, row: any, old: Account | undefined,
+  cached: Sub2Card | undefined, valid: () => boolean): Promise<{ account: Account; card?: Sub2Card; warning?: string; denied?: boolean }> {
+  const provider = row.platform === "anthropic" ? "claude" : row.platform
+  if (old?.provider !== provider) old = undefined
+  let usage: any = null, failure: string | null = null, denied = false
+  try {
+    usage = await sub2Get(cfg, provider === "openai" ? `/openai/accounts/${row.id}/quota` : `/accounts/${row.id}/usage`)
+    failure = sub2UsageError(provider, usage)
+    denied = sub2Blocked(usage)
+  } catch (e) {
+    failure = e instanceof Error && e.message.startsWith("Sub2API") ? e.message : "Sub2API网络或解析失败"
+    denied = cardDenied(e)
+  }
+  if (!valid()) throw new DetailRefreshError("当前账号、来源或配置已改变，已丢弃迟到结果")
+  const account = mapSub2APIAccount(row, failure ? null : usage, null)
+  if (failure) {
+    account.quotaStale = true
+    account.available = false
+    account.readError = failure + (old && old.quotaAt !== 0 ? "，显示上次缓存" : "，暂无缓存")
+    account.planName = old?.planName
+    account.forecasts = {}
+    managedCards(account, old, !denied)
+    return { account, denied }
+  }
+  if (provider === "openai") {
+    const rc = usage.rate_limit_reset_credits
+    const blocked = sub2Blocked(rc)
+    if (blocked || rc?.error || rc?.error_code) account.resetCredits = null
+    managedCards(account, old, !blocked && (rc?.available_count == null || !!rc?.error || !!rc?.error_code))
+    const warning = account.resetCardCached ? "Sub2API Codex重置卡未提供，显示最近缓存" :
+      account.resetCredits == null && (old?.resetCredits ?? 0) > 0 ? "Sub2API Codex重置卡未提供，数量未知" : undefined
+    return { account, warning }
+  }
+  if (provider !== "claude" || row.type !== "oauth") return { account }
+
+  // Successful ordinary reads may reuse an observed count briefly. A miss or
+  // failure is not an observation. Back off HTTP overloads only, separately.
+  const age = Date.now() - (cached?.at ?? 0)
+  if (cached && !cached.error && sub2Count(cached.count) != null && old?.resetCredits === cached.count && !old.resetUnsupported &&
+      age >= 0 && age < 15 * 60000 && !cached.expiries?.some(e => e.at != null && e.at <= Date.now())) {
+    account.resetCredits = cached.count
+    account.resetExpiries = cached.expiries
+    managedCards(account, old, false, cached.at)
+    account.resetCardCached = (cached.count ?? 0) > 0
+    return { account }
+  }
+  let temporary = true, retryAt: number | undefined
+  if (cached?.retryAt && cached.retryAt > Date.now() && cached.retryAt <= Date.now() + 30000) retryAt = cached.retryAt
+  else {
+    try {
+      const credits = await sub2Get(cfg, `/accounts/${row.id}/claude/reset-credits`)
+      const count = sub2Count(credits?.available_count)
+      temporary = !sub2Blocked(credits)
+      if (temporary && count != null && !credits?.error && !credits?.error_code) {
+        account.resetCredits = count
+        account.resetExpiries = resetExpiries(cardInventory(credits, "sub2api", true))
+        managedCards(account, old, false)
+        return { account, card: { count, at: account.managementCardAt!, expiries: account.resetExpiries } }
+      }
+      temporary = temporary && credits?.available_count == null
+    } catch (e) {
+      temporary = !cardDenied(e)
+      if (e instanceof Sub2HttpError && (e.status === 429 || e.status >= 500)) retryAt = Date.now() + 30000
+    }
+  }
+  managedCards(account, old, temporary)
+  const warning = "Sub2API Claude重置卡读取失败，" + (account.resetCardCached ? "显示最近缓存" : "数量未知")
+  return { account, card: { count: null, at: 0, retryAt, error: warning }, warning }
+}
 async function loadSub2APIQuota(): Promise<LoadResult> {
   const scope = accountScope("sub2api")
   const cfg = getSub2APIConfig(), cached = Storage.get<UsageData>(KEY_SUB_CACHE), version = readVersion(cached)
-  const fallback = cached ? { ...cached, accounts: sortAccounts(cached.accounts, "sub2api") } : null
   if (!cfg.baseUrl || !cfg.adminKey) return { data: null, stale: false, error: "Sub2API额度未配置" }
   try {
     const rows: any[] = [], seen = new Set<number>()
@@ -1051,48 +1256,41 @@ async function loadSub2APIQuota(): Promise<LoadResult> {
         if ((row.platform === "anthropic" && ["oauth", "setup-token"].includes(row.type)) || (row.platform === "openai" && row.type === "oauth") || row.platform === "deepseek" || (row.platform === "antigravity" && row.type === "oauth")) rows.push(row)
       }
     }
-    const errors: string[] = [], cards = Storage.get<Record<string, { count: number | null; at: number; error?: string }>>(KEY_SUB_CARDS) ?? {}
-    const accounts: Account[] = []
+    const cards = Storage.get<Sub2Cards>(KEY_SUB_CARDS) ?? {}, updates = new Map<string, Sub2Card>(), warnings = new Map<string, string>()
+    const accounts: Account[] = [], valid = () => accountScope("sub2api") === scope && sameSub2Config(cfg)
     // Bounded sequential reads avoid a per-account upstream request burst. List remains complete if any read fails.
     for (const row of rows) {
+      if (!valid()) throw new Error("Sub2API额度配置已改变")
       const id = `sub2api:${row.id}`, old = cached?.accounts.find(a => a.id === id)
       if (row.platform === "deepseek") { accounts.push(await dsSub2(cfg, row, old)); continue }
-      let usage: any = null, credits: any = null, quotaFailed = false
-      try { usage = await sub2Get(cfg, row.platform === "openai" ? `/openai/accounts/${row.id}/quota` : `/accounts/${row.id}/usage`) }
-      catch (e: any) { quotaFailed = true; errors.push(`${id}额度：${typeof e?.message === "string" && e.message.startsWith("Sub2API") ? e.message : "Sub2API网络或解析失败"}`) }
-      if (row.platform === "anthropic" && row.type === "oauth") {
-        if (cards[id] && Date.now() - cards[id].at < 3600000) { credits = { available_count: cards[id].count }; if (cards[id].error) errors.push(cards[id].error!) }
-        else {
-          try { credits = await sub2Get(cfg, `/accounts/${row.id}/claude/reset-credits`); cards[id] = { count: sub2Count(credits?.available_count), at: Date.now() } }
-          catch (e: any) { const error = `${id}重置卡：${typeof e?.message === "string" && e.message.startsWith("Sub2API") ? e.message : "Sub2API网络或解析失败"}`; errors.push(error); cards[id] = { count: cards[id]?.count ?? null, at: Date.now(), error }; credits = { available_count: cards[id].count } }
-        }
-      }
-      const account = mapSub2APIAccount(row, usage, credits)
-      if (row.platform === "antigravity" && (quotaFailed || usage?.error_code || usage?.error || usage?.needs_reauth)) { account.readError = "Sub2API Antigravity额度读取失败，可重试"; if (old) account.antigravity = old.antigravity; if (!quotaFailed) errors.push(`${id}额度：Antigravity管理接口返回降级状态`) }
-      if (quotaFailed || account.readError) {
-        account.quotaStale = true
-        account.readError = old ? "额度读取失败，显示上次缓存" : "额度读取失败，暂无缓存"
-      }
-      // Mark reused quota windows as ineligible for a new projection.
-      if (quotaFailed && row.platform === "openai") account.forecasts = {}
-      if (quotaFailed && old) { account.planName = old.planName; account.fiveHour = old.fiveHour; account.sevenDay = old.sevenDay; if (row.platform === "openai") { account.resetCredits = old.resetCredits; account.resetExpiries = old.resetExpiries } }
-      keepResetDates(account, old)
-      accounts.push(account)
+      const result = await readSub2Account(cfg, row, old, cards[id], valid)
+      if (result.card) updates.set(id, result.card)
+      if (result.warning) warnings.set(id, result.warning)
+      accounts.push(result.account)
     }
     if (accountScope("sub2api") !== scope || !sameSub2Config(cfg)) return { data: null, stale: false, error: "Sub2API额度配置已改变" }
     const latest = Storage.get<UsageData>(KEY_SUB_CACHE)
     if (latest && (latest.batchVersion ?? 0) > version) return { data: latest, stale: true, error: null }
     const merged = mergeQuotaRows(accounts, latest, version)
-    const data: UsageData = { today: null, month: null, todayByFamily: {}, monthByFamily: {}, accounts: syncAccountOrder(merged, "sub2api"),
-      batchVersion: version, fetchedAt: errors.length ? latest?.fetchedAt ?? (merged.some(a => !a.quotaStale) ? Date.now() : 0) : Date.now() }
-    const latestCards = Storage.get<typeof cards>(KEY_SUB_CARDS) ?? {}
-    for (const a of merged) if ((a.quotaVersion ?? 0) > version || (latestCards[a.id]?.at ?? 0) > (cards[a.id]?.at ?? 0)) {
-      if (latestCards[a.id]) cards[a.id] = latestCards[a.id]; else delete cards[a.id]
+    const errors: string[] = [], latestCards = { ...(Storage.get<Sub2Cards>(KEY_SUB_CARDS) ?? {}) }
+    let quotaSuccess = false
+    for (const a of merged) {
+      if (a.quotaStale || a.balance?.stale) errors.push(`${a.id}额度：${a.readError || a.balance?.error || "读取失败"}`)
+      else quotaSuccess = true
+      if ((a.quotaVersion ?? 0) > version || (a.cardVersion ?? 0) > version || (latestCards[a.id]?.cardVersion ?? 0) > version) continue
+      if (warnings.has(a.id)) errors.push(`${a.id}：${warnings.get(a.id)}`)
+      const card = updates.get(a.id)
+      if (card && (latestCards[a.id]?.at ?? 0) <= (cards[a.id]?.at ?? 0)) latestCards[a.id] = { ...card, cardVersion: version }
+      if (a.provider !== "claude" || a.resetUnsupported || a.quotaStale && a.resetCredits == null) delete latestCards[a.id]
     }
-    Storage.set(KEY_SUB_CACHE, data); Storage.set(KEY_SUB_CARDS, cards)
-    return { data, stale: errors.length > 0, error: errors.length ? errors.join("；") : null, ...(errors.length ? { partialRefresh: true } : {}) }
+    const partial = errors.length > 0 && quotaSuccess
+    const data: UsageData = { today: null, month: null, todayByFamily: {}, monthByFamily: {}, accounts: syncAccountOrder(merged, "sub2api"),
+      batchVersion: version, fetchedAt: errors.length ? latest?.fetchedAt ?? (partial ? Date.now() : 0) : Date.now() }
+    Storage.set(KEY_SUB_CACHE, data); Storage.set(KEY_SUB_CARDS, latestCards)
+    return { data, stale: !!errors.length, error: errors.join("；") || null, ...(partial ? { partialRefresh: true } : {}) }
   } catch (e: any) {
-    return { data: accountScope("sub2api") === scope && sameSub2Config(cfg) ? fallback : null, stale: accountScope("sub2api") === scope && sameSub2Config(cfg) && !!fallback,
+    const current = accountScope("sub2api") === scope && sameSub2Config(cfg) ? Storage.get<UsageData>(KEY_SUB_CACHE) : null
+    return { data: current ? { ...current, accounts: sortAccounts(current.accounts, "sub2api") } : null, stale: !!current,
       error: typeof e?.message === "string" && e.message.startsWith("Sub2API") ? e.message : "Sub2API账号列表网络或解析失败" }
   }
 }
@@ -1110,7 +1308,8 @@ function officialDetailCredential(account: Account): unknown {
 }
 export async function refreshAccount(id: string, source: DataSource, scope = accountScope(source), active: () => boolean = () => true): Promise<AccountRefreshResult> {
   const sourceRevision = officialRenewalScope, identity = detailIdentityRevisions.get(id) ?? 0
-  const pc = getConfig(), sc = getSub2APIConfig()
+  const pc = source === "parrot" ? getConfig() : { baseUrl: null, managementKey: null }
+  const sc = source === "sub2api" ? getSub2APIConfig() : { baseUrl: null, adminKey: null, timezone: "" }
   const key = source === "official" ? CACHE : source === "sub2api" ? KEY_SUB_CACHE : KEY_CACHE
   const initial = Storage.get<UsageData>(key), version = readVersion(initial)
   const old = initial?.accounts.find(a => a.id === id) ?? (source === "official" ? managementAccounts().find(a => a.id === id) : undefined)
@@ -1130,7 +1329,7 @@ export async function refreshAccount(id: string, source: DataSource, scope = acc
     expectedCredential = signature(value)
   }
   const current = () => valid() && (source !== "official" || !!old && expectedCredential != null && signature(officialDetailCredential(old)) === expectedCredential)
-  let saveCards: (() => void) | undefined
+  let saveCards: (() => void) | undefined, revokeCards = false
   try {
     if (!old || !valid()) throw new DetailRefreshError("当前账号、来源或配置已改变，请返回后重试")
     let account: Account | null
@@ -1139,7 +1338,7 @@ export async function refreshAccount(id: string, source: DataSource, scope = acc
       const credential = officialDetailCredential(old)
       if (!credential) throw new DetailRefreshError("当前账号已退出，请返回账号列表")
       observe(credential)
-      if (old.provider === "claude") account = await ClaudeOAuth.readOne(id, observe, current)
+      if (old.provider === "claude") account = await ClaudeOAuth.readOne(id, observe, current, version)
       else if (old.provider === "deepseek") account = await dsOfficial(credential as DeepSeekCredential)
       else if (old.provider === "opencode") account = await OpenCode.read(credential as ReturnType<typeof OpenCode.credentials>[number], observe)
       else if (old.provider === "opendesign") account = await OpenDesign.read(credential as ReturnType<typeof OpenDesign.credentials>[number])
@@ -1160,12 +1359,9 @@ export async function refreshAccount(id: string, source: DataSource, scope = acc
         if (!(e instanceof HttpError) || e.status !== 401 || !valid()) throw e
         Keychain.remove(KEY_SESSION); cred = await login(pc.baseUrl, pc.managementKey); detail = await get()
       }
-      const rc = detail?.plan?.resetCreditCount ?? detail?.resetCreditCount ?? detail?.openai?.resetCreditCount
-      account = { ...old, planName: parrotPlan(old.provider, detail), fiveHour: old.provider === "workbuddy" ? emptyWindow() : toWindow(detail?.usageWindows, "fiveHour"),
-        sevenDay: old.provider === "workbuddy" ? emptyWindow() : toWindow(detail?.usageWindows, "sevenDay"), resetCredits: old.provider === "workbuddy" ? null : typeof rc === "number" ? rc : null,
-        ...(old.provider === "workbuddy" ? { credits: WorkBuddy.parrot(detail?.workbuddy, old.credits) } : {}) }
-      delete account.readError
-      account.forecasts = parrotForecasts(account, detail)
+      account = parrotDetail(old, detail, old)
+      if (account.resetCardCached) warning = "Parrot重置卡未提供，显示最近缓存"
+      else if (account.resetCredits == null && (old.resetCredits ?? 0) > 0) warning = "Parrot重置卡未提供，数量未知"
     } else {
       if (!sc.baseUrl || !sc.adminKey) throw new DetailRefreshError("Sub2API额度未配置")
       const n = Number(id.replace(/^sub2api:/, ""))
@@ -1178,65 +1374,97 @@ export async function refreshAccount(id: string, source: DataSource, scope = acc
       else {
         const supported = old.provider === "openai" && row.platform === "openai" && row.type === "oauth" || old.provider === "claude" && row.platform === "anthropic" && ["oauth", "setup-token"].includes(row.type) || old.provider === "antigravity" && row.platform === "antigravity" && row.type === "oauth"
         if (!supported) throw new DetailRefreshError("Sub2API当前账号类型不支持单账号额度读取")
-        const usage = await sub2Get(sc, row.platform === "openai" ? `/openai/accounts/${n}/quota` : `/accounts/${n}/usage`)
-        if (!valid()) throw new DetailRefreshError("当前账号、来源或配置已改变，已丢弃迟到结果")
-        if (row.platform === "antigravity" && (usage?.error_code || usage?.error || usage?.needs_reauth)) throw new DetailRefreshError("Sub2API Antigravity额度读取失败，可重试")
-        let credits: any = null
-        if (row.platform === "anthropic" && row.type === "oauth") {
-          const cached = Storage.get<Record<string, { count: number | null; at: number; error?: string }>>(KEY_SUB_CARDS)?.[id]
-          if (cached && Date.now() - cached.at < 3600000) { credits = { available_count: cached.count }; warning = cached.error ?? null }
-          else {
-            let card: { count: number | null; at: number; error?: string }
-            try { credits = await sub2Get(sc, `/accounts/${n}/claude/reset-credits`); card = { count: sub2Count(credits?.available_count), at: Date.now() } }
-            catch { warning = "Sub2API当前账号重置卡读取失败，保留此前数量"; credits = { available_count: cached?.count ?? old.resetCredits }; card = { count: credits.available_count, at: Date.now(), error: warning } }
-            saveCards = () => Storage.set(KEY_SUB_CARDS, { ...(Storage.get<Record<string, unknown>>(KEY_SUB_CARDS) ?? {}), [id]: card })
-          }
+        const result = await readSub2Account(sc, row, old, Storage.get<Sub2Cards>(KEY_SUB_CARDS)?.[id], valid)
+        account = result.account
+        warning = result.warning ?? null
+        revokeCards = !!result.denied
+        if (result.card || account.resetUnsupported) saveCards = () => {
+          const cards = { ...(Storage.get<Sub2Cards>(KEY_SUB_CARDS) ?? {}) }
+          if ((cards[id]?.cardVersion ?? 0) > version) return
+          if (result.card) cards[id] = { ...result.card, cardVersion: version }
+          else delete cards[id]
+          Storage.set(KEY_SUB_CARDS, cards)
         }
-        account = mapSub2APIAccount(row, usage, credits)
       }
     }
     if (!current()) throw new DetailRefreshError("当前账号、来源或配置已改变，已丢弃迟到结果")
     if (!account) throw new DetailRefreshError("当前账号登录已更新或移除，未保存结果")
-    const nonFatalAntigravity = account.provider === "antigravity" && !!account.antigravity?.groups.length && !!account.readError && !/失败|未提供额度分组/.test(account.readError)
+    const nonFatalAntigravity = account.provider === "antigravity" && !account.quotaStale && !!account.antigravity?.groups.length && !!account.readError
     const error = (nonFatalAntigravity ? null : account.readError) || (account.balance?.stale ? account.balance.error : null) || account.credits?.error
-    if (error) throw new DetailRefreshError(error)
+    // A failed primary read can still carry a new, independently observed result.
+    const checkin = account.credits?.checkin
+    const partial = source === "official" && !!error && (
+      account.provider === "opendesign" ||
+      account.provider === "antigravity" && account.antigravity?.profileAt != null ||
+      account.provider === "workbuddy" && checkin?.observedAt != null && checkin.checked != null && !checkin.error)
+    if (error && !partial) throw new DetailRefreshError(error)
     // Merge into the LATEST snapshot synchronously, never the pre-request full snapshot.
     const latest = Storage.get<UsageData>(key)
     if (source !== "official" && !latest?.accounts.some(a => a.id === id)) throw new DetailRefreshError("当前账号已不在本机缓存中")
     const previous = latest?.accounts.find(a => a.id === id)
     if ((previous?.quotaVersion ?? 0) > version) throw new DetailRefreshError("已有更新的额度，已忽略较早的读取结果")
-    const next = { ...old, ...account, forecasts: account.forecasts, quotaVersion: version, quotaAt: Date.now() }
-    delete next.quotaStale
-    if (account.resetCredits !== old.resetCredits && !account.resetExpiries) delete next.resetExpiries
-    if (next.provider === "opendesign") OpenDesign.mergeCards(next, previous)
-    keepResetDates(next, previous ?? old)
-    if (!nonFatalAntigravity) delete next.readError
+    const next = partial ? mergeQuotaRows([account], latest, version)[0]
+      : { ...old, ...account, forecasts: account.forecasts, quotaVersion: version, quotaAt: Date.now() }
+    if (!partial) {
+      delete next.quotaStale
+      if (account.resetCredits !== old.resetCredits && !account.resetExpiries) delete next.resetExpiries
+      if (next.provider === "opendesign") OpenDesign.mergeCards(next, previous)
+      if (source === "official" && (next.provider === "openai" || next.provider === "claude")) {
+        next.resetCardError = account.resetCardError; next.resetCardCached = account.resetCardCached
+        next.resetCardsAt = account.resetCardsAt; next.cardVersion = account.cardVersion
+      }
+      mergeResetCards(next, previous ?? old, version, latest?.fetchedAt)
+      if (!nonFatalAntigravity) delete next.readError
+    }
     const accounts = latest?.accounts ?? []
     Storage.set(key, { ...(latest ?? { today: null, month: null, todayByFamily: {}, monthByFamily: {}, fetchedAt: 0 }),
       accounts: accounts.some(a => a.id === id) ? accounts.map(a => a.id === id ? next : a) : [...accounts, next] })
-    saveCards?.()
+    if ((previous?.cardVersion ?? 0) <= version) saveCards?.()
     requestLocalWidgetProjection(source)
-    return { account: projectAntigravityAccount(next, source), error: warning || next.readError || next.balance?.error || next.credits?.checkin?.error || null }
+    return { account: projectAntigravityAccount(next, source), error: warning || next.resetCardError || next.readError || next.balance?.error || next.credits?.checkin?.error || null }
   } catch (e: any) {
     const safe = e instanceof DetailRefreshError ? e.message : e instanceof HttpError ? `Parrot当前账号读取失败（HTTP ${e.status}）` : /^(Codex|Claude|Antigravity|WorkBuddy|DeepSeek|官方|钥匙串|Sub2API)/.test(e?.message ?? "") ? e.message : "当前账号刷新失败，请重试"
+    // A denied manager read cannot authenticate old inventory. Revoke only
+    // this row's card state; do not advance the quota observation time.
+    if (source !== "official" && old && (revokeCards || cardDenied(e)) && valid()) {
+      const latest = Storage.get<UsageData>(key), prior = latest?.accounts.find(a => a.id === id)
+      if (latest && prior && prior.provider === old.provider && (prior.quotaVersion ?? 0) <= version && (prior.cardVersion ?? 0) <= version && (prior.resetCredits != null || prior.resetExpiries)) {
+        const row = { ...prior, cardVersion: version, resetCardsAt: undefined, resetCredits: null, resetExpiries: undefined, resetCardCached: false, managementCardAt: 0 }
+        Storage.set(key, { ...latest, accounts: latest.accounts.map(a => a.id === id ? row : a) })
+        if (source === "sub2api" && prior.provider === "claude") {
+          const cards = { ...(Storage.get<Sub2Cards>(KEY_SUB_CARDS) ?? {}) }
+          delete cards[id]
+          Storage.set(KEY_SUB_CARDS, cards)
+        }
+        requestLocalWidgetProjection(source)
+      }
+    }
     return { account: null, error: safe }
   }
 }
 
-let usageFlight: { scope: number; officialRev: number; source: DataSource; stats: StatisticsSource; parrotURL: string | null; parrotKey: string | null; subURL: string | null; subKey: string | null; tz: string; promise: Promise<LoadResult> } | null = null
+let usageFlight: { scope: number; statsScope: number; officialRev: number; source: DataSource; stats: StatisticsSource; parrotURL: string | null; parrotKey: string | null; subURL: string | null; subKey: string | null; tz: string; promise: Promise<LoadResult> } | null = null
 export function loadUsage(): Promise<LoadResult> {
-  const source = getSource(), scope = accountScope(source), officialRev = source === "official" ? officialIdentityRevision : 0, stats = getStatisticsSource(), pc = getConfig(), sc = getSub2APIConfig()
+  const source = getSource(), scope = accountScope(source), officialRev = source === "official" ? officialIdentityRevision : 0
+  const stats = getStatisticsSource(), statsScope = accountScope(stats)
+  const pc = source === "parrot" || stats === "parrot" ? getConfig() : { baseUrl: null, managementKey: null }
+  const sc = source === "sub2api" || stats === "sub2api" ? getSub2APIConfig() : { baseUrl: null, adminKey: null, timezone: "" }
   const f = usageFlight
-  if (f && f.scope === scope && f.officialRev === officialRev && f.source === source && f.stats === stats && f.parrotURL === pc.baseUrl && f.parrotKey === pc.managementKey && f.subURL === sc.baseUrl && f.subKey === sc.adminKey && f.tz === sc.timezone) return f.promise
+  if (f && f.scope === scope && f.statsScope === statsScope && f.officialRev === officialRev && f.source === source && f.stats === stats && f.parrotURL === pc.baseUrl && f.parrotKey === pc.managementKey && f.subURL === sc.baseUrl && f.subKey === sc.adminKey && f.tz === sc.timezone) return f.promise
   const promise = (async (): Promise<LoadResult> => {
     const [quota, result] = await Promise.all([source === "official" ? loadOfficialUsage() : source === "sub2api" ? loadSub2APIQuota() : loadParrotQuota(), stats === "sub2api" ? loadSub2APIStats() : loadParrotStats()])
     if (getSource() !== source || accountScope(source) !== scope) return { data: null, stale: false, error: "账号来源或配置已改变" }
+    if (source === "official" && officialRev !== officialIdentityRevision || getStatisticsSource() !== stats || accountScope(stats) !== statsScope)
+      return cachedWidgetUsage()
     if (!quota.data) return result.error ? { ...quota, statisticsError: result.error } : quota
-    return { ...quota, data: { ...quota.data, accounts: visibleAccounts(quota.data.accounts, source), today: result.data?.today ?? null, month: result.data?.month ?? null,
-      todayByFamily: result.data?.todayByFamily ?? {}, monthByFamily: result.data?.monthByFamily ?? {},
-      statistics: { fetchedAt: result.data?.fetchedAt ?? null, stale: !!result.error && !!result.data, error: result.error } } }
+    const latest = Storage.get<ParrotStats>(stats === "parrot" ? KEY_STATS : KEY_SUB_STATS)
+    const snapshot = latest && (latest.statsVersion ?? 0) > (result.data?.statsVersion ?? 0) && result.data ? latest : result.data
+    const totals = periodStats(snapshot)
+    return { ...quota, data: { ...quota.data, accounts: visibleAccounts(quota.data.accounts, source), today: totals?.today ?? null, month: totals?.month ?? null,
+      todayByFamily: totals?.todayByFamily ?? {}, monthByFamily: totals?.monthByFamily ?? {},
+      statistics: { fetchedAt: totals?.fetchedAt ?? null, ...(totals?.month && !totals.today ? {monthOnly: true} : {}), stale: !!result.error && !!totals, error: result.error } } }
   })()
-  usageFlight = { source, scope, officialRev, stats, parrotURL: pc.baseUrl, parrotKey: pc.managementKey, subURL: sc.baseUrl, subKey: sc.adminKey, tz: sc.timezone, promise }
+  usageFlight = { source, scope, statsScope, officialRev, stats, parrotURL: pc.baseUrl, parrotKey: pc.managementKey, subURL: sc.baseUrl, subKey: sc.adminKey, tz: sc.timezone, promise }
   promise.finally(() => { if (usageFlight?.promise === promise) usageFlight = null }).catch(() => {})
   return promise
 }
@@ -1394,18 +1622,20 @@ function persist(items: Credential[]) {
 function officialDisplay(item: Credential, index: number): string {
   return item.email || `账号 ${index + 1}（邮箱未提供）`
 }
-export function officialAccounts(): { id: string; name: string; email: string; provider: "codex" | "claude" | "deepseek" | "workbuddy" | "antigravity" | "opendesign" | "opencode" }[] {
-  function safe<T>(fn: () => T[]): T[] { try { return fn() } catch { return [] } }
+export function officialAccounts(issues?: Set<string>): { id: string; name: string; email: string; provider: "codex" | "claude" | "deepseek" | "workbuddy" | "antigravity" | "opendesign" | "opencode" }[] {
+  function safe<T>(label: string, fn: () => T[]): T[] {
+    try { return fn() } catch { issues?.add(label); return [] }
+  }
   // Legacy Codex records have no provider field; their dedicated credential collection identifies them.
   return [
-    ...safe(() => credentials().map((item, i) => ({ id: item.id, name: officialDisplay(item, i), email: item.email || "", provider: "codex" as const }))),
-    ...safe(claudeAccounts),
-    ...safe(() => dsCredentials().map(a => ({ id: a.id, name: a.name, email: "", provider: "deepseek" as const }))),
-    ...safe(() => WorkBuddy.accounts("cn")),
-    ...safe(() => WorkBuddy.accounts("global")),
-    ...safe(Antigravity.accounts),
-    ...safe(OpenDesign.accounts),
-    ...safe(OpenCode.accounts),
+    ...safe("Codex", () => credentials().map((item, i) => ({ id: item.id, name: officialDisplay(item, i), email: item.email || "", provider: "codex" as const }))),
+    ...safe("Claude", claudeAccounts),
+    ...safe("DeepSeek", () => dsCredentials().map(a => ({ id: a.id, name: a.name, email: "", provider: "deepseek" as const }))),
+    ...safe("WorkBuddy国内", () => WorkBuddy.accounts("cn")),
+    ...safe("WorkBuddy国际", () => WorkBuddy.accounts("global")),
+    ...safe("Antigravity", Antigravity.accounts),
+    ...safe("OpenDesign", OpenDesign.accounts),
+    ...safe("OpenCode", OpenCode.accounts),
   ]
 }
 // Local management includes authorized accounts even before their first usage collection.
@@ -1427,6 +1657,7 @@ function officialSnapshot(accounts = officialAccounts(), sort = true): UsageData
   const list = cache.accounts.map(a => {
     const clean = { ...a } as Account & { antigravityRead?: unknown }
     if (clean.provider === "opendesign") OpenDesign.pruneCards(clean)
+    pruneResetCache(clean)
     delete clean.antigravityRead // discard retired 1.37 diagnostic metadata, including fallback writes
     return { ...clean, name: names.get(a.id) ?? a.name }
   })
@@ -1437,18 +1668,27 @@ export function officialCached(accounts?: ReturnType<typeof officialAccounts>, s
   return cache ? { ...cache, accounts: cache.accounts.map(a => projectAntigravityAccount(a, "official")) } : null
 }
 export function logoutOfficial(id: string) {
-  if (id.startsWith("antigravity:")) { Antigravity.logout(id); forgetRenewalCooldown("Antigravity", id); saveAntigravityMode(id, "summary", "official") }
-  else if (id.startsWith("opencode:")) OpenCode.logout(id)
-  else if (id.startsWith("opendesign:")) OpenDesign.logout(id)
-  else if (id.startsWith("workbuddy:")) WorkBuddy.logout(id)
-  else if (id.startsWith("deepseek:")) { if (!Keychain.set(DS_KEY, JSON.stringify(dsCredentials().filter(x => x.id !== id)))) throw new Error("DeepSeek钥匙串保存失败"); changeDetailIdentity(id) }
-  else if (id.startsWith("claude:")) { logoutClaude(id); forgetRenewalCooldown("Claude", id) }
-  else { persist(credentials().filter(x => x.id !== id)); forgetCodexRenewal(id); forgetRenewalCooldown("Codex", id) }
+  // Legacy WorkBuddy CN and Codex both allow opaque IDs. Never guess when they collide.
+  const owners = officialAccounts().filter(a => a.id === id)
+  if (owners.length > 1) throw new Error("登录记录归属不唯一，未删除账号")
+  const provider = owners[0]?.provider
+  if (provider === "antigravity") { Antigravity.logout(id); forgetRenewalCooldown("Antigravity", id); saveAntigravityMode(id, "summary", "official") }
+  else if (provider === "opencode") OpenCode.logout(id)
+  else if (provider === "opendesign") OpenDesign.logout(id)
+  else if (provider === "workbuddy") WorkBuddy.logout(id)
+  else if (provider === "deepseek") { if (!Keychain.set(DS_KEY, JSON.stringify(dsCredentials().filter(x => x.id !== id)))) throw new Error("DeepSeek钥匙串保存失败"); changeDetailIdentity(id) }
+  else if (provider === "claude") { logoutClaude(id); forgetRenewalCooldown("Claude", id) }
+  else if (provider === "codex") { persist(credentials().filter(x => x.id !== id)); forgetCodexRenewal(id); forgetRenewalCooldown("Codex", id) }
+  else if (/^(antigravity|opencode|opendesign|workbuddy|deepseek|claude):/.test(id)) throw new Error("登录记录读取失败，请检查钥匙串")
   const forecasts = Storage.get<ForecastCache>(forecastKey("official"))
   if (forecasts) Storage.set(forecastKey("official"), { ...forecasts, entries: forecasts.entries.filter(e => e.id !== id), states: forecasts.states?.filter(s => s.id !== id) })
   saveWidgetName(id, "", "official")
   const cache = officialSnapshot()
-  if (cache) Storage.set(CACHE, { ...cache, accounts: cache.accounts.filter(a => a.id !== id) })
+  if (cache) {
+    const accounts = cache.accounts.filter(a => a.id !== id)
+    const providerErrors = accounts.flatMap(a => a.readError ? [`${a.name}：${a.readError}`] : [])
+    Storage.set(CACHE, { ...cache, accounts, providerErrors: providerErrors.length ? providerErrors : undefined })
+  }
   const order = Storage.get<string[]>(orderKey("official"))
   if (order) saveAccountOrder(order.filter(x => x !== id), "official")
   if (!officialAccounts().length) Storage.remove(AG_LOCAL_WIDGET_UNTIL)
@@ -1656,7 +1896,7 @@ async function renewalFailure(provider: string, id: string, response: any): Prom
 // Execution-local only: never persist a rotated candidate outside Keychain.
 const pendingCodexRenewals = new Map<string, { previous: string; next: Credential; scope: number; generation: number }>()
 const codexGenerations = new Map<string, number>()
-function forgetCodexRenewal(id: string) { changeDetailIdentity(id); pendingCodexRenewals.delete(id); codexGenerations.set(id, (codexGenerations.get(id) ?? 0) + 1) }
+function forgetCodexRenewal(id: string) { changeDetailIdentity(id); refreshing.delete(id); pendingCodexRenewals.delete(id); codexGenerations.set(id, (codexGenerations.get(id) ?? 0) + 1) }
 const refreshing = new Map<string, Promise<Credential>>()
 async function refreshToken(item: Credential, force = false): Promise<Credential> {
   const running = refreshing.get(item.id)
@@ -1679,10 +1919,18 @@ async function refreshToken(item: Credential, force = false): Promise<Credential
     if (until) throw new Error(renewalWait("Codex", until))
     let r: any
     try { r = await post("/oauth/token", { grant_type: "refresh_token", client_id: CLIENT, refresh_token: current.refresh }) }
-    catch { throw new Error("Codex续期网络暂时失败，保留登录，下次刷新再尝试") }
+    catch {
+      const saved = credentials().find(a => a.id === item.id)
+      if (!saved) throw new Error("该Codex账号已退出")
+      if (scope === officialRenewalScope && (codexGenerations.get(item.id) ?? 0) === generation &&
+          saved.accountId === current.accountId && saved.subject === current.subject && typeof saved.access === "string" && saved.access && typeof saved.refresh === "string" && saved.refresh &&
+          !renewalDue(saved.expiresAt) && (saved.access !== current.access || saved.refresh !== current.refresh || saved.expiresAt !== current.expiresAt)) return saved
+      throw new Error("Codex续期网络暂时失败，保留登录，下次刷新再尝试")
+    }
     if (r.status !== 200) {
       const latest = credentials().find(x => x.id === item.id)
       if (latest && (latest.access !== current.access || latest.refresh !== current.refresh)) return latest
+      if (!latest || scope !== officialRenewalScope || (codexGenerations.get(item.id) ?? 0) !== generation) throw new Error("Codex账号来源或登录已改变，请重试")
       const failure = await renewalFailure("Codex", item.id, r)
       // Parsing the error body awaits I/O; another execution can rotate credentials meanwhile.
       const recovered = credentials().find(x => x.id === item.id)
@@ -1701,7 +1949,7 @@ async function refreshToken(item: Credential, force = false): Promise<Credential
     return next
   })()
   refreshing.set(item.id, job)
-  try { return await job } finally { refreshing.delete(item.id) }
+  try { return await job } finally { if (refreshing.get(item.id) === job) refreshing.delete(item.id) }
 }
 const emptyWindow = (): QuotaWindow => ({ usedPercent: null, remainingPercent: null, resetsAt: null })
 function windowOf(w: any): QuotaWindow {
@@ -1712,7 +1960,7 @@ function windowOf(w: any): QuotaWindow {
 }
 export function resetCount(b: any): number | null {
   const n = b?.available_count
-  return typeof n === "number" && Number.isInteger(n) && n >= 0 ? n : null
+  return Number.isSafeInteger(n) && n >= 0 ? n : null
 }
 // Derived from the usage response only. Never copy arbitrary group names, error
 // messages, IDs, headers or raw windows into Storage or the diagnostic view.
@@ -1777,10 +2025,14 @@ export function mapOfficialUsage(b: any) {
 async function fetchAccount(item: Credential, index: number, observed?: (value: unknown) => void): Promise<Account> {
   let token = renewalDue(item.expiresAt) ? await refreshToken(item) : item
   observed?.(token)
+  let status = 0
   async function get(path: string) {
     const send = () => request(WHAM + path, { headers: { Authorization: `Bearer ${token.access}`, "ChatGPT-Account-ID": token.accountId, Accept: "application/json" } })
     let r = await send()
-    if (r.status === 401) { token = await refreshToken(token, true); observed?.(token); r = await send() }
+    if (r.status === 401) {
+      status = 401 // a failed renewal must not make denied inventory look temporarily offline
+      token = await refreshToken(token, true); observed?.(token); r = await send()
+    }
     return r
   }
   const r = await get("/usage")
@@ -1789,7 +2041,9 @@ async function fetchAccount(item: Credential, index: number, observed?: (value: 
   if (mapped.resetCredits == null) {
     // Optional endpoint: unsupported/denied is unknown, never a fabricated zero.
     try {
+      status = 0
       const cards = await get("/rate-limit-reset-credits")
+      status = cards.status
       if (cards.status === 200) {
         const details = await json(cards)
         mapped.resetCredits = resetCount(details)
@@ -1797,45 +2051,59 @@ async function fetchAccount(item: Credential, index: number, observed?: (value: 
       }
     } catch { /* keep unknown */ }
   }
-  return { id: item.id, name: officialDisplay(token, index), provider: "openai", enabled: true, available: true, ...mapped }
+  return { id: item.id, name: officialDisplay(token, index), provider: "openai", enabled: true, available: true, ...mapped,
+    ...(mapped.resetCredits == null ? resetCardFailure(status) : { resetCardsAt: Date.now() }) }
 }
 export async function loadOfficialUsage(): Promise<LoadResult> {
   const source = getSource(), sourceRevision = officialRenewalScope, identities = new Map(detailIdentityRevisions), version = readVersion(Storage.get<UsageData>(CACHE))
   try {
-    const items = credentials()
-    if (!items.length && !claudeAccounts().length && !dsCredentials().length && !WorkBuddy.credentials("cn").length && !WorkBuddy.credentials("global").length && !Antigravity.credentials().length && !OpenDesign.credentials().length && !OpenCode.credentials().length) return { data: null, stale: false, error: "请在脚本中添加官方账号" }
-    // A throttled Claude or offline Codex must not discard other successful reads.
+    const issues = new Set<string>()
+    if (!officialAccounts(issues).length && !issues.size)
+      return { data: null, stale: false, error: "请在脚本中添加官方账号" }
+    const group = async <T,>(label: string, read: () => Promise<T[]>): Promise<T[]> => {
+      try { return await read() } catch { issues.add(label); return [] }
+    }
     const [codex, claude, openDesign, openCode] = await Promise.all([
-      Promise.all(items.map((item, i) => fetchAccount(item, i).catch(e => quotaFallback(item.id, officialDisplay(item, i), "openai", e)))),
-      loadClaudeAccounts(true),
-      Promise.all(OpenDesign.credentials().map(OpenDesign.read)),
-      Promise.all(OpenCode.credentials().map(c => OpenCode.read(c))),
+      group("Codex", () => Promise.all(credentials().map((item, i) => fetchAccount(item, i).catch(e => quotaFallback(item.id, officialDisplay(item, i), "openai", e))))),
+      group("Claude", () => loadClaudeAccounts(true, version)),
+      group("OpenDesign", () => Promise.all(OpenDesign.credentials().map(OpenDesign.read))),
+      group("OpenCode", () => Promise.all(OpenCode.credentials().map(c => OpenCode.read(c)))),
     ])
-    const deepseek = (await Promise.all(dsCredentials().map(dsOfficial))).filter((a): a is Account => !!a)
-    const workbuddy = (await Promise.all([...WorkBuddy.credentials("cn"), ...WorkBuddy.credentials("global")].map(item => WorkBuddy.read(item)))).filter((a): a is Account => !!a)
-    const antigravityReads = await Promise.all(Antigravity.credentials().map(item => Antigravity.read(item)))
-    // Resolve against the latest completed in-process read without persisting diagnostics.
-    const antigravity = antigravityReads.map(Antigravity.latestRead)
+    const deepseek = await group("DeepSeek", () => Promise.all(dsCredentials().map(dsOfficial)))
+    const workbuddy = await Promise.all((["cn", "global"] as const).map(area =>
+      group(area === "cn" ? "WorkBuddy国内" : "WorkBuddy国际", () => Promise.all(WorkBuddy.credentials(area).map(item => WorkBuddy.read(item))))))
+    const antigravity = await group("Antigravity", async () => {
+      const rows = await Promise.all(Antigravity.credentials().map(item => Antigravity.read(item)))
+      return rows.map(Antigravity.latestRead)
+    })
     // A timed-out widget may still finish while this execution lives. Never commit its
     // old account snapshot after a source switch or logout/re-login (token rotation is not a new identity).
-    const live = new Set(officialAccounts().map(a => a.id))
+    const live = new Set(officialAccounts(issues).map(a => a.id))
     if (getSource() !== source || officialRenewalScope !== sourceRevision || [...detailIdentityRevisions].some(([id, revision]) => live.has(id) && identities.get(id) !== revision))
       return { data: null, stale: false, error: "账号来源或登录已改变" }
     const latest = Storage.get<UsageData>(CACHE)
     if (latest && (latest.batchVersion ?? 0) > version) return { data: officialCached(), stale: true, error: null }
-    const rows = [...codex, ...claude, ...deepseek, ...workbuddy, ...antigravity, ...[...openDesign, ...openCode].filter((a): a is Account => !!a)].filter(a => live.has(a.id))
+    const notices = [...issues].map(label => `${label} 登录记录或用量读取失败，请检查该服务的登录`)
+    if (!live.size && notices.length) return { data: null, stale: true, error: notices.join("；") }
+    const rows = [...codex, ...claude, ...deepseek, ...workbuddy.flat(), ...antigravity, ...openDesign, ...openCode]
+      .filter((a): a is Account => !!a && live.has(a.id))
     const merged = mergeQuotaRows(rows, latest, version)
+    // A rotation can invalidate one read without removing that login. Do not lose a newer detail row or its position.
+    const present = new Set(merged.map(a => a.id))
+    for (const old of latest?.accounts ?? []) if (live.has(old.id) && !present.has(old.id)) {
+      merged.push((old.quotaVersion ?? 0) > version ? old : { ...old, quotaStale: true, readError: "本次读取未完成，显示上次缓存" })
+    }
     const failures = merged.filter(a => a.quotaStale || a.balance?.stale || a.credits?.error)
-    const error = failures.map(a => a.readError || a.balance?.error || a.credits?.error || "额度读取失败").join("；") || null
-    const partial = !!failures.length && failures.length < merged.length
+    const error = [...notices, ...failures.map(a => a.readError || a.balance?.error || a.credits?.error || "额度读取失败")].join("；") || null
+    const partial = !!error && failures.length < merged.length
     if (!partial && failures.length && !latest && failures.every(a => a.provider === "openai" || a.provider === "claude"))
       return { data: null, stale: false, error }
-    const accounts = syncAccountOrder(merged, "official")
-    const providerErrors = accounts.flatMap(a => a.readError ? [`${a.name}：${a.readError}`] : [])
+    const accounts = issues.size ? sortAccounts(merged, "official") : syncAccountOrder(merged, "official")
+    const providerErrors = notices.concat(accounts.flatMap(a => a.readError ? [`${a.name}：${a.readError}`] : []))
     const data: UsageData = { today: null, month: null, todayByFamily: {}, monthByFamily: {}, accounts, batchVersion: version,
-      fetchedAt: failures.length ? latest?.fetchedAt ?? (partial ? Date.now() : 0) : Date.now(), ...(providerErrors.length ? { providerErrors } : {}) }
+      fetchedAt: error ? latest?.fetchedAt ?? (partial ? Date.now() : 0) : Date.now(), ...(providerErrors.length ? { providerErrors } : {}) }
     Storage.set(CACHE, data) // canonical windows + all raw groups; never persist a selected projection
-    return { data: { ...data, accounts: data.accounts.map(a => projectAntigravityAccount(a, "official")) }, stale: !!failures.length, error,
+    return { data: { ...data, accounts: data.accounts.map(a => projectAntigravityAccount(a, "official")) }, stale: !!error, error,
       ...(partial ? { partialRefresh: true } : {}) }
   } catch (e: any) {
     // Logout may have pruned the cache while a request was in flight; never resurrect its old snapshot.
@@ -2090,7 +2358,7 @@ export async function finishClaudeLogin(d: ClaudeLogin, pasted = "", stillActive
 const pendingRenewals = new Map<string, { previous: string; next: Credential; scope: number; generation: number }>()
 const generations = new Map<string, number>()
 export function clearRenewalCandidates() { pendingRenewals.clear() }
-function forgetRenewal(id: string) { changeDetailIdentity(id); pendingRenewals.delete(id); generations.set(id, (generations.get(id) ?? 0) + 1) }
+function forgetRenewal(id: string) { changeDetailIdentity(id); refreshing.delete(id); pendingRenewals.delete(id); generations.set(id, (generations.get(id) ?? 0) + 1) }
 const refreshing = new Map<string, Promise<Credential>>()
 async function refresh(item: Credential, force = false): Promise<Credential> {
   const existing = refreshing.get(item.id)
@@ -2113,10 +2381,18 @@ async function refresh(item: Credential, force = false): Promise<Credential> {
     if (until) throw new Error(renewalWait("Claude", until))
     let r: any
     try { r = await post({ grant_type: "refresh_token", refresh_token: current.refresh, client_id: CLIENT, scope: current.scope }) }
-    catch { throw new Error("Claude续期网络暂时失败，保留登录，下次刷新再尝试") }
+    catch {
+      const saved = credentials().find(a => a.id === item.id)
+      if (!saved) throw new Error("该Claude账号已退出")
+      if (scope === officialRenewalScope && (generations.get(item.id) ?? 0) === generation &&
+          saved.accountId === current.accountId && saved.organizationId === current.organizationId && typeof saved.access === "string" && saved.access && typeof saved.refresh === "string" && saved.refresh &&
+          !renewalDue(saved.expiresAt) && (saved.access !== current.access || saved.refresh !== current.refresh || saved.expiresAt !== current.expiresAt)) return saved
+      throw new Error("Claude续期网络暂时失败，保留登录，下次刷新再尝试")
+    }
     if (r.status !== 200) {
       const latest = credentials().find(a => a.id === item.id)
       if (latest && (latest.access !== current.access || latest.refresh !== current.refresh)) return latest
+      if (!latest || scope !== officialRenewalScope || (generations.get(item.id) ?? 0) !== generation) throw new Error("Claude账号来源或登录已改变，请重试")
       const failure = await renewalFailure("Claude", item.id, r)
       const recovered = credentials().find(a => a.id === item.id)
       if (!recovered) throw new Error("该Claude账号已退出")
@@ -2132,7 +2408,7 @@ async function refresh(item: Credential, force = false): Promise<Credential> {
     pendingRenewals.delete(item.id); return next
   })()
   refreshing.set(item.id, job)
-  try { return await job } finally { refreshing.delete(item.id) }
+  try { return await job } finally { if (refreshing.get(item.id) === job) refreshing.delete(item.id) }
 }
 // Official 2.1.295 cedar_ember status: grants[].resets_left; CLI Ue sums the remaining grants.
 // Do not substitute extra_usage.used_credits (money), or infer zero from an absent/malformed status.
@@ -2166,17 +2442,19 @@ function remember429(key: string, id: string, r: any): number {
   return until
 }
 const waitText = (until: number) => `冷却至${formatBeijingDeadline(until)}，剩余${Math.ceil((until - Date.now()) / 1000)}秒`
-type CardCache = Record<string, { count: number | null; at: number; until?: number; expiries?: ResetExpiry[] }>
+type CardCache = Record<string, { count: number | null; at: number; until?: number; expiries?: ResetExpiry[]; cardVersion?: number }>
 // Merge the latest deadline on every write, including late reads and legacy numeric entries.
 function cardDeadline(entry: CardCache[string] | number | undefined) {
   const until = typeof entry === "number" ? entry : entry?.until
   return typeof until === "number" && Number.isFinite(until) && until > Date.now() ? until : 0
 }
-export function saveCards(id: string, count: number | null, expiries?: ResetExpiry[], clear = false) {
+export function saveCards(id: string, count: number | null, expiries: ResetExpiry[] | undefined, cardVersion: number) {
   const all = Storage.get<CardCache>(CARDS) ?? {}
   const until = cardDeadline(all[id])
-  if (clear && !until) delete all[id]
-  else all[id] = { count, at: clear ? 0 : Date.now(), expiries, ...(until ? { until } : {}) }
+  const saved = Storage.get<UsageData>(CACHE)?.accounts.find(a => a.id === id)
+  if ((all[id]?.cardVersion ?? 0) > cardVersion || (saved?.cardVersion ?? 0) > cardVersion) return
+  // A spent or denied card is a versioned tombstone, not an hour of fresh "unknown".
+  all[id] = { count, at: count == null ? 0 : Date.now(), expiries, cardVersion, ...(until ? { until } : {}) }
   Storage.set(CARDS, all)
 }
 export async function cardCredential(id: string, force = false) {
@@ -2210,72 +2488,93 @@ export function mapClaudeUsage(b: any): { fiveHour: QuotaWindow; sevenDay: Quota
   // Never substitute model-specific Opus/Sonnet or extra usage for the aggregate weekly window.
   return { fiveHour: window(b?.five_hour), sevenDay: window(b?.seven_day), resetCredits: claudeResetCount(b), resetExpiries: resetExpiries(cardInventory(b, "official", true)) }
 }
-export async function loadClaudeAccounts(isolate = false): Promise<Account[]> {
-  // In-process de-duplication: concurrent App/widget loads share one request sequence per account.
+export async function loadClaudeAccounts(isolate = false, version = readVersion(Storage.get<UsageData>(CACHE))): Promise<Account[]> {
+  // Coalesce only within this login and source generation. Re-login can reuse a stable account ID.
   return Promise.all(credentials().map(item => {
-    const pending = claudeLoads.get(item.id)
-    if (pending) return isolate ? pending.catch(e => quotaFallback(item.id, item.email || "Claude账号", "claude", e)) : pending
-    const job = loadClaudeAccount(item).finally(() => { if (claudeLoads.get(item.id) === job) claudeLoads.delete(item.id) })
-    claudeLoads.set(item.id, job)
+    const key = JSON.stringify([item.id, accountIdentityRevision(item.id), officialRenewalScope, getSource()])
+    let job = claudeLoads.get(key)
+    if (!job) {
+      job = loadClaudeAccount(item, version).finally(() => { if (claudeLoads.get(key) === job) claudeLoads.delete(key) })
+      claudeLoads.set(key, job)
+    }
     return isolate ? job.catch(e => quotaFallback(item.id, item.email || "Claude账号", "claude", e)) : job
   }))
 }
-export async function readOne(id: string, observed: (value: unknown) => void, active: () => boolean): Promise<Account> {
-  const item = credentials().find(a => a.id === id)
+export async function readOne(id: string, observed: (value: unknown) => void, active: () => boolean, version: number): Promise<Account> {
+  const item = detailCredential(id)
   if (!item) throw new Error("该Claude账号已退出")
-  return loadClaudeAccount(item, observed, active)
+  return loadClaudeAccount(item, version, observed, active)
 }
-async function loadClaudeAccount(item: Credential, observed?: (value: unknown) => void, active?: () => boolean): Promise<Account> {
-  const check = () => { if (active && !active()) throw new Error("Claude当前账号或来源已改变，已丢弃结果") }
-  {
-    const limited = deadline(USAGE_LIMIT, item.id)
-    if (limited) throw new Error(`Claude额度读取冷却中（此前GET /api/oauth/usage受限），${waitText(limited)}；本次未发送请求`)
-    let current = renewalDue(item.expiresAt) ? await refresh(item) : item
-    observed?.(current)
-    const getUsage = async (selector = "") => {
-      const get = () => request(API + "/usage" + selector, { headers: { Authorization: `Bearer ${current.access}`,
-        "anthropic-beta": "oauth-2025-04-20", "Content-Type": "application/json" } })
-      let response = await get(); check()
-      if (response.status === 401) {
-        current = await refresh(current, true); observed?.(current); check()
-        response = await get(); check()
-      }
-      return response
-    }
-    const r = await getUsage(); check()
-    if (r.status === 429 || r.status === 403) {
-      const until = remember429(USAGE_LIMIT, item.id, r)
-      throw new Error(`Claude额度读取受限（HTTP ${r.status}，GET /api/oauth/usage），${waitText(until)}；不自动重试`)
-    }
-    if (r.status !== 200) throw new Error(`Claude额度读取失败（HTTP ${r.status}，GET /api/oauth/usage）`)
-    const mapped = mapClaudeUsage(await json(r)); check()
-    const cards = Storage.get<CardCache>(CARDS) ?? {}, rawCached = cards[item.id] as CardCache[string] | number | undefined
-    const cached = rawCached && typeof rawCached === "object" ? rawCached : undefined
-    const cardLimited = cardDeadline(rawCached)
-    if (mapped.resetCredits != null) saveCards(item.id, mapped.resetCredits, mapped.resetExpiries)
-    else if (cached && typeof cached.at === "number" && cached.at > 0 && Date.now() - cached.at < CARD_INTERVAL) mapped.resetCredits = cached.count
-    else if (cardLimited) mapped.resetCredits = cached?.count ?? null
-    else {
-      // Passive reads use the optional selector at most hourly and never redeem.
-      try {
-        const cardResponse = await getUsage("?cedar_ember=1&skip_spend=1")
-        check()
-        if (cardResponse.status === 429 || cardResponse.status === 403) {
-          limitCards(item.id, cardResponse)
-          mapped.resetCredits = cached?.count ?? null
-        } else if (cardResponse.status === 200) {
-          const details = await json(cardResponse); check()
-          mapped.resetCredits = claudeResetCount(details)
-          mapped.resetExpiries = resetExpiries(cardInventory(details, "official", true))
-          saveCards(item.id, mapped.resetCredits, mapped.resetExpiries)
-        } else if (cached?.count != null) mapped.resetCredits = cached.count
-      } catch { if (cached?.count != null) mapped.resetCredits = cached.count /* optional card lookup must not block the successfully read quota */ }
-    }
-    check()
-    if (!mapped.resetExpiries && cached && mapped.resetCredits === cached.count) mapped.resetExpiries = cached.expiries
-    if (!credentials().some(a => a.id === item.id)) throw new Error("该Claude账号已退出")
-    return { id: current.id, name: current.email || "Claude账号（邮箱未提供）", provider: "claude", planName: claudePlan(current.planName), enabled: true, available: true, ...mapped }
+function validUsage(b: any) {
+  // A weekly-only account and explicit null windows are legitimate. An empty
+  // object, error envelope or malformed aggregate is not an observation.
+  if (!b || b.error || b.needs_reauth || b.error_code) return false
+  const fields = ["five_hour", "seven_day"].filter(k => Object.prototype.hasOwnProperty.call(b, k))
+  return fields.length > 0 && fields.every(k => b[k] === null ||
+    (Number.isFinite(b[k]?.utilization) && b[k].utilization >= 0 && b[k].utilization <= 100))
+}
+async function loadClaudeAccount(item: Credential, version: number, observed?: (value: unknown) => void, active?: () => boolean): Promise<Account> {
+  const source = getSource(), scope = officialRenewalScope, identity = accountIdentityRevision(item.id)
+  const limited = deadline(USAGE_LIMIT, item.id)
+  if (limited) throw new Error(`Claude额度读取冷却中（此前GET /api/oauth/usage受限），${waitText(limited)}；本次未发送请求`)
+  let current = renewalDue(item.expiresAt) ? await refresh(item) : item
+  const check = () => {
+    const saved = detailCredential(item.id)
+    if (!saved) throw new Error("该Claude账号已退出")
+    if (source !== getSource() || scope !== officialRenewalScope || identity !== accountIdentityRevision(item.id) ||
+        saved.accountId !== item.accountId || saved.organizationId !== item.organizationId || saved.access !== current.access ||
+        saved.refresh !== current.refresh || (active && !active())) throw new Error("Claude当前账号或来源已改变，已丢弃结果")
   }
+  observed?.(current); check()
+  let status = 0
+  const getUsage = async (selector = "") => {
+    const get = () => request(API + "/usage" + selector, { headers: { Authorization: `Bearer ${current.access}`,
+      "anthropic-beta": "oauth-2025-04-20", "Content-Type": "application/json" } })
+    let response = await get(); check()
+    if (response.status === 401) {
+      if (selector) status = 401
+      current = await refresh(current, true); observed?.(current); check()
+      response = await get(); check()
+    }
+    return response
+  }
+  const r = await getUsage(); check()
+  if (r.status === 429 || r.status === 403) {
+    const until = remember429(USAGE_LIMIT, item.id, r)
+    throw new Error(`Claude额度读取受限（HTTP ${r.status}，GET /api/oauth/usage），${waitText(until)}；不自动重试`)
+  }
+  if (r.status !== 200) throw new Error(`Claude额度读取失败（HTTP ${r.status}，GET /api/oauth/usage）`)
+  const raw = await json(r); check()
+  if (!validUsage(raw)) throw new Error("Claude额度响应无效，未更新额度，请稍后重试")
+  const row: Account = { id: current.id, name: current.email || "Claude账号（邮箱未提供）", provider: "claude",
+    planName: claudePlan(current.planName), enabled: true, available: true, ...mapClaudeUsage(raw), cardVersion: version }
+  const rawCached = Storage.get<CardCache>(CARDS)?.[item.id] as CardCache[string] | number | undefined
+  const cached = rawCached && typeof rawCached === "object" ? rawCached : undefined
+  const cachedCards = cached && recentCards(cached.count, cached.at, cached.expiries)
+  if (row.resetCredits == null) {
+    if (cachedCards && Date.now() - cachedCards.resetCardsAt < CARD_INTERVAL) return Object.assign(row, cachedCards)
+    if (!cardDeadline(rawCached)) {
+      try {
+        const response = await getUsage("?cedar_ember=1&skip_spend=1"); check()
+        status = response.status
+        if (status === 429 || status === 403) limitCards(item.id, response)
+        if (status === 200) {
+          const details = await json(response); check()
+          row.resetCredits = claudeResetCount(details)
+          row.resetExpiries = resetExpiries(cardInventory(details, "official", true))
+        }
+      } catch { check() /* optional selector cannot invalidate the quota */ }
+    }
+  }
+  if (row.resetCredits != null) {
+    row.resetCardsAt = Date.now()
+    saveCards(item.id, row.resetCredits, row.resetExpiries, version)
+  } else {
+    Object.assign(row, resetCardFailure(status))
+    if (resetCardDenied(status)) saveCards(item.id, null, undefined, version)
+    else if (cachedCards) Object.assign(row, cachedCards)
+  }
+  return row
 }
 }
 
@@ -2373,15 +2672,71 @@ function keepResetDates(current: Account, previous?: Account) {
   if (!current.resetExpiries && !current.resetUnsupported && current.resetCredits != null && previous?.resetCredits === current.resetCredits &&
       current.id === previous.id && current.provider === previous.provider && previous.resetExpiries?.length) current.resetExpiries = previous.resetExpiries
 }
+// Only a transient inventory failure can reuse a previous observation. A selector
+// is normally polled hourly; allow one extra hour without renewing its timestamp.
+const RESET_CACHE_MAX = 2 * 3600000
+function resetCardDenied(status: number) { return status >= 400 && status < 500 && status !== 408 && status !== 429 }
+function resetCardFailure(status: number) {
+  const retryable = !resetCardDenied(status)
+  return { resetCardError: retryable ? "重置卡查询暂时失败，请刷新重置卡" : "重置卡不可用，请核对权限及服务版本",
+    resetCardCached: retryable } // candidate only; mergeResetCards verifies its age and count
+}
+function recentCards(count: number | null, at: number, expiries?: ResetExpiry[]) {
+  const now = Date.now()
+  if (count == null || !Number.isSafeInteger(count) || count < 0 || !(at > 0 && at <= now && now - at < RESET_CACHE_MAX)) return undefined
+  const live = expiries?.filter(e => e.at == null || e.at > now)
+  const expired = expiries?.reduce((n, e) => n + (e.at != null && e.at <= now ? e.count : 0), 0) ?? 0
+  return { resetCredits: Math.max(0, count - expired), resetExpiries: live, resetCardsAt: at }
+}
+function mergeResetCards(row: Account, previous: Account | undefined, version: number, fetchedAt?: number) {
+  if (!["openai", "codex", "claude"].includes(row.provider) || row.resetUnsupported) return
+  const old = previous?.provider === row.provider && previous.id === row.id && !previous.resetUnsupported ? previous : undefined
+  // A shared Claude job can predate the batch that joined it.
+  const incoming = Math.min(row.cardVersion && row.cardVersion !== old?.cardVersion ? row.cardVersion : version, version)
+  const reused = row.managementCardAt == null && row.quotaStale && !row.resetCardError && (row.resetCredits == null ||
+    row.resetCredits === old?.resetCredits && row.cardVersion === old?.cardVersion)
+  if (old && ((old.cardVersion ?? 0) > incoming || reused)) {
+    row.resetCredits = old.resetCredits; row.resetExpiries = old.resetExpiries
+    row.cardVersion = old.cardVersion; row.resetCardsAt = old.resetCardsAt; row.managementCardAt = old.managementCardAt
+    row.resetCardCached = old.resetCardCached; row.resetCardError = old.resetCardError
+  } else {
+    row.cardVersion = incoming
+    if (row.managementCardAt != null) {
+      row.resetCardsAt = row.managementCardAt || undefined
+      keepResetDates(row, old)
+      return
+    }
+    if (row.resetCardCached && row.resetCredits == null && old) {
+      const fallback = recentCards(old.resetCredits, old.resetCardsAt ?? old.quotaAt ?? fetchedAt ?? 0, old.resetExpiries)
+      if (fallback) Object.assign(row, fallback)
+    }
+    if (row.resetCredits == null) {
+      row.resetExpiries = undefined; row.resetCardsAt = undefined; row.resetCardCached = undefined
+    } else if (!row.resetCardCached && !row.resetCardError) row.resetCardsAt ??= Date.now()
+    keepResetDates(row, old)
+  }
+  pruneResetCache(row)
+}
+function pruneResetCache(row: Account) {
+  if (!row.resetCardCached || row.managementCardAt != null) return
+  const fallback = recentCards(row.resetCredits, row.resetCardsAt ?? 0, row.resetExpiries)
+  if (fallback) Object.assign(row, fallback)
+  else { row.resetCredits = null; row.resetExpiries = undefined; row.resetCardCached = undefined }
+}
 type ResetFlight = { active: () => boolean; submitted: boolean; done: Promise<void> }
 const resetBusy = new Map<string, ResetFlight>()
 const RESET_UNKNOWN = "重置结果未确认，请先核对官方用量与卡片，勿重复使用"
 const RESET_CHANGED = "账号、来源或登录已改变，请返回列表重新打开"
+function resetLock(source: DataSource, scope: number, id: string) {
+  const profile = source === "official" ? null : connection(source)
+  const c = typeof profile === "object" ? profile : null
+  return JSON.stringify([source, c?.resetScopes?.[c.deployments.indexOf(c.url)] ?? scope, id])
+}
 const pendingResetKey = (lock: string) => `ai_usage_reset_pending_v1:${lock}`
 // Acknowledgement is local only. It cannot change the inventory, retry a claim,
 // bypass the two-minute hold, or clear a newer request from another visit.
 export function acknowledgeReset(id: string, source: DataSource, scope: number, identity: number, stamp: number): ResetNotice {
-  const lock = JSON.stringify([source, scope, id]), key = pendingResetKey(lock)
+  const lock = resetLock(source, scope, id), key = pendingResetKey(lock)
   if (getSource() !== source || accountScope(source) !== scope || accountIdentityRevision(id) !== identity ||
     resetBusy.has(lock) || Storage.get<number>(key) !== stamp || !managementAccounts().some(a => a.id === id))
     return { success: false, message: "账号或重置记录已变化，请重新查询" }
@@ -2396,7 +2751,7 @@ export async function inspectResetCards(account: Account, source: DataSource, sc
   const { id, provider } = account, claude = provider === "claude", sub = source === "sub2api", parrot = source === "parrot"
   if (account.resetUnsupported || (!claude && provider !== "openai" && provider !== "codex")) return { message: "此账号不支持重置卡", success: false }
   const key = sub ? KEY_SUB_CACHE : parrot ? KEY_CACHE : CACHE
-  const lock = JSON.stringify([source, scope, id]), pendingKey = pendingResetKey(lock)
+  const lock = resetLock(source, scope, id), pendingKey = pendingResetKey(lock)
   const version = officialRenewalScope
   // A new visit can replace a detached read/confirmation, never a dispatched claim.
   const previous = resetBusy.get(lock)
@@ -2407,7 +2762,8 @@ export async function inspectResetCards(account: Account, source: DataSource, sc
   let finish!: () => void
   const flight: ResetFlight = { active: alive, submitted: false, done: new Promise<void>(resolve => { finish = resolve }) }
   resetBusy.set(lock, flight)
-  let succeeded = false, changed = false
+  let succeeded = false, changed = false, submittedAt = 0
+  const clearOwnPending = () => { if (Storage.get<number>(pendingKey) === submittedAt) Storage.remove(pendingKey) }
   try {
     const pc = parrot ? getConfig() : null, sc = sub ? getSub2APIConfig() : null
     let matchesLogin = () => true
@@ -2416,34 +2772,43 @@ export async function inspectResetCards(account: Account, source: DataSource, sc
       (!sc || sameSub2Config(sc)) && managementAccounts().some(a => a.id === id && (a.provider === provider ||
         (!claude && ["codex", "openai"].includes(a.provider))))
     const valid = () => sameTarget() && matchesLogin()
-    const check = () => { if (!alive() || !valid() || resetBusy.get(lock) !== flight) throw new ResetError(RESET_CHANGED) }
+    const check = () => { if ((!alive() && !flight.submitted) || !valid() || resetBusy.get(lock) !== flight) throw new ResetError(RESET_CHANGED) }
     check()
     const pending = Storage.get<number>(pendingKey)
     if (selection && pending && Date.now() - pending < 120000) throw new ResetError("上一笔重置仍待核实，请先查询卡片，至少两分钟内不要重复使用")
+    let cardVersion = readVersion(Storage.get<UsageData>(key))
     const update = (inventory: ResetInventory | null) => {
       if (!valid()) return
       const latest = Storage.get<UsageData>(key)
-      const next = { resetCredits: inventory?.count ?? null, resetExpiries: resetExpiries(inventory) }
-      const rows = latest?.accounts ?? []
+      const rows = latest?.accounts ?? [], old = rows.find(a => a.id === id)
+      if ((old?.cardVersion ?? 0) > cardVersion) throw new ResetError("已有更新的重置卡记录，请重新查询")
+      const next = { resetCredits: inventory?.count ?? null, resetExpiries: resetExpiries(inventory), cardVersion,
+        ...(source !== "official" ? { managementCardAt: inventory ? Date.now() : 0 } : {}),
+        resetCardsAt: inventory ? Date.now() : undefined, resetCardCached: undefined, resetCardError: undefined }
       const accounts = rows.some(a => a.id === id) ? rows.map(a => a.id === id ? { ...a, ...next } : a) : [...rows, { ...account, ...next }]
       Storage.set(key, { ...(latest ?? { today: null, month: null, todayByFamily: {}, monthByFamily: {}, fetchedAt: 0 }), accounts })
-      if (claude && source === "official") ClaudeOAuth.saveCards(id, next.resetCredits, next.resetExpiries, !inventory)
+      // Timestamps and request ordering alone do not require a widget reload.
+      changed ||= !!old?.resetCardCached || (old?.resetCredits ?? null) !== next.resetCredits ||
+        JSON.stringify(old?.resetExpiries ?? []) !== JSON.stringify(next.resetExpiries ?? [])
+      if (claude && source === "official") ClaudeOAuth.saveCards(id, next.resetCredits, next.resetExpiries, cardVersion)
       if (claude && sub) {
-        const cache = { ...(Storage.get<Record<string, unknown>>(KEY_SUB_CARDS) ?? {}) }
-        if (inventory) cache[id] = { count: inventory.count, at: Date.now(), expiries: next.resetExpiries }
-        else delete cache[id]
+        const cache = { ...(Storage.get<Sub2Cards>(KEY_SUB_CARDS) ?? {}) }
+        if ((cache[id]?.cardVersion ?? 0) > cardVersion) return
+        cache[id] = { count: next.resetCredits, at: next.resetCardsAt ?? 0, expiries: next.resetExpiries, cardVersion }
         Storage.set(KEY_SUB_CARDS, cache)
       }
-      changed = true
     }
     let headers: Record<string, string> = { Accept: "application/json", "Content-Type": "application/json" }
     const send = async (url: string, method: "GET" | "POST", body?: object, consume = false) => {
       check()
       if (consume) {
         if (flight.submitted || Storage.get<number>(pendingKey) !== pending) throw new ResetError(RESET_UNKNOWN)
+        if (Storage.get<UsageData>(key)?.accounts.find(a => a.id === id)?.cardVersion !== cardVersion)
+          throw new ResetError("重置卡记录已变化，未提交，请重新查询")
         const stamp = Date.now()
         Storage.set(pendingKey, stamp)
         if (Storage.get<number>(pendingKey) !== stamp) throw new ResetError("无法记录重置状态，未提交")
+        submittedAt = stamp
         flight.submitted = true
       }
       const dispatch = () => fetch(url, { method, headers, ...(body ? { body: JSON.stringify(body) } : {}), timeout: consume ? 90 : 20, handleRedirect: () => null })
@@ -2456,6 +2821,7 @@ export async function inspectResetCards(account: Account, source: DataSource, sc
       }
       if (!consume) check()
       if (!consume && source === "official" && claude && (r.status === 403 || r.status === 429)) ClaudeOAuth.limitCards(id, r)
+      if (!consume && source === "official" && resetCardDenied(r.status)) update(null)
       if (r.status !== 200) throw new ResetError(`重置卡查询失败（HTTP ${r.status}），请核对权限及服务版本`)
       const raw = await json(r)
       if (!consume) check()
@@ -2577,20 +2943,30 @@ export async function inspectResetCards(account: Account, source: DataSource, sc
     if (outcome !== "reset") {
       const reason = outcome === "no_credit" || outcome === "noCredit" ? "没有可用重置卡" : outcome === "not_limited" || outcome === "nothing_to_reset" || outcome === "nothingToReset" ? "当前没有需要重置的额度窗口" : outcome === "cooldown" ? "重置卡冷却中" : outcome === "ineligible" ? "当前账号不符合使用条件" : ""
       if (!reason) throw new ResetError(RESET_UNKNOWN)
-      Storage.remove(pendingKey)
+      clearOwnPending()
+      if (outcome === "no_credit" || outcome === "noCredit") {
+        cardVersion = readVersion(Storage.get<UsageData>(key))
+        update({ count: 0, cards: [] })
+      }
       return { message: reason, success: false, changed }
     }
     succeeded = true
-    Storage.remove(pendingKey)
+    clearOwnPending()
     if (!valid()) return { message: "额度已重置，请返回对应账号刷新", success: true }
+    // Advance past any request started during confirmation/dispatch. The clear is
+    // committed before attempting quota synchronization; never revive a spent card.
+    cardVersion = readVersion(Storage.get<UsageData>(key))
     update(null)
     // refreshAccount enforces its own credential checks and may rotate a token.
     const refresh = await refreshAccount(id, source, scope, sameTarget)
-    if (refresh.account && alive() && sameTarget() && (parrot || (source === "official" && !claude &&
+    if (refresh.account && !parrot && (refresh.account.resetCredits == null || refresh.account.resetCardCached || refresh.account.resetCardError))
+      return { message: "额度已重置，剩余卡片未同步，请刷新重置卡，勿重复使用", success: true, changed }
+    if (refresh.account && sameTarget() && (parrot || (source === "official" && !claude &&
         refresh.account.resetCredits !== 0 && !refresh.account.resetExpiries?.length))) {
       // A quota summary is not a card list. Re-read details within this claim's lock,
       // without re-entering the confirmation/consumption path.
       try {
+        cardVersion = readVersion(Storage.get<UsageData>(key))
         const details = await readDetails()
         check()
         const fresh = cardInventory(details, source, claude)
@@ -2836,13 +3212,14 @@ export function credentials(): Credential[] {
   throw new Failure("OpenCode 登录记录无法读取，请检查钥匙串")
 }
 function persist(rows: Credential[]) {
-  if (!Keychain.set(KEY, JSON.stringify(rows))) throw new Failure("OpenCode 登录保存失败，请检查钥匙串")
+  try { if (Keychain.set(KEY, JSON.stringify(rows))) return } catch { /* do not expose native errors */ }
+  throw new Failure("OpenCode 登录保存失败，请检查钥匙串")
 }
 export function accounts() {
   return credentials().map(c => ({ id: c.id, name: c.email, email: c.email, provider: "opencode" as const }))
 }
 export function logout(id: string) {
-  persist(credentials().filter(c => c.id !== id)); changeDetailIdentity(id); forgetRenewalCooldown("OpenCode", id)
+  persist(credentials().filter(c => c.id !== id)); changeDetailIdentity(id); candidates.delete(id); forgetRenewalCooldown("OpenCode", id)
 }
 async function wire(path: string, opts: { body?: object; access?: string; org?: string; flow?: Login } = {}) {
   const headers: Record<string, string> = { Accept: "application/json", "User-Agent": `ai-usage/${VERSION}` }
@@ -2913,34 +3290,46 @@ export async function finish(d: Login, valid: () => boolean) {
       const entry = { id, uid: user.id, email: user.email, org: org.id, workspace: org.name, ...session }
       const rows = credentials(), index = rows.findIndex(c => c.id === id)
       if (index < 0) rows.push(entry); else rows[index] = entry
-      guard(); persist(rows); changeDetailIdentity(id); forgetRenewalCooldown("OpenCode", id)
+      guard(); persist(rows); changeDetailIdentity(id); candidates.delete(id); forgetRenewalCooldown("OpenCode", id)
       return
     }
   } catch (e) { throw e instanceof Failure ? e : new Failure("OpenCode 登录未保存，请重试") }
   finally { cancel(d) }
 }
 const renewals = new Map<string, { previous: string; job: Promise<Credential> }>()
+// A refresh token may be single-use. Keep the replacement in this execution only until saved.
+const candidates = new Map<string, { previous: string; next: ReturnType<typeof tokens> }>()
+export function clearRenewalCandidates() { candidates.clear() }
+function signature(c: Credential) {
+  return JSON.stringify([officialRenewalScope, accountIdentityRevision(c.id), c.id, c.uid, c.org, c.access, c.refresh, c.expiresAt])
+}
 function isCurrent(c: Credential) {
-  return credentials().some(row => row.id === c.id && row.refresh === c.refresh && row.access === c.access)
+  return credentials().some(row => row.id === c.id && signature(row) === signature(c))
 }
 async function renew(c: Credential) {
-  const active = renewals.get(c.id)
-  if (active && active.previous === c.refresh) return active.job
-  const deadline = renewalDeadline("OpenCode", c.id)
-  if (deadline) throw new Failure(renewalWait("OpenCode", deadline))
+  const active = renewals.get(c.id), previous = signature(c)
+  if (active && active.previous === previous) return active.job
   const job = (async () => {
-    const res = await wire(TOKEN, { body: { client_id: CLIENT, grant_type: "refresh_token", refresh_token: c.refresh } })
-    if (!isCurrent(c)) throw new Failure("OpenCode 登录已改变")
-    if (res.status !== 200) throw new Failure((await renewalFailure("OpenCode", c.id, res)).message)
-    const t = await jsonBody(res)
-    const next = { ...c, ...tokens(t) }
-    if (t.org_id != null && t.org_id !== c.org) throw new Failure("OpenCode 工作区已改变，请重新登录")
-    const rows = credentials(), index = rows.findIndex(row => row.id === c.id && row.refresh === c.refresh && row.access === c.access)
+    const saved = candidates.get(c.id)
+    let next = saved?.previous === previous ? saved.next : undefined
+    if (!next) {
+      const deadline = renewalDeadline("OpenCode", c.id)
+      if (deadline) throw new Failure(renewalWait("OpenCode", deadline))
+      const res = await wire(TOKEN, { body: { client_id: CLIENT, grant_type: "refresh_token", refresh_token: c.refresh } })
+      if (signature(c) !== previous || !isCurrent(c)) throw new Failure("OpenCode 登录已改变")
+      if (res.status !== 200) throw new Failure((await renewalFailure("OpenCode", c.id, res)).message)
+      const t = await jsonBody(res)
+      next = tokens(t)
+      if (t.org_id != null && t.org_id !== c.org) throw new Failure("OpenCode 工作区已改变，请重新登录")
+    } else if (next.expiresAt <= Date.now()) throw new Failure("OpenCode 轮换令牌未能保存且已过期，请重新登录")
+    const rows = credentials(), index = rows.findIndex(row => row.id === c.id && signature(row) === previous)
     if (index < 0) throw new Failure("OpenCode 登录已改变")
-    rows[index] = next; persist(rows); forgetRenewalCooldown("OpenCode", c.id)
-    return next
+    candidates.set(c.id, { previous, next })
+    rows[index] = { ...rows[index], ...next }
+    persist(rows); candidates.delete(c.id); forgetRenewalCooldown("OpenCode", c.id)
+    return rows[index]
   })()
-  renewals.set(c.id, { previous: c.refresh, job })
+  renewals.set(c.id, { previous, job })
   try { return await job } finally { if (renewals.get(c.id)?.job === job) renewals.delete(c.id) }
 }
 function windowFor(m: any): QuotaWindow {
@@ -2953,7 +3342,10 @@ export async function read(c: Credential, observe?: (value: Credential) => void)
   const scope = officialRenewalScope, revision = accountIdentityRevision(c.id)
   const current = () => scope === officialRenewalScope && revision === accountIdentityRevision(c.id) && isCurrent(session)
   try {
-    const due = renewalDue(c.expiresAt)
+    const candidate = candidates.get(c.id)
+    if (candidate && candidate.previous !== signature(c)) candidates.delete(c.id)
+    // Also recover a rotation caused by a 401 while the old token was far from expiry.
+    const due = renewalDue(c.expiresAt) || candidates.has(c.id)
     if (due) session = await renew(c)
     if (!current()) return null
     observe?.(session)
@@ -3168,12 +3560,15 @@ async function readCards(c: Credential, current: () => boolean) {
 const tiers = new Map([["go", "Go"], ["plus", "Go Plus"], ["pro", "Go Pro"], ["max", "Go Max"]])
 export async function read(c: Credential): Promise<Account | null> {
   const current = () => credentials().some(x => x.id === c.id && x.control === c.control && x.member === c.member && x.workspace === c.workspace)
+  // Settle both requests before deciding what can be saved for this identity.
+  const [preflight, cards] = await Promise.all([
+    wire(`/workspaces/${encodeURIComponent(c.workspace)}/billing/preflight`, c.control).then(reply => ({ reply }), error => ({ error })),
+    readCards(c, current),
+  ])
+  if (!current()) return null
   try {
-    const [reply, cards] = await Promise.all([
-      wire(`/workspaces/${encodeURIComponent(c.workspace)}/billing/preflight`, c.control),
-      readCards(c, current),
-    ])
-    if (!current()) return null
+    if ("error" in preflight) throw preflight.error
+    const { reply } = preflight
     const plan = reply?.codingPlan
     if (reply?.schemaVersion !== 1 || reply.workspaceId !== c.workspace || reply.workspaceMemberId !== c.member ||
       plan?.workspaceId !== c.workspace || typeof plan.eligible !== "boolean" || !Array.isArray(plan.windows)) throw new Failure("OpenDesign 无法核对当前工作区或额度")
@@ -3182,8 +3577,8 @@ export async function read(c: Credential): Promise<Account | null> {
     return { id: c.id, name: c.email, provider: "opendesign", enabled: true, available: true, planName: tiers.get(plan.tier),
       fiveHour, sevenDay, ...cards, resetUnsupported: true }
   } catch (err) {
-    if (!current()) return null
-    return quotaFallback(c.id, c.email, "opendesign", err instanceof Failure ? err : new Failure("OpenDesign 额度读取失败"))
+    const quota = quotaFallback(c.id, c.email, "opendesign", err instanceof Failure ? err : new Failure("OpenDesign 额度读取失败"))
+    return { ...quota, ...cards, resetUnsupported: true }
   }
 }
 }
@@ -3462,13 +3857,14 @@ function cycleTotals(rows: unknown, balance: number, grouped: boolean) {
     return { capacity, used: capacity - balance }
 }
 // International Plans & Usage treats TotalCredits as the balance, not the package capacity.
-async function globalSummary(c: Credential): Promise<{ remaining: number | null; totals?: { capacity: number; used: number }; note?: string }> {
+type Summary = { remaining: number; totals?: { capacity: number; used: number }; fetchedAt: number } | { remaining: null; note: string }
+async function globalSummary(read: () => Promise<any>): Promise<Summary> {
   try {
-    const result = await wire("global", SUMMARY, "POST", headers("global", c), {})
+    const result = await read()
     const remaining = number(result.TotalCredits)
     if (remaining != null) {
       const totals = cycleTotals(result.CreditGroups, remaining, true) ?? cycleTotals(result.Packages, remaining, false)
-      return { remaining, totals }
+      return { remaining, totals, fetchedAt: Date.now() }
     }
     return { remaining: null, note: "官网汇总未返回有效剩余积分" }
   } catch (e) {
@@ -3503,10 +3899,25 @@ function normalize(p: any, area: Region) {
 export async function read(c: Credential, observed?: (value: unknown) => void): Promise<Account | null> {
   const area = region(c.id)
   const make = (credits: WorkBuddyCredits, readError?: string): Account => ({ id: c.id, name: c.name, provider: "workbuddy", enabled: true, available: true, fiveHour: emptyWindow(), sevenDay: emptyWindow(), resetCredits: null, credits, ...(readError ? { readError } : {}) })
+  let token = c, refreshed = false, summary: Summary | undefined
   try {
-    let token = c, refreshed = false
     if (!c.expiresAt || c.expiresAt - Date.now() <= 300000) { token = await refresh(c); refreshed = true }
     observed?.(token)
+    // Summary and all resource pages share a single renewal budget.
+    const billing = async (path: string, body: object) => {
+      const send = () => wire(area, path, "POST", headers(area, token), body)
+      try { return await send() }
+      catch (e) {
+        if (!(e instanceof WBError) || !e.invalid || refreshed) throw e
+        refreshed = true; token = await refresh(token); observed?.(token)
+        return send()
+      }
+    }
+    if (area === "global") {
+      if (!same(token)) return null
+      summary = await globalSummary(() => billing(SUMMARY, {}))
+      if (!same(token)) return null
+    }
     const date = (ms: number) => new Date(ms + (area === "cn" ? 8 * 3600000 : 0)).toISOString().slice(0,19).replace("T", " ")
     const begin = date(Date.now()), end = date(Date.now() + 365 * 101 * 86400000)
     const packages: ReturnType<typeof normalize>[] = [], pages = new Set<string>(), accountIds = new Set<string>(), deadline = Date.now() + 60000
@@ -3515,9 +3926,7 @@ export async function read(c: Credential, observed?: (value: unknown) => void): 
       if (Date.now() >= deadline) throw new WBError("WorkBuddy积分分页读取超时，保留此前快照")
       if (!same(token)) throw new WBError("WorkBuddy账号已退出或登录已更新")
       const body = { PageSize: 100, PageNumber: page, ProductCode: "p_tcaca", Status: [0,3], PackageEndTimeRangeBegin: begin, PackageEndTimeRangeEnd: end }
-      let b: any
-      try { b = await wire(area, "/v2/billing/meter/get-user-resource", "POST", headers(area, token), body) }
-      catch (e) { if (!(e instanceof WBError) || !e.invalid || refreshed) throw e; token = await refresh(token); observed?.(token); refreshed = true; b = await wire(area, "/v2/billing/meter/get-user-resource", "POST", headers(area, token), body) }
+      const b = await billing("/v2/billing/meter/get-user-resource", body)
       if (!same(token)) throw new WBError("WorkBuddy账号已退出或登录已更新")
       if (Date.now() >= deadline) throw new WBError("WorkBuddy积分分页读取超时，保留此前快照")
       const response = b.Response
@@ -3537,18 +3946,15 @@ export async function read(c: Credential, observed?: (value: unknown) => void): 
     const sum = (k: "remaining" | "capacity" | "used") => packages.length && packages.every(p => p[k] != null) ? packages.reduce((n,p) => n + p[k]!, 0) : null
     const reliable = packages.length > 0 && packages.every(p => p.reliable) && number(sum("remaining")) != null
     const credits: WorkBuddyCredits = { remaining: sum("remaining"), capacity: sum("capacity"), used: sum("used"), reliable, status: packages.length ? reliable ? "known" : "partial" : "empty", complete, fetchedAt: Date.now(), packages: packages.map(({ reliable, ...p }) => p) }
-    if (area === "global") {
-      if (!same(token)) return null
-      const summary = await globalSummary(token)
-      if (!same(token)) return null
-      if (summary.remaining != null) {
+    if (summary) {
+      if ("fetchedAt" in summary) {
         const matched = reliable && credits.remaining != null && Math.abs(credits.remaining - summary.remaining) <= 0.000001
         const totals = summary.totals ?? (matched ? { capacity: credits.capacity, used: credits.used } : { capacity: null, used: null })
-        return make({ ...credits, ...totals, remaining: summary.remaining, reliable: true, status: "known", fetchedAt: Date.now(),
+        return make({ ...credits, ...totals, remaining: summary.remaining, reliable: true, status: "known", fetchedAt: summary.fetchedAt,
           ...(matched ? {} : { complete: false,
             summaryNote: packages.length ? "剩余积分来自官网汇总，资源包明细与汇总未完全匹配" : "剩余积分来自官网汇总，未返回资源包明细" }) })
       }
-      if (!reliable) credits.summaryNote = summary.note
+      if (!reliable) { credits.complete = false; credits.summaryNote = summary.note }
     } else {
       // Read-only upstream queries. Never call checkin, claim_trial, payment or refresh-status actions.
       const started = Date.now()
@@ -3571,7 +3977,10 @@ export async function read(c: Credential, observed?: (value: unknown) => void): 
     }
     return make(credits)
   } catch (e) {
-    if (!credential(c.id)) return null
+    if (!same(token)) return null
+    // A timeout, malformed page or incomplete pagination cannot invalidate a verified balance.
+    if (summary && "fetchedAt" in summary) return make({ ...unknown(), ...summary.totals, remaining: summary.remaining,
+      reliable: true, status: "known", fetchedAt: summary.fetchedAt, summaryNote: "剩余积分来自官网汇总，资源包明细查询失败或不完整" })
     const error = e instanceof WBError ? e.invalid && !e.message.includes("重新登录") ? `WorkBuddy凭据失效，请重新登录（${e.message}）` : e.message : "WorkBuddy积分读取失败，请重试"
     const previous = officialCached()?.accounts.find(a => a.id === c.id)?.credits
     const checkin = area === "cn" ? workBuddyCheckin(null, null, "本次读取失败") : undefined
@@ -3608,6 +4017,7 @@ export function workBuddyBrandImage(muted = false): UIImage | { light: UIImage; 
 }
 
 export type AntigravityQuota = {
+  profileAt?: number // tier and credits come from loadCodeAssist, not the quota summary
   tier: string | null; creditAmount: number | null; minimumCreditAmount: number | null;
   groups: { name: string; buckets: { name: string; window: string; remainingPercent: number | null; resetsAt: string | null }[] }[]
 }
@@ -3655,30 +4065,37 @@ export function cachedLocalWidgetProjection(): LoadResult | null {
 // Read-only fallback for a widget deadline; no projection expiry, fetch, or fabricated success time.
 export function cachedWidgetUsage(): LoadResult {
   const source = getSource()
-  const cache = source === "official" ? officialCached() : Storage.get<UsageData>(source === "sub2api" ? KEY_SUB_CACHE : KEY_CACHE)
+  // The host may keep a widget execution alive across an App logout. Do not
+  // trust rows left in its cache when the corresponding login is gone.
+  const logins = source === "official" ? officialAccounts() : undefined
+  const cache = logins ? officialCached(logins) : Storage.get<UsageData>(source === "sub2api" ? KEY_SUB_CACHE : KEY_CACHE)
+  if (cache && logins) {
+    const live = new Set(logins.map(a => a.id))
+    cache.accounts = cache.accounts.filter(a => live.has(a.id))
+  }
   return cache ? widgetCacheResult(source, cache) : { data: null, stale: false, error: "暂无缓存，请打开脚本刷新" }
 }
 function widgetCacheResult(source: DataSource, cache: UsageData): LoadResult {
   const statisticsSource = getStatisticsSource()
-  const stats = Storage.get<ParrotStats>(statisticsSource === "sub2api" ? KEY_SUB_STATS : KEY_STATS) ?? (statisticsSource === "parrot" ? Storage.get<UsageData>(KEY_CACHE) : null)
+  const stats = periodStats(Storage.get<ParrotStats>(statisticsSource === "sub2api" ? KEY_SUB_STATS : KEY_STATS) ?? (statisticsSource === "parrot" ? Storage.get<UsageData>(KEY_CACHE) : null))
   return { data: { ...cache, accounts: visibleAccounts(cache.accounts, source), today: stats?.today ?? null, month: stats?.month ?? null, todayByFamily: stats?.todayByFamily ?? {}, monthByFamily: stats?.monthByFamily ?? {},
-    statistics: { fetchedAt: stats?.fetchedAt ?? null, stale: true, error: stats?.today && stats?.month ? null : `${statisticsSource === "parrot" ? "Parrot" : "Sub2API"}统计缓存未提供` } }, stale: true, error: null }
+    statistics: { fetchedAt: stats?.fetchedAt ?? null, ...(stats?.month && !stats.today ? {monthOnly: true} : {}), stale: true, error: stats?.today && stats?.month ? null : `${statisticsSource === "parrot" ? "Parrot" : "Sub2API"}统计缓存未提供` } }, stale: true, error: null }
 }
 // Read-only local overview for the App dashboard hero card; never reads Keychain or calls network when hasAccounts is supplied.
 export function cachedDashboardOverview(source: DataSource = getSource(), statisticsSource: StatisticsSource = getStatisticsSource(), hasAccounts?: boolean): {
   today: Metric | null; month: Metric | null; statsFetchedAt: number | null; quotaFetchedAt: number | null
 } {
   const parrotCache = source === "parrot" || statisticsSource === "parrot" ? Storage.get<UsageData>(KEY_CACHE) : null
-  const stats = Storage.get<ParrotStats>(statisticsSource === "sub2api" ? KEY_SUB_STATS : KEY_STATS)
-    ?? (statisticsSource === "parrot" ? parrotCache : null)
+  const stats = periodStats(Storage.get<ParrotStats>(statisticsSource === "sub2api" ? KEY_SUB_STATS : KEY_STATS)
+    ?? (statisticsSource === "parrot" ? parrotCache : null))
   const quota = source === "official" ? Storage.get<UsageData>(CACHE) : source === "sub2api" ? Storage.get<UsageData>(KEY_SUB_CACHE) : parrotCache
   const validAt = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null
   const accountPresent = hasAccounts !== undefined ? hasAccounts : (source !== "official" || officialAccounts().length > 0)
   const hasQuotaAccounts = Array.isArray(quota?.accounts) && quota.accounts.length > 0 && accountPresent
   return {
-    today: stats?.today && stats?.month ? stats.today : null,
-    month: stats?.today && stats?.month ? stats.month : null,
-    statsFetchedAt: stats?.today && stats?.month ? validAt(stats.fetchedAt) : null,
+    today: stats?.today ?? null,
+    month: stats?.month ?? null,
+    statsFetchedAt: validAt(stats?.fetchedAt),
     quotaFetchedAt: hasQuotaAccounts ? validAt(quota?.fetchedAt) : null,
   }
 }
@@ -3878,7 +4295,7 @@ export async function read(item: Credential, observed?: (value: unknown) => void
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(`Antigravity ${method}（HTTP 200${projectState}）：响应结构无效，保留登录；可重试`)
       return parsed
     }
-    const load = await post("loadCodeAssist", { metadata: { ideType: "ANTIGRAVITY" } })
+    const load = await post("loadCodeAssist", { metadata: { ideType: "ANTIGRAVITY" } }), profileAt = Date.now()
     let project = ""
     for (const key of ["cloudaicompanionProject", "projectId", "project"]) {
       const value = load?.[key]; if (typeof value === "string" && value.trim()) { project = value.trim(); break }
@@ -3891,10 +4308,16 @@ export async function read(item: Credential, observed?: (value: unknown) => void
     catch (e: any) { diagnostics.push(typeof e?.message === "string" && e.message.startsWith("Antigravity") ? e.message : "Antigravity retrieveUserQuotaSummary：续期或本机凭据处理失败，保留登录；可重试") }
     if (!credentials().some(c => c.id === item.id)) throw new Error("Antigravity账号已退出")
     const mapped = mapAntigravityQuota(load, summary)
-    if (summary && !mapped.antigravity?.groups.length) diagnostics.push("Antigravity retrieveUserQuotaSummary（HTTP 200）：未提供额度分组，窗口未知")
-    return finish({ id: item.id, name: current.email, provider: "antigravity", enabled: true, available: true, resetCredits: null, ...mapped, ...(diagnostics.length ? { readError: diagnostics.join("；") } : {}) })
+    const profile = mapped.antigravity!
+    const validSummary = profile.groups.some(group => group.buckets.some(bucket => bucket.remainingPercent != null))
+    if (summary && !validSummary) diagnostics.push("Antigravity retrieveUserQuotaSummary（HTTP 200）：未提供额度分组或有效额度，保留此前窗口")
+    if (profile.tier != null || profile.creditAmount != null || profile.minimumCreditAmount != null) profile.profileAt = profileAt
+    if (!validSummary) profile.groups = []
+    return finish({ id: item.id, name: current.email, provider: "antigravity", enabled: true, available: true, resetCredits: null, ...mapped,
+      ...(!validSummary ? { quotaStale: true } : {}), ...(diagnostics.length ? { readError: diagnostics.join("；") } : {}) })
   } catch (e: any) {
     const fallback = quotaFallback(item.id, item.email, "antigravity")
+    delete fallback.antigravity // No fresh profile. Batch merge restores the latest cached profile and groups.
     // Only locally authored diagnostics; transport/JSON failures use shared redacted errors.
     fallback.readError = typeof e?.message === "string" && e.message.startsWith("Antigravity") ? e.message : "Antigravity额度读取失败，保留原缓存与登录；可重试"
     return finish(fallback)

@@ -3,7 +3,7 @@ import {
   SecureField, SVG, Image, Text, TextField, Toggle, Widget, WebView, VStack, ZStack, useState, useEffect,
   ScrollView, LazyVGrid, ReorderableForEach, Rectangle, RoundedRectangle, modifiers, useObservable,
 } from "scripting"
-import { VERSION, formatBeijingDeadline, acknowledgeReset, staleQuotaLabel, cacheTokens, cacheRateText, tide, quotaTone, quotaSegment, Account, QuotaForecast, quotaForecast, weeklyForecastLabel, forecastTokens, forecastMoney, forecastText, refreshAppForecasts, accountPlan, isWeeklyOnly, inspectResetCards, ResetExpiry, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, openCodeIcon, openDesignIcon, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getHomePrivacy, saveHomePrivacy, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens } from "./api"
+import { VERSION, formatBeijingDeadline, acknowledgeReset, staleQuotaLabel, cacheTokens, cacheRateText, tide, quotaTone, quotaSegment, Account, QuotaForecast, quotaForecast, weeklyForecastLabel, forecastTokens, forecastMoney, forecastText, refreshAppForecasts, shareWidgetSnapshot, widgetReadGuard, accountPlan, isWeeklyOnly, inspectResetCards, ResetExpiry, ResetNotice, Metric, DataSource, StatisticsSource, REFRESH_OPTIONS, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, openCodeIcon, openDesignIcon, DEEPSEEK_SVG, antigravityBrandImage, workBuddyBrandImage, getSource, saveSource, getStatisticsSource, saveStatisticsSource, getHomePrivacy, saveHomePrivacy, getRefreshMinutes, saveRefreshMinutes, getConfig, validateParrotConfig, saveConfig, getSub2APIConfig, saveSub2APIConfig, clearSub2APIConfig, loadUsage, refreshAccount, requestLocalWidgetProjection, accountScope, accountIdentityRevision, cachedAccounts, cachedDashboardOverview, managementAccounts, sortAccounts, saveAccountOrder, saveVisibleAccountOrder, hiddenAccountIds, hideAccount, restoreHiddenAccounts, getWidgetName, getWidgetNames, saveWidgetName, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens } from "./api"
 import { officialAccounts, logoutOfficial, isGlobalWorkBuddy, workBuddyTitle, addDeepSeekAccount, ANTIGRAVITY_MODES, AntigravityMode, getAntigravityMode, saveAntigravityMode, projectAntigravityAccount, antigravityModeHint, requestAntigravityWidgetProjection, AntigravityLogin, beginAntigravityLogin, finishAntigravityLogin, cancelAntigravityLogin, CodexBrowserLogin, beginCodexBrowserLogin, finishCodexBrowserLogin, cancelCodexBrowserLogin, OpenCodeLogin, beginOpenCodeLogin, finishOpenCodeLogin, cancelOpenCodeLogin, OpenDesignLogin, beginOpenDesignLogin, finishOpenDesignLogin, cancelOpenDesignLogin, WorkBuddyLogin, beginWorkBuddyLogin, finishWorkBuddyLogin, cancelWorkBuddyLogin, ClaudeLogin, beginClaudeLogin, finishClaudeLogin, cancelClaudeLogin, claudeCooldownUntil, claudeCooldownMessage, fmtDeepSeekMoney, fmtWorkBuddyUsed, fmtWorkBuddyCheckin } from "./api"
 
 // Modern ForEach uses Observable data + builder + editActions="move" (views/for_each).
@@ -316,7 +316,13 @@ function maskedHomeAlias(alias: string, name: string) {
   const prefix = name.split("@")[0].trim()
   if (!prefix) return alias
   const key = alias.trim().toLowerCase(), identity = prefix.toLowerCase()
-  return key === identity || (identity.length >= 3 && key.includes(identity)) ? maskedHomeName(alias) : alias
+  if (key === identity || (Array.from(prefix).length >= 3 && key.includes(identity))) return maskedHomeName(alias)
+  // Mask a short, delimited identity itself; masking the whole label could leave
+  // both initial characters visible. Do not mask an unrelated word containing it.
+  if (Array.from(prefix).length >= 3) return alias
+  const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  const match = new RegExp(`(^|[^\\p{L}\\p{M}\\p{N}])(${escaped})(?=$|[^\\p{L}\\p{M}\\p{N}])`, "giu")
+  return alias.replace(match, (_, boundary, part) => boundary + maskedHomeName(part))
 }
 function AccountHeaderLine({ provider, name, fixed = false, alias = "", acc, privacy = false }: { provider: string; name: string; fixed?: boolean; alias?: string; acc?: Account; privacy?: boolean }) {
   const region = provider === "workbuddy" ? (acc && isGlobalWorkBuddy(acc) ? "INTL" : "CN") : ""
@@ -324,7 +330,7 @@ function AccountHeaderLine({ provider, name, fixed = false, alias = "", acc, pri
   const label = region || custom || accountPlan(acc)
   const extra = region && custom && !/^(?:cn|intl)$/i.test(custom.trim()) ? custom : ""
   const count = acc?.resetCredits
-  const cachedCard = acc?.provider === "opendesign" && !!acc.openDesignCardError
+  const cachedCard = acc?.resetCardCached || (acc?.provider === "opendesign" && !!acc.openDesignCardError)
   const showReset = typeof count === "number" && Number.isFinite(count) && count > 0
   const unavailable = !!acc && acc.enabled && !acc.available
   const muted = isAccountExhausted(acc)
@@ -361,12 +367,12 @@ function DashboardHeroCard({ source, statisticsSource, accountCount, hiddenCount
       ? `${fmtTime(statsFetchedAt)} 更新`
       : `统计 ${fmtTime(statsFetchedAt)} · 额度 ${fmtTime(quotaFetchedAt)}`
     : statsFetchedAt ? `统计 ${fmtTime(statsFetchedAt)}` : quotaFetchedAt ? `额度 ${fmtTime(quotaFetchedAt)}` : "本机缓存"
-  const total = (period: "今日" | "本月", m: Metric) => <VStack alignment="leading" spacing={4} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
+  const total = (period: "今日" | "本月", m: Metric | null) => <VStack alignment="leading" spacing={4} frame={{ maxWidth: "infinity", alignment: "leading" as any }}>
     <Text font={12} foregroundStyle="#D0EEEB">{`${period}花费`}</Text>
-    <Text font={28} fontWeight="semibold" monospacedDigit lineLimit={1} minScaleFactor={0.56} foregroundStyle="#FFFFFF">{forecastMoney(m.costUsd)}</Text>
-    <Text font={11} foregroundStyle="#BFE4E2">{`${fmtTokens(m.requests)} 次请求`}</Text>
+    <Text font={28} fontWeight="semibold" monospacedDigit lineLimit={1} minScaleFactor={0.56} foregroundStyle="#FFFFFF">{forecastMoney(m?.costUsd ?? null)}</Text>
+    <Text font={11} foregroundStyle="#BFE4E2">{`${fmtTokens(m?.requests ?? null)} 次请求`}</Text>
   </VStack>
-  const values = (m: Metric) => [fmtTokens(m.inputTokens), fmtTokens(m.outputTokens), fmtTokens(cacheTokens(m)), cacheRateText(m), fmtTokens(m.totalTokens)]
+  const values = (m: Metric | null) => !m ? Array(5).fill("--") : [fmtTokens(m.inputTokens), fmtTokens(m.outputTokens), fmtTokens(cacheTokens(m)), cacheRateText(m), fmtTokens(m.totalTokens)]
   const row = (name: string, items: string[]) => <HStack spacing={3}>
     <Text font={11} foregroundStyle={SUB} frame={{ width: 28 }}>{name}</Text>
     {items.map((value,i) => <Text key={String(i)} font={name ? 12 : 11} fontWeight={name ? "semibold" : "regular"} foregroundStyle={name ? FG : SUB}
@@ -378,14 +384,14 @@ function DashboardHeroCard({ source, statisticsSource, accountCount, hiddenCount
         <Image systemName="square.3.layers.3d" antialiased interpolation="high" font={14} foregroundStyle="#DCFFFA" />
         <Text font={13} fontWeight="semibold" foregroundStyle="#FFFFFF">{statsLabel}</Text>
       </HStack>
-      {today && month ? <HStack spacing={14}>
+      {month ? <HStack spacing={14}>
         {total("今日",today)}<Rectangle fill="rgba(200, 255, 255, 0.22)" frame={{ width: 1, height: 61 }} />{total("本月",month)}
       </HStack> : <Text font={13} foregroundStyle="#D0EEEB">{`今日/本月统计暂未缓存（${statsLabel}），下拉首页刷新获取`}</Text>}
     </VStack>
-    {today && month ? <VStack spacing={7} padding={{ horizontal: 14, vertical: 12 }}>
+    {month ? <VStack spacing={7} padding={{ horizontal: 14, vertical: 12 }}>
       {row("", ["输入", "输出", "缓存", "缓存率", "Token"])}{row("今日",values(today))}{row("本月",values(month))}
     </VStack> : null}
-    <HStack spacing={7} padding={{ horizontal: 14, bottom: 10, top: today && month ? 0 : 10 }}>
+    <HStack spacing={7} padding={{ horizontal: 14, bottom: 10, top: month ? 0 : 10 }}>
       <Text font={11} foregroundStyle={SUB}>{sourceLabel}</Text>
       <Text font={11} foregroundStyle={SUB}>{`${accountCount} 账号`}</Text>
       {hiddenCount > 0 ? <Pill text={`${hiddenCount} 隐藏`} /> : null}
@@ -421,21 +427,27 @@ function AccountLine({ provider, name, fixed = false, muted = false }: { provide
 }
 // Separate ScrollView: ReorderableForEach stays outside List/Form.
 function AccountOrderPage({ source, onSaved, expectedScope }: { source: DataSource; onSaved: (next: Account[]) => void; expectedScope?: number }) {
-  const data = useObservable<Account[]>(() => managementAccounts())
-  const active = useObservable<Account | null>(null)
-  const scope = useObservable(() => expectedScope ?? accountScope(source))
+  const data = typeof useObservable === "function" ? useObservable<Account[]>(() => managementAccounts()) : null
+  const active = typeof useObservable === "function" ? useObservable<Account | null>(null) : null
+  const draggable = data && Array.isArray(data.value) && typeof data.setValue === "function" && active &&
+    typeof active.setValue === "function" && typeof ReorderableForEach !== "undefined" && ReorderableForEach != null
+  const [backup, setBackup] = useState<Account[]>(draggable ? [] : managementAccounts())
+  const [scope] = useState(expectedScope ?? accountScope(source))
+  const rows = draggable ? data.value : backup
   const onMove = (indices: number[], newOffset: number) => {
     // A page opened for one source must never write after the app switched source.
-    if (getSource() !== source || accountScope(source) !== scope.value) return
-    const current = data.value
+    if (getSource() !== source || accountScope(source) !== scope) return
+    const current = draggable ? data.value : backup
+    if (!sameRowOrder(current, managementAccounts())) return
     if (!indices.length || new Set(indices).size !== indices.length || indices.some(i => !Number.isInteger(i) || i < 0 || i >= current.length) || !Number.isInteger(newOffset)) return
     // Standard implementation from views/reorderable_foreach documentation.
     const movingItems = indices.map(index => current[index])
     const newValue = current.filter((_, index) => !indices.includes(index))
     newValue.splice(Math.max(0, Math.min(newOffset, newValue.length)), 0, ...movingItems)
     if (newValue.every((a, i) => a.id === current[i].id)) return
-    if (!saveVisibleAccountOrder(newValue.map(a => a.id), source, scope.value)) return
-    data.setValue(newValue)
+    if (!saveVisibleAccountOrder(newValue.map(a => a.id), source, scope)) return
+    if (draggable) data.setValue(newValue)
+    else setBackup(newValue)
     onSaved(newValue)
     void Widget.reloadAll()
   }
@@ -443,9 +455,14 @@ function AccountOrderPage({ source, onSaved, expectedScope }: { source: DataSour
     <VStack alignment="leading" spacing={12} padding>
       <HStack spacing={8} padding={{ horizontal: 12, vertical: 10 }} frame={{ maxWidth: "infinity", alignment: "leading" as any }} background={<RoundedRectangle cornerRadius={10} fill={TILE_BG} />}>
         <Image systemName="arrow.up.arrow.down" antialiased interpolation="high" font={13} foregroundStyle={SUB} />
-        <Text font={12} foregroundStyle={SUB}>长按账号卡片拖到新位置，松手即保存。小号默认显示前 2 个、中大号前 4 个；小组件参数按列表从上到下，从 1 开始计数。</Text>
+        <Text font={12} foregroundStyle={SUB}>{draggable ? "长按账号卡片拖到新位置，松手即保存。" : "点上移或下移调整顺序，立即保存。"}小号默认显示前 2 个、中大号前 4 个；小组件参数按列表从上到下，从 1 开始计数。</Text>
       </HStack>
-      {data.value.length ? <LazyVGrid columns={[{ size: { type: "flexible" } }]} spacing={8}>
+      {!draggable ? rows.map((a, i) => <HStack key={a.id} spacing={8}>
+        <AccountLine provider={a.provider} name={a.provider === "workbuddy" ? `WorkBuddy ${isGlobalWorkBuddy(a) ? "INTL" : "CN"} · ${a.name}` : a.name} />
+        <Spacer />
+        <Button title="上移" disabled={i === 0} action={() => onMove([i], i - 1)} />
+        <Button title="下移" disabled={i === rows.length - 1} action={() => onMove([i], i + 1)} />
+      </HStack>) : rows.length ? <LazyVGrid columns={[{ size: { type: "flexible" } }]} spacing={8}>
         <ReorderableForEach
           active={active}
           data={data.value}
@@ -493,19 +510,22 @@ function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: 
   useEffect(() => () => { refreshLife.alive = false }, [])
   const detailAccount = getSource() === source && accountScope(source) === scope
     ? managementAccounts().find(a => a.id === account.id) ?? refreshed ?? account : refreshed ?? account
+  // Once committed, a cache update belongs to the account, not the visit that
+  // initiated it. Never send an old visit's notices to a reopened detail form.
+  const currentTarget = () => getSource() === source && accountScope(source) === scope &&
+    accountIdentityRevision(account.id) === identity && managementAccounts().some(a => a.id === account.id)
   async function refresh() {
     const active = () => refreshLife.alive && renderedVisit === refreshLife.visit
     if (!active() || refreshLife.running) return
     refreshLife.running = true; setRefreshing(true); setRefreshError(""); setCardNotice(null)
     try {
       const result = await refreshAccount(account.id, source, scope, active)
-      if (!active()) return
-      setRefreshError(result.error ?? "")
-      if (result.account) {
-        const current = () => active() && accountIdentityRevision(account.id) === identity && accountScope(source) === scope && getSource() === source
-        await refreshAppForecasts([result.account], source, current, true).catch(() => {})
-        if (!current()) return
-        setRefreshed(result.account); onSaved()
+      if (active()) setRefreshError(result.error ?? "")
+      if (result.account && currentTarget()) {
+        if (active()) await refreshAppForecasts([result.account], source, active, true).catch(() => {})
+        if (!currentTarget()) return
+        if (active()) setRefreshed(result.account)
+        onSaved()
         try { await Widget.reloadAll() } catch { if (active()) setRefreshError("账号已更新，小组件同步失败，请稍后重试") }
       }
     } catch { if (active()) setRefreshError("当前账号刷新失败，请重试") }
@@ -533,15 +553,13 @@ function WidgetNamePage({ account, source, onSaved, expectedScope }: { account: 
       const notice = await inspectResetCards(detailAccount, source, scope, identity, active, card ? {
         card, confirm: message => Dialog.confirm({ title: "使用重置卡？", message, confirmLabel: "确认消耗 1 次", cancelLabel: "取消" })
       } : undefined)
-      if (!active() || getSource() !== source || accountScope(source) !== scope) return
-      if (notice.message) setCardNotice(notice)
-      if (notice.changed) {
+      if (!currentTarget()) return
+      if (active() && notice.message) setCardNotice(notice)
+      if (notice.changed || (card && notice.success)) {
+        if (active() && card && notice.success) setRefreshError("")
         onSaved()
-        if (card && notice.success) {
-          setRefreshError("")
-          try { requestLocalWidgetProjection(source); await Widget.reloadAll() }
-          catch { if (active()) setRefreshError("重置已完成，小组件同步失败，请稍后刷新") }
-        }
+        try { requestLocalWidgetProjection(source); await Widget.reloadAll() }
+        catch { if (active()) setRefreshError("账号已更新，小组件同步失败，请稍后刷新") }
       }
     } finally { if (active()) { refreshLife.running = false; setLoadingCards(false) } }
   }
@@ -661,6 +679,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
           {totalPct != null ? <MiniQuotaBar remaining={totalPct} count={20} height={5} muted={exhausted} /> : null}
         </VStack>
         {!isGlobalWorkBuddy(account) || c?.capacity != null ? <DetailKV label="积分消耗" value={fmtWorkBuddyUsed(c?.used, c?.capacity)} mono /> : null}
+        <DetailKV label="积分采集时间" value={iso(c?.fetchedAt)} mono />
         {c?.summaryNote && !err ? <Text font={12} foregroundStyle={SUB}>{c.summaryNote}</Text> : null}
         {!isGlobalWorkBuddy(account) ? <HStack spacing={8}>
           <Text font={13} foregroundStyle={SUB}>签到状态</Text>
@@ -669,7 +688,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
         </HStack> : null}
         {err ? warningRow(err) : null}
       </Section>
-      {(c?.packages ?? []).map((p, i) => {
+      {(isGlobalWorkBuddy(account) && c?.complete === false ? [] : c?.packages ?? []).map((p, i) => {
         const pkgPct = typeof p.remaining === "number" && typeof p.capacity === "number" && p.capacity > 0
           ? (p.remaining / p.capacity) * 100 : null
         return <Section key={String(i)} header={<Text>{p.name}</Text>}>
@@ -802,7 +821,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
       {account.openCode?.monthly ? <DetailKV label="月额度重置（北京时间）" value={iso(Date.parse(account.openCode.monthly.resetsAt ?? ""))} mono /> : null}
       {account.openCode?.limited ? <Text font={12} foregroundStyle={ORANGE}>当前 Go 额度已受限</Text> : null}
     </Section> : openDesign ? <Section listRowBackground={rowPaper()} header={<Text>重置卡</Text>}>
-      <DetailKV label={(account.quotaStale || account.openDesignCardError) && hasCards ? "可用（缓存）" : "可用"}
+      <DetailKV label={(account.resetCardCached || account.openDesignCardError) && hasCards ? "可用（缓存）" : "可用"}
         value={hasCards ? `${cardCount} 张` : "未知"} mono />
       {details.map((card, i) => <DetailKV key={String(i)} label={`重置卡 ${i + 1}`}
         value={card.at == null ? "到期时间未提供" : `${iso(card.at)} 到期`} mono />)}
@@ -821,6 +840,7 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
             frame={{ width: 36, height: 32 }} contentShape={{ kind: "interaction", shape: "rect" }} />
         </Button> : null}
     </HStack>}>
+      {account.resetCardCached && hasCards ? <Text font={12} foregroundStyle={ORANGE}>重置卡为缓存，请刷新确认。</Text> : null}
       {cardCount === 0 && !details.length ? <HStack spacing={8}>
         <Text font={13} foregroundStyle={SUB}>可用</Text>
         <Spacer />
@@ -916,7 +936,7 @@ function SettingsView() {
     setAuthorization(destination)
     return () => setAuthorization(current => current === destination ? null : current)
   }
-  const [init] = useState<{ logins?: ReturnType<typeof officialAccounts>; parrot?: boolean; sub?: boolean }>({})
+  const [init] = useState<{ logins?: ReturnType<typeof officialAccounts>; parrot?: boolean; sub?: boolean; loginIssues?: Set<string> }>({})
   const [source, setSource] = useState<DataSource>(getSource())
   const [statisticsSource, setStatisticsSource] = useState<StatisticsSource>(getStatisticsSource())
   const needParrot = source === "parrot" || statisticsSource === "parrot"
@@ -937,7 +957,11 @@ function SettingsView() {
   const [devicePreparing, setDevicePreparing] = useState(false)
   const [dsToken, setDSToken] = useState("")
   const [dsAdding, setDSAdding] = useState(false)
-  if (source === "official" && !init.logins) init.logins = officialAccounts()
+  function listLogins() {
+    init.loginIssues = new Set<string>()
+    return officialAccounts(init.loginIssues)
+  }
+  if (source === "official" && !init.logins) init.logins = listLogins()
   const [logins, setLogins] = useState(init.logins ?? [])
   const [auth] = useState({ antigravity: null as AntigravityLogin | null, codex: null as CodexBrowserLogin | null, alive: true, running: false, epoch: 0, pollingLogin: null as PollingLogin | null, claude: null as ClaudeLogin | null, releaseBrowser: null as (() => void) | null })
   const stopAuth = () => { if (auth.antigravity) cancelAntigravityLogin(auth.antigravity); auth.antigravity = null; setAGBrowser(null); auth.running = false; setDevicePreparing(false); if (auth.pollingLogin) cancelPollingLogin(auth.pollingLogin); auth.pollingLogin = null; setPollingLogin(null); if (auth.codex) cancelCodexBrowserLogin(auth.codex); auth.codex = null; setCodexBrowser(null); setDSAdding(false); setDSToken(""); auth.epoch++; auth.releaseBrowser?.(); auth.releaseBrowser = null; if (auth.claude) cancelClaudeLogin(auth.claude); auth.claude = null; setClaude(null); setClaudeCode(""); setClaudeProgress("") }
@@ -974,7 +998,7 @@ function SettingsView() {
 
   function ensureSourceConfig(nextSource: DataSource, nextStats: StatisticsSource) {
     if (nextSource === "official" && !init.logins) {
-      init.logins = officialAccounts()
+      init.logins = listLogins()
       setLogins(init.logins)
     }
     if ((nextSource === "parrot" || nextStats === "parrot") && !init.parrot) {
@@ -1004,7 +1028,7 @@ function SettingsView() {
     setSource(next)
     ensureSourceConfig(next, statisticsSource)
     setAccounts(cachedAccounts())
-    if (!await test()) await Widget.reloadAll()
+    await test(undefined, true)
   }
 
   async function addOfficial() {
@@ -1048,7 +1072,7 @@ function SettingsView() {
         : d.provider === "opendesign" ? finishOpenDesignLogin(d.flow, valid) : finishWorkBuddyLogin(d.flow, valid)
       const completed = login.then(() => {
         if (!valid()) return
-        saved = true; setLogins(officialAccounts()); auth.releaseBrowser?.(); auth.releaseBrowser = null
+        saved = true; setLogins(listLogins()); auth.releaseBrowser?.(); auth.releaseBrowser = null
       })
       await Promise.all([completed, shown.then(() => { if (!saved && valid()) throw browserCancelled })])
       if (valid() && saved) { auth.pollingLogin = null; setPollingLogin(null); await test() }
@@ -1082,7 +1106,7 @@ function SettingsView() {
     try {
       await (p.finish as (d: any, active: () => boolean) => Promise<void>)(d, valid)
       if (!valid()) return
-      auth[kind] = null; p.set(null); setLogins(officialAccounts()); auth.releaseBrowser?.(); auth.releaseBrowser = null; await test()
+      auth[kind] = null; p.set(null); setLogins(listLogins()); auth.releaseBrowser?.(); auth.releaseBrowser = null; await test()
     } catch (e: any) { if (valid()) { auth[kind] = null; p.set(null); setBrowserError(e.message || `${p.label}浏览器登录失败，请重新登录`) } }
     finally { if (auth.alive && epoch === auth.epoch) { auth.running = false; setBusy(false) } }
   }
@@ -1124,7 +1148,7 @@ function SettingsView() {
       if (!valid()) return
       auth.claude = null; setClaude(null); setClaudeCode(""); setClaudeProgress("")
       auth.releaseBrowser?.(); auth.releaseBrowser = null
-      setLogins(officialAccounts()); await test()
+      setLogins(listLogins()); await test()
     } catch (e: any) {
       if (valid()) {
         setBrowserError(e.message)
@@ -1162,13 +1186,13 @@ function SettingsView() {
     }
   }
 
-  async function test(testTarget?: "parrot" | "sub2api"): Promise<boolean> {
+  async function test(testTarget?: "parrot" | "sub2api", configurationChanged = false): Promise<boolean> {
     let reloaded = false
-    const requestSource = getSource(), requestScope = accountScope(requestSource), requestStats = getStatisticsSource()
+    const requestSource = getSource(), requestStats = getStatisticsSource(), valid = widgetReadGuard(requestSource)
+    const current = () => auth.alive && valid()
     setBusy(true)
     try {
       const r = await loadUsage()
-      const current = () => auth.alive && getSource() === requestSource && accountScope(requestSource) === requestScope && getStatisticsSource() === requestStats
       if (r.data && (!r.stale || r.partialRefresh) && current()) await refreshAppForecasts(r.data.accounts, requestSource, current).catch(() => {})
       // A late refresh from the previous source must not replace this source's account list.
       if (!current()) return false
@@ -1182,21 +1206,31 @@ function SettingsView() {
       if (r.data) {
         setAccounts(cachedAccounts())
         if (requestSource === "official") {
-          setLogins(officialAccounts())
+          setLogins(listLogins())
           // Project the same successful inventory to all widgets instead of immediately querying again.
-          if (r.data.accounts.some(a => a.provider === "opendesign" && !a.quotaStale && a.resetCredits != null && !a.openDesignCardError))
+          if (r.data.accounts.some(a => a.provider === "opendesign" && a.resetCredits != null && !a.openDesignCardError))
             requestLocalWidgetProjection("official", 30000)
         }
-        await Widget.reloadAll()
+        if (configurationChanged || !r.stale || r.partialRefresh) shareWidgetSnapshot(requestSource)
         reloaded = true
+        await Widget.reloadAll()
       }
     } catch {
-      if (testTarget && auth.alive && getSource() === requestSource && accountScope(requestSource) === requestScope && getStatisticsSource() === requestStats) {
+      if (testTarget && current()) {
         if (testTarget === "parrot") setParrotError("Parrot连接或读取失败，请检查地址与管理密钥")
         else setSubError("Sub2API连接或读取失败，请检查地址与管理员密钥")
       }
+    } finally {
+      if (auth.alive) setBusy(false)
     }
-    setBusy(false)
+    // Saving a different deployment clears its old cache even if the new test
+    // cannot connect. Clear the old timeline too, without a second network read.
+    if (configurationChanged && !reloaded && current()) {
+      setAccounts(cachedAccounts())
+      shareWidgetSnapshot(requestSource)
+      reloaded = true
+      try { await Widget.reloadAll() } catch { /* configuration already saved */ }
+    }
     return reloaded
   }
 
@@ -1242,8 +1276,11 @@ function SettingsView() {
     <Spacer />
   </HStack>
 
+  function confirmRepair(name: string) {
+    return Dialog.confirm({ title: `重建 ${name} 连接？`, message: "仅替换这条损坏的本机连接记录，并重置该来源的缓存、排序和别名。其他登录不变。", confirmLabel: "重建", cancelLabel: "取消" })
+  }
   async function save() {
-    const previous = getConfig()
+    const previous = getConfig(), previousScope = accountScope("parrot")
     if (!key.trim() && previous.managementKey && baseUrl.trim().replace(/\/+$/, "") !== previous.baseUrl) {
       setParrotError("部署地址已更改，请重新输入管理密钥"); return
     }
@@ -1251,11 +1288,13 @@ function SettingsView() {
     const err = validateParrotConfig(baseUrl, finalKey)
     if (err) { setParrotError(err); return }
     setParrotError("")
+    if (previous.damaged && !await confirmRepair("Parrot")) return
     try { saveConfig(baseUrl, finalKey) }
     catch { setParrotError("连接保存失败，未测试，请检查钥匙串"); return }
     setKey("")
     setKeyEditing(false)
-    await test("parrot")
+    setAccounts(cachedAccounts())
+    await test("parrot", previousScope !== accountScope("parrot"))
   }
 
   const loginRow = (a: ReturnType<typeof officialAccounts>[number]) => {
@@ -1274,7 +1313,7 @@ function SettingsView() {
             logoutOfficial(a.id)
             officialRemoval.revision++
             setOfficialRemovalActive(true)
-            setLogins(officialAccounts())
+            setLogins(listLogins())
             setAccounts(cachedAccounts())
             requestLocalWidgetProjection("official")
             await Widget.reloadAll()
@@ -1316,7 +1355,7 @@ function SettingsView() {
           disabled={busy}
           onChanged={async (value: string) => {
             const next = value as StatisticsSource
-            setSubError(""); setParrotError(""); saveStatisticsSource(next); setStatisticsSource(next); ensureSourceConfig(source, next); await test()
+            setSubError(""); setParrotError(""); saveStatisticsSource(next); setStatisticsSource(next); ensureSourceConfig(source, next); await test(undefined, true)
           }}
         >
           <Text tag="parrot">Parrot</Text><Text tag="sub2api">Sub2API</Text>
@@ -1329,6 +1368,7 @@ function SettingsView() {
         <SettingInputRow icon="key.fill" label="管理密钥" fgColor={ORANGE}>
           <TextField title={"管理密钥"} value={keyEditing ? key : maskedKey(key || cur.managementKey || "")} onFocus={() => { setKey(""); setKeyEditing(true) }} onBlur={() => setKeyEditing(false)} onChanged={(value: string) => { if (keyEditing && value !== maskedKey(cur.managementKey || "")) { setParrotError(""); setKey(value) } }} prompt="managementKey" autocorrectionDisabled textInputAutocapitalization="never" />
         </SettingInputRow>
+        {"damaged" in cur && cur.damaged ? <StatusNotice text="Parrot 连接记录损坏，请重新填写地址和密钥，保存时确认重建。" /> : null}
         {parrotError ? <StatusNotice text={parrotError} icon="exclamationmark.circle.fill" color="systemRed" /> : null}
         <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} action={save} disabled={busy}>
           <SettingIconRow icon="checkmark.circle.fill" title={busy ? "正在测试连接…" : "保存并测试"} subtitle="保存 Parrot 配置并立即同步用量" fgColor={GREEN} bgColor={SOFT_BG.green} disabled={busy} />
@@ -1341,18 +1381,20 @@ function SettingsView() {
         <SettingInputRow icon="key.horizontal.fill" label="管理密钥" fgColor={ORANGE}>
           <TextField title="Sub2API管理员密钥" value={subKeyEditing ? subKey : maskedKey(subKey || subCur.adminKey || "")} onFocus={() => { setSubKey(""); setSubKeyEditing(true) }} onBlur={() => setSubKeyEditing(false)} onChanged={(value: string) => { if (subKeyEditing && value !== maskedKey(subCur.adminKey || "")) { setSubError(""); setSubKey(value) } }} prompt="Admin API Key" autocorrectionDisabled textInputAutocapitalization="never" />
         </SettingInputRow>
+        {"damaged" in subCur && subCur.damaged ? <StatusNotice text="Sub2API 连接记录损坏，请重新填写地址和密钥，保存时确认重建。" /> : null}
         {subError ? <StatusNotice text={subError} icon="exclamationmark.circle.fill" color="systemRed" /> : null}
         <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy} action={async () => {
-          const previous = getSub2APIConfig()
+          const previous = getSub2APIConfig(), previousScope = accountScope("sub2api")
           if (!subKey.trim() && previous.adminKey && subUrl.trim().replace(/\/+$/, "") !== previous.baseUrl) {
             setSubError("部署地址已更改，请重新输入管理员密钥"); return
           }
-          try { saveSub2APIConfig(subUrl, subKey.trim() || previous.adminKey || "", subCur.timezone); setSubError(""); setSubKey(""); setSubKeyEditing(false); setHasSubKey(true); setAccounts(cachedAccounts()); await test("sub2api") }
+          if (previous.damaged && !await confirmRepair("Sub2API")) return
+          try { saveSub2APIConfig(subUrl, subKey.trim() || previous.adminKey || "", subCur.timezone); setSubError(""); setSubKey(""); setSubKeyEditing(false); setHasSubKey(true); setAccounts(cachedAccounts()); await test("sub2api", previousScope !== accountScope("sub2api")) }
           catch (e: any) { setSubError(e?.message || "Sub2API配置无效") }
         }}>
           <SettingIconRow icon="checkmark.circle.fill" title={busy ? "正在测试连接…" : "保存并测试"} subtitle="保存 Sub2API 配置并立即同步用量" fgColor={GREEN} bgColor={SOFT_BG.green} disabled={busy} />
         </Button>
-        {hasSubKey ? <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy} action={async () => { try { clearSub2APIConfig() } catch { setSubError("连接清除失败，请检查钥匙串"); return } setSubError(""); setSubKey(""); setSubKeyEditing(false); setSubUrl(""); setHasSubKey(false); setAccounts(cachedAccounts()); if (!await test()) await Widget.reloadAll() }}>
+        {hasSubKey ? <Button buttonStyle="plain" contentShape={{ kind: "interaction", shape: "rect" }} disabled={busy} action={async () => { try { clearSub2APIConfig() } catch { setSubError("连接清除失败，请检查钥匙串"); return } setSubError(""); setSubKey(""); setSubKeyEditing(false); setSubUrl(""); setHasSubKey(false); setAccounts(cachedAccounts()); await test(undefined, true) }}>
           <SettingIconRow icon="trash.fill" title="清除Sub2API配置" subtitle="移除本机地址、密钥与本地缓存" titleColor={RED} fgColor={RED} bgColor={SOFT_BG.red} disabled={busy} />
         </Button> : null}
       </Section> : null}
@@ -1467,7 +1509,7 @@ function SettingsView() {
           <SecureField title="DeepSeek凭据" value={dsToken} onChanged={(value: string) => { setBrowserError(""); setDSToken(value) }} prompt="填入api key" />
           <Button title="保存" systemImage="checkmark.circle.fill" disabled={busy || !!claude} action={async () => {
             if (!auth.alive || busy || auth.running || auth.claude || getSource() !== "official" || loginProvider !== "deepseek" || !dsAdding) return
-            try { setBrowserError(""); addDeepSeekAccount("DeepSeek", "api", dsToken); setDSAdding(false); setDSToken(""); setLogins(officialAccounts()); await test() }
+            try { setBrowserError(""); addDeepSeekAccount("DeepSeek", "api", dsToken); setDSAdding(false); setDSToken(""); setLogins(listLogins()); await test() }
             catch (e: any) { setBrowserError(e?.message || "DeepSeek凭据保存失败") }
           }} />
         </> : null}
@@ -1500,6 +1542,7 @@ function SettingsView() {
           <Button title="取消登录" role="destructive" action={() => { stopAuth(); setBusy(false) }} />
         </> : null}
         {!claude && !codexBrowser && !pollingLogin && !agBrowser && browserError ? <StatusNotice text={browserError} icon="exclamationmark.circle.fill" color="systemRed" /> : null}
+        {init.loginIssues?.size ? <StatusNotice text={`${[...init.loginIssues].join("、")} 登录记录无法读取，请检查钥匙串后重试`} /> : null}
         {/* While deletion refreshes, keep the current rows visible without a native swipe/reorder host.
             The new key prevents the previous host from carrying its open swipe state into the new list. */}
         {loginRows && !officialRemovalActive ? <ForEach key={`official:${officialSwipeRevision}${privacy ? ":private" : ""}`} data={loginRows} editActions="move" builder={loginRow} />

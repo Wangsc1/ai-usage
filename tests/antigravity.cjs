@@ -48,7 +48,29 @@ async function main(){
  reset();await login();let r=await api.loadOfficialUsage(),a=r.data.accounts[0];assert.equal(a.fiveHour.remainingPercent,40);assert.equal(a.sevenDay.remainingPercent,90);assert.equal(a.fiveHour.resetsAt,'2030-01-02T00:00:00Z');assert.equal(a.antigravity.creditAmount,123.5);assert.equal(a.antigravity.groups.length,2)
  for(const value of [undefined,null,true,false,'',-1,'NaN','Infinity',Infinity,'0x10']){const mapped=api.mapAntigravityQuota({paidTier:{availableCredits:[{creditType:'GOOGLE_ONE_AI',creditAmount:value}]}},{groups:[{buckets:[{window:'5h',remainingFraction:value}]}]});assert.equal(mapped.antigravity.creditAmount,null,String(value));assert.equal(mapped.fiveHour.remainingPercent,null,String(value))}
  const zero=api.mapAntigravityQuota({paidTier:{availableCredits:[{creditType:'GOOGLE_ONE_AI',creditAmount:'0',minimumCreditAmountForUsage:'1'}]}},{groups:[{buckets:[{window:'weekly',remainingFraction:0}]}]});assert.equal(zero.antigravity.creditAmount,0);assert.equal(zero.sevenDay.remainingPercent,0);assert.equal(api.mapAntigravityQuota({},{}).fiveHour.remainingPercent,null)
- handler=async(u,o)=>u.endsWith(':loadCodeAssist')?ok(loadBody):resp(403,{access_token:'DO-NOT-LEAK'});r=await api.loadOfficialUsage();assert.equal(r.data.accounts[0].antigravity.creditAmount,123.5);assert.equal(r.data.accounts[0].fiveHour.remainingPercent,null);assert.ok(!JSON.stringify(r).includes('DO-NOT-LEAK'))
+ const quotaAt=a.quotaAt,batchAt=r.data.fetchedAt
+ for(const malformed of [()=>ok(null),()=>({status:200,json:async()=>{throw Error('DO-NOT-LEAK')}})]){
+  now+=60000;handler=malformed
+  const detail=await api.refreshAccount(a.id,'official')
+  assert.equal(detail.account,null);assert.match(detail.error,/loadCodeAssist.*HTTP 200/)
+  const cached=api.officialCached().accounts[0]
+  assert.equal(cached.quotaAt,quotaAt);assert.equal(cached.fiveHour.remainingPercent,40);assert.equal(cached.antigravity.profileAt,a.antigravity.profileAt)
+ }
+ for(const status of [403,503,200]){
+  now+=60000
+  const updated={...loadBody,paidTier:{name:'Updated',availableCredits:[{creditType:'GOOGLE_ONE_AI',creditAmount:status===403?123.5:0}]}}
+  handler=async u=>u.endsWith(':loadCodeAssist')?ok(updated):resp(status,{groups:[{buckets:[]}],access_token:'DO-NOT-LEAK'})
+  r=await api.loadOfficialUsage();assert.ok(r.stale&&r.error);assert.equal(r.data.fetchedAt,batchAt);assert.ok(!JSON.stringify(r).includes('DO-NOT-LEAK'))
+  const check=row=>{
+   assert.ok(row.quotaStale);assert.equal(row.quotaAt,quotaAt);assert.equal(row.fiveHour.remainingPercent,40);assert.equal(row.antigravity.groups.length,2)
+   assert.equal(row.antigravity.tier,'Updated');assert.equal(row.antigravity.creditAmount,status===403?123.5:0);assert.equal(row.antigravity.profileAt,now)
+  }
+  check(r.data.accounts[0]);now+=60000
+  const detail=await api.refreshAccount(a.id,'official');assert.ok(detail.error);check(detail.account);check(api.officialCached().accounts[0])
+ }
+ now+=60000;handler=async u=>u.endsWith(':loadCodeAssist')?ok({paidTier:loadBody.paidTier}):ok({groups:[{buckets:[{window:'weekly',remainingFraction:0}]}]})
+ const recovered=await api.refreshAccount(a.id,'official');assert.match(recovered.error,/未返回 project/);assert.ok(!recovered.account.quotaStale)
+ assert.equal(recovered.account.quotaAt,now);assert.equal(recovered.account.sevenDay.remainingPercent,0);assert.equal(recovered.account.fiveHour.remainingPercent,null)
  console.log('PASS real 5h/weekly worst group+matched reset, credits/minimum/zero/unknown/malformed and partial quota failure')
  // Reuse the exact 1.27 credential shape: no new OAuth/token exchange and no account migration.
  reset();kc.set(KEY,JSON.stringify([{id:'antigravity:legacy-127',email:'legacy@example.test',access:'LEGACY-ACCESS',refresh:'LEGACY-REFRESH',expiresAt:now+3600000}]));const legacyRaw=kc.get(KEY);handler=network();r=await api.loadOfficialUsage();assert.equal(r.data.accounts[0].fiveHour.remainingPercent,40);assert.equal(r.data.accounts[0].antigravity.tier,'Fixture Pro');assert.equal(kc.get(KEY),legacyRaw);assert.ok(calls.every(c=>c.u=== (c.u.endsWith(':retrieveUserQuotaSummary')?'https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary':'https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist')));assert.ok(calls.every(c=>c.o.headers['User-Agent']===quotaUserAgent))
@@ -80,4 +102,4 @@ async function main(){
  console.log('PASS actual UI source label/3 choices/Antigravity picker, zero-network opening, ephemeral success auto-close and pending exchange browser-back lock and cancellation/source/unmount/browser-close guards')
  console.log('PASS Antigravity complete offline suite; no real OAuth or credentials')
 }
-main().catch(e=>{console.error(e);process.exitCode=1})
+require('./finish')(main())

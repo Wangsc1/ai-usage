@@ -1,5 +1,5 @@
 import { Button, Gauge, HStack, VStack, ZStack, Text, Spacer, Image, SVG, RoundedRectangle, Rectangle, GeometryReader, Widget, VirtualNode, modifiers } from "scripting"
-import { isGlobalWorkBuddy, workBuddyTitle, staleQuotaLabel, cacheTokens, cacheRateText, tide, quotaTone, quotaSegment, accountPlan, isWeeklyOnly, quotaForecast, unusedWeek, weeklyForecastLabel, visibleAccounts, cachedLocalWidgetProjection, cachedWidgetUsage, loadUsage, getSource, refreshWidgetForecasts, LoadResult, Account, QuotaWindow, UsageData, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd, widgetAccounts, getRefreshMinutes, getWidgetName, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyCheckin, workBuddyBrandImage, antigravityBrandImage, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, openCodeIcon, openDesignIcon, DEEPSEEK_SVG } from "./api"
+import { isGlobalWorkBuddy, workBuddyTitle, staleQuotaLabel, cacheTokens, cacheRateText, tide, quotaTone, quotaSegment, accountPlan, isWeeklyOnly, quotaForecast, unusedWeek, weeklyForecastLabel, visibleAccounts, cachedLocalWidgetProjection, cachedWidgetUsage, loadUsage, getSource, widgetReadGuard, refreshWidgetForecasts, LoadResult, Account, QuotaWindow, UsageData, fmtPct, fmtReset, fmtResetDays, fmtTime, fmtTokens, fmtUsd, widgetAccounts, getRefreshMinutes, getWidgetName, fmtDeepSeekMoney, fmtWorkBuddyNumber, fmtWorkBuddyUsed, fmtWorkBuddyCheckin, workBuddyBrandImage, antigravityBrandImage, CLAUDE_PATH, OPENAI_PATH, iconSvg, CLAUDE_SVG, OPENAI_SVG, openCodeIcon, openDesignIcon, DEEPSEEK_SVG } from "./api"
 
 import { RefreshUsageIntent } from "./app_intents"
 
@@ -102,9 +102,9 @@ function BalanceRows({ acc, font = 9, compact = false }: { acc: Account; font?: 
 function CreditsRows({ acc, font = 8, compact = false, fullWidth = false, alignExpiryBottom = false }: { acc: Account; font?: number; compact?: boolean; fullWidth?: boolean; alignExpiryBottom?: boolean }) {
   const c = acc.credits, muted = isQuotaExhausted(acc)
   const amount = (n: number | null | undefined) => c?.reliable && typeof n === "number" && Number.isFinite(n) && n >= 0 ? n.toFixed(2) : "未提供"
-  const remaining = amount(c?.remaining), capacity = amount(c?.capacity)
-  const usedPct = c?.reliable && typeof c.used === "number" && Number.isFinite(c.used) && c.used >= 0 && typeof c.capacity === "number" && Number.isFinite(c.capacity) && c.capacity > 0 ? (c.used / c.capacity * 100).toFixed(2) + "%" : "未提供"
-  const packages = (c?.packages ?? []).filter(p => p.expiresAt && Date.parse(p.expiresAt) > Date.now() && p.remaining != null && p.remaining > 0).sort((a,b) => a.expiresAt!.localeCompare(b.expiresAt!))
+  const remaining = amount(c?.remaining)
+  const consumption = c?.reliable && c.capacity != null && c.used != null ? fmtWorkBuddyUsed(c.used, c.capacity) : ""
+  const packages = (isGlobalWorkBuddy(acc) && c?.complete === false ? [] : c?.packages ?? []).filter(p => p.expiresAt && Date.parse(p.expiresAt) > Date.now() && p.remaining != null && p.remaining > 0).sort((a,b) => a.expiresAt!.localeCompare(b.expiresAt!))
   const expiry = packages[0]
   const stamp = (iso: string) => new Date(Date.parse(iso) + 8 * 3600000).toISOString().slice(2,16).replace("T", " ")
   const status = c?.error?.includes("重新登录") ? "登录失效/请重新登录" : c?.error ? c.reliable ? "读取失败/此前快照" : "读取失败/积分未知" : c?.reliable ? "" : c?.status === "partial" ? "积分明细不完整" : "积分未可靠提供"
@@ -114,7 +114,7 @@ function CreditsRows({ acc, font = 8, compact = false, fullWidth = false, alignE
     frame={fullWidth ? { maxWidth: "infinity", alignment: "leading" as any } : undefined}>
     <Text font={font + 3} fontWeight="semibold" monospacedDigit foregroundStyle={muted ? SUB : FG} lineLimit={1} minScaleFactor={0.65}>{isGlobalWorkBuddy(acc) ? "账户: 个人 · 国际区" : `账户: 个人 · 中国区 | ${checkin}`}</Text>
     <Text font={font + 3} fontWeight="semibold" monospacedDigit foregroundStyle={muted ? SUB : FG} lineLimit={1} minScaleFactor={0.65}
-      offset={alignExpiryBottom ? { x: 0, y: 1 } : undefined}>{isGlobalWorkBuddy(acc) && c?.capacity == null ? `剩余积分 ${remaining}` : `积分：已用 ${usedPct}（${capacity}/${remaining}）`}</Text>
+      offset={alignExpiryBottom ? { x: 0, y: 1 } : undefined}>{consumption ? `剩余积分 ${remaining} · ${consumption}` : `剩余积分 ${remaining}`}</Text>
     <Text font={font + 3} fontWeight="semibold" monospacedDigit foregroundStyle={SUB} lineLimit={1} minScaleFactor={0.65}
       offset={alignExpiryBottom ? { x: 0, y: 2 } : undefined}>{expiry ? `${expiryAmount}积分 到期 ${stamp(expiry.expiresAt!)}${packages.length > 1 ? ` 等${packages.length}包` : ""}` : "有效期未提供"}</Text>
     {status ? <Text font={font - 1} foregroundStyle={c?.error ? RED : SUB} lineLimit={1} minScaleFactor={0.6}>{status}</Text> : null}
@@ -123,7 +123,7 @@ function CreditsRows({ acc, font = 8, compact = false, fullWidth = false, alignE
 
 function AccountTitle({ acc, font }: { acc: Account; font: number }) {
   const muted = isQuotaExhausted(acc)
-  const cachedCard = acc.provider === "opendesign" && !!acc.openDesignCardError
+  const cachedCard = acc.resetCardCached || (acc.provider === "opendesign" && !!acc.openDesignCardError)
   const showReset = typeof acc.resetCredits === "number" && Number.isFinite(acc.resetCredits) && acc.resetCredits > 0
   // Same full-width container as the quota rows: trailing reset text aligns to the percentage right edge.
   // Only the two text labels share a baseline. Keep the icon and trailing items centered.
@@ -375,12 +375,12 @@ function QuadGrid({ accounts, s, fixedDigits = false, statsData, share }: { acco
 
 // Shared source-wide Parrot six-column summary, not selected-account totals.
 function summaryColumns(data: UsageData): StatColumn[] | null {
-  if (!data.today || !data.month) return null
+  if (!data.month || (!data.today && !data.statistics?.monthOnly)) return null
   const values = (m: NonNullable<UsageData["today"]>) => {
     return [fmtTokens(m.inputTokens), fmtTokens(m.outputTokens), fmtTokens(cacheTokens(m)),
       cacheRateText(m), fmtTokens(m.totalTokens), fmtUsd(m.costUsd)]
   }
-  const today = values(data.today), month = values(data.month)
+  const today = data.today ? values(data.today) : Array(6).fill("--"), month = values(data.month)
   return ["输入", "输出", "缓存", "缓存率", "Token", "花费"].map((label, i) => ({ label, today: today[i], month: month[i] }))
 }
 
@@ -603,28 +603,41 @@ async function run() {
       expired = true
       resolve(null)
     }, WIDGET_LOAD_BUDGET_MS) })
-    const readFresh = async () => {
-      const source = getSource(), result = await loadUsage()
-      if (!expired && result.data) {
-        const positions = Widget.family === "accessoryCircular" || Widget.family === "accessoryInline" ? null : forecastPositions(result.data)
-        await refreshWidgetForecasts(result, source, positions, () => !expired).catch(() => {})
+    const local = cachedLocalWidgetProjection()
+    if (local) r = local // Synchronous projection: no suspension before presentation.
+    else {
+      const source = getSource(), current = widgetReadGuard(source)
+      const readFresh = async () => {
+        const result = await loadUsage()
+        if (!expired && current() && result.data) {
+          const positions = Widget.family === "accessoryCircular" || Widget.family === "accessoryInline" ? null : forecastPositions(result.data)
+          await refreshWidgetForecasts(result, source, positions, () => !expired && current()).catch(() => {})
+        }
+        return result
       }
-      return source === getSource() ? result : cachedWidgetUsage()
+      const result = await Promise.race([readFresh(), deadline])
+      // A separate execution can delete a login or replace a row without touching
+      // our counters. Reproject committed data after the last await; a cache miss
+      // must never fall back to the old object, even for the same source name.
+      fallback = result == null
+      if (!result || !current()) r = cachedWidgetUsage()
+      else if (!result.data) r = result
+      else {
+        r = cachedWidgetUsage()
+        if (r.data) {
+          const ids = new Set(result.data.accounts.map(a => a.id))
+          if (ids.size === r.data.accounts.length && r.data.accounts.every(a => ids.has(a.id))) r.error = result.error
+          if (result.data.statistics && r.data.statistics?.fetchedAt === result.data.statistics.fetchedAt)
+            r.data.statistics = result.data.statistics
+        }
+      }
     }
-    const read = Promise.resolve().then(() => cachedLocalWidgetProjection() ?? readFresh())
-    const result = await Promise.race([read, deadline])
-    if (result == null) fallback = true
-    r = result ?? { data: null, stale: false, error: null }
   } catch {
     fallback = true
-    r = { data: null, stale: false, error: null }
-  } finally {
-    if (timer !== undefined) clearTimeout(timer)
-  }
-  if (fallback) {
-    // Read CURRENT source/config caches, not the source captured by the losing request.
     try { r = cachedWidgetUsage() }
     catch { r = { data: null, stale: false, error: null } }
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
   }
   let minutes = 60
   try { minutes = getRefreshMinutes() } catch { /* storage unavailable: keep the existing default */ }

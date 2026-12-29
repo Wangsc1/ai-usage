@@ -906,11 +906,10 @@ async function main() {
       const cache={backend,scope:api.accountScope(backend),entries:[{id:a.id,provider:a.provider,data:{sevenDay:{...forecast}}}]}
       storage.set(`ai_usage_forecast_${source}_v1`,cache)
       const view=()=>expand(Root({data:{...singleData,accounts:[a]},error:null}))
-      if(backend==='parrot'){
-        assert.ok(!view().includes(prediction),'ignore old mixed-source projections after upgrade')
-        cache.entries[0].data.sevenDay.parrotDetailAt=now
-        storage.set(`ai_usage_forecast_${source}_v1`,cache)
-      }
+      assert.ok(!view().includes(prediction),'ignore old mixed-source projections after upgrade')
+      if(backend==='parrot')cache.entries[0].data.sevenDay.parrotDetailAt=now
+      else cache.entries[0].data.sevenDay.sub2Basis=28
+      storage.set(`ai_usage_forecast_${source}_v1`,cache)
       assert.ok(view().includes(prediction));assert.equal(a.forecasts,undefined)
       a.fiveHour={usedPercent:20,remainingPercent:80,resetsAt:a.sevenDay.resetsAt}
       assert.ok(view().includes('5h')&&view().includes(prediction),'dual-only widget reads the matched forecast cache')
@@ -1348,6 +1347,9 @@ async function main() {
   console.log('PASS: rendered Button.intent executes registered app_intents perform; official quota+Parrot stats real loader requests then Widget.reloadAll; failed requests retain cache timestamps and still reload; Parrot current-source execution; one button/no whole-widget action/no settings')
   // The executable widget entry itself must call the composed loader.
   let presented;scripting.Widget.present=(tree,options)=>{presented={tree,options}}
+  before=calls.length;await load('widget.tsx').runWidget();assert.equal(calls.length,before,'immediate timeline shares manual snapshot')
+  assert.equal(presented.tree.props.data.today.requests,23)
+  now+=16000
   before=calls.length;await load('widget.tsx').runWidget()
   assert.equal(calls.slice(before).filter(c=>c.url.includes('/stats/summary')).length,2)
   assert.equal(presented.tree.props.data.today.requests,23);assert.ok(presented.tree.props.data.accounts.every(a=>a.id.startsWith('combined-official-')))
@@ -2462,7 +2464,8 @@ async function main() {
     api.saveWidgetName('sub2api:22','S alias','sub2api');api.saveAccountOrder(['sub2api:22','sub2api:11','sub2api:55'],'sub2api')
     api.saveSource('official');assert.equal(api.getWidgetName('sub2api:22'),'');api.saveSource('sub2api');assert.equal(api.getWidgetName('sub2api:22'),'S alias')
     assert.equal(api.cachedAccounts()[0].id,'sub2api:22');assert.equal(api.widgetAccounts(r.data.accounts,'1')[0].id,'sub2api:22')
-    // Card failure is quota-local: unknown without its own cache; never use Parrot/official counts.
+    // Card failure is quota-local: expire the row's short fallback as well as clearing the separate selector cache.
+    now+=30*60000
     storage.delete('ai_usage_sub2api_cards_v1');failCards=true;omitCounts=true;api.saveStatisticsSource('parrot');r=await api.loadUsage()
     assert.equal(r.data.accounts.find(a=>a.id==='sub2api:11').resetCredits,null);assert.equal(r.data.accounts.find(a=>a.id==='sub2api:22').resetCredits,null)
     assert.ok(r.error.includes('重置卡'));assert.equal(r.data.statistics.error,null)
@@ -2472,6 +2475,8 @@ async function main() {
     api.saveStatisticsSource('sub2api');let reloaded=0,presented=null;const reload=scripting.Widget.reloadAll,present=scripting.Widget.present
     scripting.Widget.reloadAll=async()=>{reloaded++};scripting.Widget.present=(node,opts)=>{presented={node,opts}}
     before=calls.length;await registeredIntents.get('RefreshUsageIntent').perform(undefined);assert.equal(reloaded,1);assert.equal(calls.slice(before).filter(c=>c.url.includes('/admin/usage/stats')).length,2)
+    before=calls.length;await load('widget.tsx').runWidget();assert.ok(presented);assert.equal(calls.length,before,'no duplicate Sub2API reads after intent')
+    now+=16000;presented=null
     before=calls.length;await load('widget.tsx').runWidget();assert.ok(presented);assert.equal(calls.slice(before).filter(c=>c.url.includes('/admin/usage/stats')).length,2)
     scripting.Widget.reloadAll=reload;scripting.Widget.present=present
     // App exposes independent selectors, saved-key redaction, Sub2API save/reload, and does not modify quota when choosing stats.
@@ -3316,7 +3321,7 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
       if(u.endsWith('/wham/usage'))return upstream(u,o)
       if(u.includes('/usage/stats?'))return resp(503)
       if(u.includes('/accounts?lite'))return resp(200,{code:0,data:{items:[name,'two@example.test'].map((email,i)=>({id:71+i,platform:'openai',type:'oauth',credentials:{email}})),pages:1}})
-      if(u.endsWith('/accounts/72/usage'))return resp(200,{code:0,data:{seven_day:{resets_at:iso(reset),window_stats:{tokens:used*10000,cost:used}}}})
+      if(u.endsWith('/accounts/72/usage'))return resp(200,{code:0,data:{seven_day:{utilization:used,resets_at:iso(reset),window_stats:{tokens:used*10000,cost:used}}}})
       throw Error('unexpected fixture URL')
     }
     scripting.Widget.parameter='2，2 bad';used=17;n=calls.length;await scripting.Widget.reloadAll()
@@ -3449,4 +3454,4 @@ assert.ok(dsUI.some(n=>n?.type==='Text'&&n.props.tag==='deepseek'&&n.props.child
   console.log('PASS: aliases stable-ID persistence/source isolation/trim+Emoji+long names/prototype IDs/fallback/6 widget cases per source/refresh+order stability/zero accounts/editor save/reset/official logout+Parrot clear isolation; remote records unchanged')
   console.log('PASS: browser-established credential dedup; refresh/401/rotation; duration mapping/reset cards; source isolation/logout; 3 widget trees; syntax/version/native-update metadata; stable-ID sorting/default first accounts including disabled/parameters/pruning; obsolete selections ignored and never written; no UI Toggles; large label gap/six stat columns; Parrot grant/total; read-only Form list + NavigationLink to ScrollView/LazyVGrid ReorderableForEach (dragPreview rounded, active highlight) down/up/multi/end/no-op/invalid/cross-source/persistence; legacy onDrag removed/native EditButton and fallback retained; one-decimal rounding; fixedSize intrinsic 6-column HStack/one column owns both periods/leading/no edge Spacer/uniform font factor and width budget; dual-arrow refresh icon in 3 families; Small one-account 4 stats/uncompressed shared columns/equal internal Spacers/summary scope; Small two-account no stats; official missing; Codex/Claude exact-zero account gray title+SVG/LCD/percent/lit bars; enabled/available/stale not gray triggers; App exhausted email and icon muted, number unchanged')
 }
-main().catch(e=>{console.error(e);process.exitCode=1})
+require('./finish')(main())

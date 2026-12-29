@@ -234,6 +234,19 @@ async function main() {
     if(!listMissing)modern.move(each(tree).props,[0],3)
     assert.deepEqual(ids(old.api.sortAccounts(old.api.officialAccounts(),'official')),listMissing?['antigravity:1','antigravity:2','antigravity:3']:['antigravity:2','antigravity:3','antigravity:1'])
     assert.equal(old.counts().fetches,0)
+    if(listMissing){
+      const page=nodes(tree).find(n=>n.type==='NavigationLink'&&n.props.destination?.type===old.app.AccountOrderPage).props.destination
+      const controls=nodes(old.walk(page))
+      assert.equal(controls.some(n=>n.type==='ReorderableForEach'),false)
+      const down=controls.filter(n=>n.type==='Button'&&n.props.title==='下移')
+      assert.equal(down.length,3);assert.equal(down[2].props.disabled,true)
+      down[0].props.action()
+      const saved=['antigravity:2','antigravity:1','antigravity:3']
+      assert.deepEqual(ids(old.api.sortAccounts(old.api.officialAccounts(),'official')),saved)
+      assert.deepEqual(old.store.get('ai_usage_official_order_v1'),saved)
+      assert.equal(old.counts().reloads,1);assert.equal(old.counts().fetches,0)
+      down[1].props.action();assert.equal(old.counts().reloads,1,'no stale button reorder')
+    }
     if (options.noSetValue || options.nullSetValue) {
       const picker=nodes(old.render()).find(n=>(n.type==='Picker'&&(n.props.title==='账号来源'||n.props.label?.props?.title==='账号来源')))
       await picker.props.onChanged('parrot')
@@ -270,5 +283,5 @@ async function main() {
   assert.throws(()=>assertOwnerScope(wrongTree),/Form itself must receive/,'reject original 1.58 Section-only structure')
   console.log('PASS full production SettingsView: single 编辑排序/完成 Button -> global active/inactive; binding on Form owner and inherited by header/ForEach, not Section; modern native data reorder and reopened row order persist; active -> remote drops binding/resets state -> official inactive; missing APIs native fallback; negative Section-only/direct-value/no-title-state controls distinguished; setValue/native subscriptions + ordinary state verified; edit actions zero fetch, existing source-switch refresh requests intercepted offline. Native handles/taps still require device validation.')
 }
-if (require.main === module) main().catch(e => { console.error(e); process.exitCode = 1 })
+if (require.main === module) require('./finish')(main())
 module.exports = { runtime, nodes, section, assertOwnerScope, assertNotified }

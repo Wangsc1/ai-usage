@@ -20,7 +20,7 @@ function runtime(count) {
     Keychain: { get: k => { reads++; return kc.get(k) ?? null }, set: (k, v) => { kc.set(k, v); return true }, remove: k => kc.delete(k) },
     fetch: async url => {
       requests++; if (failure) throw Error('offline fixture failure')
-      if (url.includes('/wham/usage')) return { status: 200, json: async () => ({ rate_limit_reset_credits: { available_count: 2 } }) }
+      if (url.includes('/wham/usage')) return { status: 200, json: async () => ({ rate_limit: { primary_window: { limit_window_seconds: 18000, used_percent: 50 } }, rate_limit_reset_credits: { available_count: 2 } }) }
       if (url.includes('/api/v1/admin/accounts?')) return { status: 200, json: async () => ({ code: 0, data: { pages: 1, items: [] } }) }
       throw Error('unexpected fixture request')
     },
@@ -88,6 +88,7 @@ async function main() {
   await pull()()
   assert.equal(r.counts().requests, 4, 'two explicit refreshes each read both accounts; no TTL swallows manual refresh')
   assert.equal(r.counts().reloads, 2)
-  console.log('PASS App source/deletion success+failure each requests exactly one reload; repeated explicit refreshes not suppressed. Widget/intent scheduling, batch concurrency and cache handoff unchanged.')
+  assert.equal(r.api.cachedLocalWidgetProjection().data.accounts[0].fiveHour.remainingPercent, 50, '5h-only pull shares the committed snapshot')
+  console.log('PASS App source/deletion success+failure each requests exactly one reload; repeated explicit refreshes not suppressed. 5h-only immediate snapshot handoff verified.')
 }
-main().catch(e => { console.error(e); process.exitCode = 1 })
+require('./finish')(main())

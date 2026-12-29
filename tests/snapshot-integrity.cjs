@@ -91,7 +91,7 @@ async function forecasts() {
   }
   const r=runtime('sub2api'),wait=deferred(),row={id:1,name:'A',platform:'openai',type:'oauth',status:'active'}
   let i=0,used=10,offline=false
-  const usage=()=>ok({code:0,data:{seven_day:{resets_at:new Date(reset*1000).toISOString(),window_stats:{tokens:1000}}}})
+  const usage=()=>ok({code:0,data:{seven_day:{utilization:used,resets_at:new Date(reset*1000).toISOString(),window_stats:{tokens:1000}}}})
   r.handler(u=>u.includes('/accounts?lite')?ok({code:0,data:{items:[row],pages:1}}):u.endsWith('/quota')?(offline?fail():ok({code:0,data:{rate_limit:{primary_window:{limit_window_seconds:604800,used_percent:used,reset_at:reset}}}})):u.endsWith('/usage')?(++i===1?wait.promise:usage()):fail())
   const pull=async()=>{const res=await r.api.loadUsage();await r.api.refreshAppForecasts(res.data.accounts,'sub2api',()=>true)}
   const pending=pull();await flush();used=11;await pull();wait.resolve(usage());await pending
@@ -112,4 +112,4 @@ async function directoryAndStats() {
   assert.deepEqual([0,0.2,19.9,19.99,20,49.8,50,79.8,80,100].map(r.api.fmtPct),['0%','<1%','19.9%','<20%','20%','49.8%','50%','79.8%','80%','100%'])
 }
 async function main(){connections();await snapshots();await forecasts();await directoryAndStats();console.log('PASS profile rollback / deployment isolation / safe writes / row ordering / partial errors / forecast recovery / directory / metrics / thresholds')}
-main().catch(e=>{console.error(e);process.exitCode=1})
+require('./finish')(main())

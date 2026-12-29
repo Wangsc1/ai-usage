@@ -2,7 +2,7 @@
   "name": "AI Usage",
   "icon": "sparkles",
   "color": "rgba(126, 217, 87,1)",
-  "version": "2.81",
+  "version": "2.82",
   "entry": "index.tsx",
   "runInApp": false,
   "description": "在 iPhone 主屏和锁屏查看 Codex、Claude、Antigravity、OpenDesign、OpenCode Go 额度与重置倒计时、DeepSeek 余额和 WorkBuddy 国内／国际个人积分。首页用 CN、INTL 区分账号，进度条显示剩余积分比例。支持官方直连、Parrot、Sub2API、周额度预估、重置卡查询、今日与本月统计、多账号排序、自定义名称和首页隐私模式。",

@@ -183,4 +183,4 @@ async function main(){
  console.log('PASS deletion removes only own source-local preference/alias/cache; other account/source untouched, stale detail guarded; other providers bypass projection')
  console.log('PASS Antigravity group selection suite complete; offline mocks only')
 }
-main().catch(e=>{console.error(e);process.exitCode=1})
+require('./finish')(main())

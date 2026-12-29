@@ -13,7 +13,7 @@ function runtime(source='official', family='systemSmall') {
   let handler=()=>new Promise(()=>{})
   class Clock extends Date { constructor(...args){super(...(args.length?args:[now]))} static now(){return now} }
   const scripting=new Proxy({Widget:{family,parameter:'',displaySize:{width:360,height:380},present:(tree,options)=>presented.push({tree,options,at:now})},
-    AppIntentManager:{register:()=>()=>({})},AppIntentProtocol:{AppIntent:0},
+    AppIntentManager:{register:opt=>{scripting.intent=opt;return params=>({name:opt.name,params})}},AppIntentProtocol:{AppIntent:0},
     modifiers:()=>{const m=new Proxy({}, {get:()=>()=>m});return m},
   },{get:(o,k)=>k in o?o[k]:k})
   const ctx=vm.createContext({console,Date:Clock,Map,Set,Math,Promise,
@@ -178,6 +178,72 @@ async function main(){
     const marker=r.cache('official',789);pending.resolve(quota());await flush()
     assert.equal(r.store.get(keys.official),marker);assert.equal(JSON.parse(r.kc.get('ai_usage_official_oauth_v1'))[0].refresh,'FIXTURE-RELOGIN');assert.equal(r.presented.length,1)
   }
+  // A second execution shares persistent stores, not source/login counters.
+  for(const change of ['remove','relogin','renew-login','switch-stats','stats-deployment','quota-last','forecast']){
+    const r=runtime(),app=runtime(),pending=deferred(),reset=r.now()/1000+3600
+    app.ctx.Storage=r.ctx.Storage;app.ctx.Keychain=r.ctx.Keychain;r.configure('parrot')
+    const summary=()=>ok({data:{overall:{total:41,costTicks:0}}})
+    r.handler(url=>{
+      if(url.includes('/stats/summary'))return ['forecast','quota-last'].includes(change)?summary():pending.promise
+      if(url.endsWith('/wham/usage'))return change==='quota-last'?pending.promise:change==='forecast'?
+        ok({rate_limit:{primary_window:{limit_window_seconds:604800,used_percent:30,reset_at:reset}},rate_limit_reset_credits:{available_count:2}}):quota()
+      if(url.includes('/oauth/accounts?'))return pending.promise
+      throw Error('unexpected fixture URL')
+    })
+    const job=r.widget.run();await flush();assert.equal(r.presented.length,0)
+    if(change==='forecast')assert.equal(r.calls.filter(c=>c.url.includes('/oauth/accounts?')).length,1)
+    if(change==='switch-stats')app.api.saveStatisticsSource('sub2api')
+    else if(change==='stats-deployment')app.api.saveConfig('https://replacement.example','FIXTURE-NEW')
+    else {
+      if(change!=='renew-login'){app.api.logoutOfficial('account:user');assert.equal(r.api.officialAccounts().length,0)}
+      if(change==='relogin'||change==='renew-login'){
+        app.api.saveOfficialCredential({access_token:r.token(),refresh_token:'FIXTURE-RELOGIN'})
+        const fresh=r.cache('official',789);fresh.accounts[0].id=r.api.officialAccounts()[0].id;fresh.accounts[0].fiveHour.remainingPercent=57
+        if(change==='renew-login')assert.equal(fresh.accounts[0].id,'account:user')
+      }
+    }
+    pending.resolve(change==='quota-last'?quota():change==='forecast'?ok({data:{items:[]}}):summary());await job
+    assert.equal(r.presented.length,1);const data=r.presented[0].tree.props.data
+    if(['switch-stats','stats-deployment'].includes(change)){
+      assert.equal(data.today,null);assert.equal(data.month,null);assert.equal(data.accounts[0].fiveHour.remainingPercent,80)
+    }else if(change==='relogin'||change==='renew-login'){
+      assert.equal(data.fetchedAt,789);assert.equal(data.accounts[0].fiveHour.remainingPercent,57)
+    }else assert.equal(data?.accounts.length??0,0,'deleted login: '+change)
+  }
+  {const r=runtime();r.cache();r.api.requestLocalWidgetProjection();r.kc.delete('ai_usage_official_oauth_v1')
+    await r.widget.run();assert.equal(r.presented[0].tree.props.data.accounts.length,0,'orphan cache is not a login');assert.equal(r.calls.length,0)
+  }
+  // Deployment switch while Sub2API slot forecasts are waiting. Same numeric ID,
+  // different local alias. The old quota cannot supply the empty new deployment.
+  {const r=runtime('sub2api','systemLarge'),g=deferred(),reset=r.now()/1000+3600
+    const change=()=>r.api.saveSub2APIConfig('https://new-site.example','FIXTURE-NEW','Asia/Shanghai')
+    change();r.api.saveWidgetName('sub2api:1','new-alias');r.configure('sub2api')
+    r.handler(url=>{
+      if(url.includes('/accounts?lite'))return ok({code:0,data:{items:[{id:1,name:'old-only',type:'oauth',platform:'openai',status:'active'}],pages:1}})
+      if(url.endsWith('/quota'))return ok({code:0,data:{rate_limit:{primary_window:{limit_window_seconds:604800,used_percent:25,reset_at:reset}}}})
+      if(url.endsWith('/usage'))return g.promise
+      throw Error('unexpected fixture URL')
+    })
+    const job=r.widget.run();await flush();assert.equal(r.calls.filter(c=>c.url.endsWith('/usage')).length,1)
+    change();assert.equal(r.api.getWidgetName('sub2api:1'),'new-alias');g.resolve(ok({code:0,data:{}}));await job
+    assert.equal(r.presented.length,1);assert.equal(r.presented[0].tree.props.data,null)
+    assert.doesNotMatch(JSON.stringify(r.expand(r.presented[0].tree)),/75%|old-only|new-alias/)
+  }
+  // The intent itself never skips an explicit refresh, even during the handoff.
+  {const r=runtime();r.handler(()=>quota());r.scripting.Widget.reloadAll=async()=>await r.widget.run()
+    for(let i=1;i<=2;i++){
+      await r.scripting.intent.perform();assert.equal(r.calls.length,i);assert.equal(r.presented.length,i)
+      assert.equal(r.presented.at(-1).tree.props.data.accounts[0].fiveHour.remainingPercent,80)
+    }
+    await r.tick(15000);await r.widget.run();assert.equal(r.calls.length,3)
+  }
+  {const r=runtime();r.cache();r.handler(()=>quota());r.api.saveRefreshMinutes(180)
+    for(const s of ['official','parrot','sub2api'])r.api.requestLocalWidgetProjection(s)
+    r.api.saveRefreshMinutes(60);await r.widget.run();assert.equal(r.calls.length,0)
+    await r.tick(r.presented[0].options.reloadPolicy.date.getTime()-r.now());await r.widget.run();assert.equal(r.calls.length,1)
+    for(const s of ['official','parrot','sub2api']){r.api.saveSource(s);assert.equal(r.api.cachedLocalWidgetProjection(),null)}
+  }
+  console.log('PASS cross-execution login, stats and deployment guards; immediate intent handoff and earlier next schedule')
   // The optional manager lookup is inside the same presentation budget as the quota.
   {const r=runtime(),pending=deferred(),reset=r.now()/1000+3600,iso=new Date(reset*1000).toISOString()
     r.configure('parrot');r.handler(url=>{
@@ -200,7 +266,7 @@ async function main(){
     r.handler(url=>{
       if(url.includes('/accounts?lite'))return ok({code:0,data:{items:[1,2,3,4].map(id=>({id,name:'account '+id,type:'oauth',platform:'openai',status:'active'})),pages:1}})
       if(url.endsWith('/quota'))return ok({code:0,data:{rate_limit:{primary_window:{limit_window_seconds:604800,used_percent:used,reset_at:reset},...(url.includes('/4/')?{secondary_window:{limit_window_seconds:18000,used_percent:10}}:{})}}})
-      if(url.endsWith('/usage'))return ok({code:0,data:{seven_day:{resets_at:new Date((reset+offset)*1000).toISOString(),window_stats:{tokens:50000,cost:7}}}})
+      if(url.endsWith('/usage'))return ok({code:0,data:{seven_day:{utilization:used,resets_at:new Date((reset+offset)*1000).toISOString(),window_stats:{tokens:50000,cost:7}}}})
       throw Error('unexpected fixture URL')
     })
     const ids=()=>r.calls.filter(c=>c.url.endsWith('/usage')).map(c=>Number(c.url.split('/').at(-2)))
@@ -230,4 +296,4 @@ async function main(){
   console.log('PASS production widget run: 8s total async deadline, current-source timestamp-preserving cache or plain text, sync/rejected reads, immediate success/projection, all 7 families, one present/timer cleanup, source/config/re-login late cache guards, late valid credential rotation retained; offline virtual host only')
 }
 module.exports = { runtime, ok, deferred, flush }
-if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1})
+if(require.main===module)require('./finish')(main())
