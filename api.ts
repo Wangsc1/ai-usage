@@ -1,7 +1,7 @@
 // Parrot 管理接口数据层（Scripting 中 fetch / Keychain / Storage 为全局对象）
 
 
-export const VERSION = "2.77"
+export const VERSION = "2.78"
 export type DataSource = "parrot" | "official" | "sub2api"
 export function getSource(): DataSource { const s = Storage.get<string>("ai_usage_source_v1"); return s === "official" || s === "sub2api" ? s : "parrot" }
 let officialRenewalScope = 0
@@ -255,6 +255,7 @@ export type Account = {
   resetExpiries?: ResetExpiry[]
   resetUnsupported?: boolean
   openDesignCardError?: string
+  openDesignCardsAt?: number
   openCode?: { workspace: string; monthly?: QuotaWindow; limited?: boolean }
 }
 
@@ -314,6 +315,7 @@ function mergeQuotaRows(rows: Account[], latest: UsageData | null, version: numb
       if (old.antigravity) row.antigravity = old.antigravity
       if (a.resetCredits == null) { row.resetCredits = old.resetCredits; row.resetExpiries = old.resetExpiries }
     }
+    if (row.provider === "opendesign") OpenDesign.mergeCards(row, old)
     keepResetDates(row, old)
     return row
   })
@@ -1206,6 +1208,7 @@ export async function refreshAccount(id: string, source: DataSource, scope = acc
     const next = { ...old, ...account, forecasts: account.forecasts, quotaVersion: version, quotaAt: Date.now() }
     delete next.quotaStale
     if (account.resetCredits !== old.resetCredits && !account.resetExpiries) delete next.resetExpiries
+    if (next.provider === "opendesign") OpenDesign.mergeCards(next, previous)
     keepResetDates(next, previous ?? old)
     if (!nonFatalAntigravity) delete next.readError
     const accounts = latest?.accounts ?? []
@@ -1423,10 +1426,7 @@ function officialSnapshot(accounts = officialAccounts(), sort = true): UsageData
   const names = new Map(accounts.map(a => [a.id, a.name]))
   const list = cache.accounts.map(a => {
     const clean = { ...a } as Account & { antigravityRead?: unknown }
-    if (clean.provider === "opendesign" && clean.resetExpiries && clean.resetCredits === clean.resetExpiries.length) {
-      clean.resetExpiries = clean.resetExpiries.filter(card => card.at == null || card.at > Date.now())
-      clean.resetCredits = clean.resetExpiries.length
-    }
+    if (clean.provider === "opendesign") OpenDesign.pruneCards(clean)
     delete clean.antigravityRead // discard retired 1.37 diagnostic metadata, including fallback writes
     return { ...clean, name: names.get(a.id) ?? a.name }
   })
@@ -2995,6 +2995,7 @@ export type Login = { url: string; device: string; secret: string; expires: numb
   cancelled: boolean; started: boolean; timer?: ReturnType<typeof setTimeout>; wake?: () => void; controller?: AbortController }
 class Failure extends Error {}
 class AccessDenied extends Failure {}
+class RateLimited extends Failure {}
 function field(v: unknown, max = 512): v is string {
   return typeof v === "string" && !!v.trim() && v.length <= max && !/[\x00-\x1f\x7f]/.test(v)
 }
@@ -3029,7 +3030,7 @@ async function wire(path: string, key?: string, body?: object, flow?: Login, tim
       ...(body ? { body: JSON.stringify(body) } : {}), ...(flow?.controller ? { signal: flow.controller.signal } : {}) })
   } catch { throw new Failure("OpenDesign 网络请求失败，请重试") }
   if (res.status === 401 || res.status === 403) throw new AccessDenied("OpenDesign 登录失效或无权限，请重新授权")
-  if (res.status === 429) throw new Failure("OpenDesign 请求过于频繁，请稍后重试")
+  if (res.status === 429) throw new RateLimited("OpenDesign 请求过于频繁，请稍后重试")
   if (res.status < 200 || res.status >= 300) throw new Failure(`OpenDesign 请求失败（HTTP ${res.status}）`)
   try { return await res.json() } catch { throw new Failure("OpenDesign 响应格式异常") }
 }
@@ -3090,7 +3091,36 @@ function windowFor(rows: any[], duration: number): QuotaWindow {
   const remainingPercent = cleanPct(left / limit * 100)
   return { remainingPercent, usedPercent: cleanPct(100 - remainingPercent), resetsAt: w.resetsAt ?? null }
 }
-// Only a complete available list is a count. Never persist card IDs or paging cursors.
+const cardFailure = "重置卡查询失败，请刷新或到官网查看"
+const cardDenied = "当前登录无权查询重置卡，请到官网查看"
+const cardMismatch = "无法核对重置卡所属账号，请到官网查看"
+const cardCacheMs = 30 * 60000
+export function pruneCards(row: Account) {
+  if (row.resetExpiries && row.resetCredits === row.resetExpiries.length) {
+    row.resetExpiries = row.resetExpiries.filter(card => card.at == null || card.at > Date.now())
+    row.resetCredits = row.resetExpiries.length
+  }
+  if (row.openDesignCardError) {
+    const age = Date.now() - (row.openDesignCardsAt ?? 0)
+    if (!row.resetCredits || !(age >= 0 && age < cardCacheMs)) {
+      row.resetCredits = null; delete row.resetExpiries; delete row.openDesignCardsAt
+    }
+  }
+}
+// Quota and inventory are independent: never renew a card timestamp on a quota-only success.
+export function mergeCards(row: Account, previous?: Account) {
+  if (row.openDesignCardError === cardFailure && previous?.provider === "opendesign" && previous.id === row.id &&
+      previous.resetCredits != null && previous.resetCredits > 0) {
+    row.resetCredits = previous.resetCredits
+    row.resetExpiries = previous.resetExpiries
+    row.openDesignCardsAt = previous.openDesignCardsAt ?? (previous.openDesignCardError ? undefined : previous.quotaAt)
+  }
+  pruneCards(row)
+}
+function unknownCards(openDesignCardError: string) {
+  return { resetCredits: null, resetExpiries: undefined, openDesignCardsAt: undefined, openDesignCardError }
+}
+// Never persist card IDs, paging cursors or referral data.
 async function readCards(c: Credential, current: () => boolean) {
   const cards = new Map<string, ResetExpiry>(), seen = new Set<string>()
   const deadline = Date.now() + 3000
@@ -3101,25 +3131,39 @@ async function readCards(c: Credential, current: () => boolean) {
       if (seconds < 1 || getSource() !== "official" || !current()) break
       const query = "/reset-cards?tab=available&limit=100" + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : "")
       const result = await wire(query, c.control, undefined, undefined, seconds)
-      if (!Array.isArray(result?.items) || result.items.length > 100 ||
-          (result.accountId != null && result.accountId !== c.uid)) break
+      if (result?.accountId != null && result.accountId !== c.uid) return unknownCards(cardMismatch)
+      if (!Array.isArray(result?.items) || result.items.length > 100) break
       for (const item of result.items) {
-        if (!field(item?.id) || (item.accountId != null && item.accountId !== c.uid)) throw new Failure()
+        if (item?.accountId != null && item.accountId !== c.uid) return unknownCards(cardMismatch)
+        if (!field(item?.id)) throw new Failure()
         const at = timestamp(item.expiresAt)
         cards.set(item.id, { at: Number.isFinite(at) ? at : null, count: 1 })
       }
       if (result.nextCursor == null || result.nextCursor === "") {
         const resetExpiries = [...cards.values()].filter(card => card.at == null || card.at > Date.now())
           .sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity))
-        return { resetCredits: resetExpiries.length, resetExpiries, openDesignCardError: undefined }
+        return { resetCredits: resetExpiries.length, resetExpiries, openDesignCardsAt: Date.now(), openDesignCardError: undefined }
       }
       if (!field(result.nextCursor, 2048) || seen.has(result.nextCursor)) break
       cursor = result.nextCursor; seen.add(cursor)
     }
   } catch (e) {
-    if (e instanceof AccessDenied) return { resetCredits: null, resetExpiries: undefined, openDesignCardError: "当前登录无权查询重置卡，请到官网查看" }
+    if (e instanceof AccessDenied) return unknownCards(cardDenied)
+    if (e instanceof RateLimited) return unknownCards(cardFailure)
   }
-  return { resetCredits: null, resetExpiries: undefined, openDesignCardError: "重置卡查询失败，请刷新或到官网查看" }
+  if (getSource() === "official" && current()) {
+    try {
+      const summary = await wire("/referrals/me", c.control, undefined, undefined, 2)
+      if (summary?.accountId != null && summary.accountId !== c.uid) return unknownCards(cardMismatch)
+      const count = summary?.availableCardCount
+      if (Number.isSafeInteger(count) && count >= 0) {
+        return { resetCredits: count as number, resetExpiries: undefined, openDesignCardsAt: Date.now(), openDesignCardError: undefined }
+      }
+    } catch (e) {
+      if (e instanceof AccessDenied) return unknownCards(cardDenied)
+    }
+  }
+  return unknownCards(cardFailure)
 }
 const tiers = new Map([["go", "Go"], ["plus", "Go Plus"], ["pro", "Go Pro"], ["max", "Go Max"]])
 export async function read(c: Credential): Promise<Account | null> {
@@ -3592,8 +3636,10 @@ export function saveAntigravityMode(id: string, mode: AntigravityMode, source: D
 }
 const AG_LOCAL_WIDGET_UNTIL = "ai_usage_antigravity_local_widget_until_v1"
 const localWidgetKey = (source: DataSource) => source === "official" ? AG_LOCAL_WIDGET_UNTIL : `ai_usage_local_widget_until_${source}_v1`
-export function requestLocalWidgetProjection(source: DataSource = getSource()) {
-  Storage.set(localWidgetKey(source), Date.now() + getRefreshMinutes() * 60000)
+export function requestLocalWidgetProjection(source: DataSource = getSource(), duration?: number) {
+  const key = localWidgetKey(source)
+  if (duration != null && (Storage.get<number>(key) ?? 0) > Date.now() + duration) return
+  Storage.set(key, Date.now() + (duration ?? getRefreshMinutes() * 60000))
 }
 export function requestAntigravityWidgetProjection() { if (getSource() === "official") requestLocalWidgetProjection("official") }
 // Widget.reloadAll starts widget scripts too. During this explicit local-only reload,

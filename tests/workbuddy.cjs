@@ -40,6 +40,7 @@ async function openDesignCases(){
  const data={schemaVersion:1,workspaceId:ws.workspaceId,workspaceMemberId:ws.workspaceMemberId,codingPlan:plan}
  const cardPath='/reset-cards?tab=available&limit=100',expiry=new Date(now+7200000).toISOString()
  const card={id:'OD-private-card',expiresAt:expiry},next={id:'OD-next',expiresAt:new Date(now+3600000).toISOString()}
+ let summary=()=>response(503,{})
  let inventory=path=>path===cardPath?response(200,{items:[card],nextCursor:'OD-page+/='}):response(200,{items:[card,next,{id:'expired',expiresAt:new Date(now-1).toISOString()}]})
  let polls=0,invalid=false,deny=false
  handler=async(u,o)=>{
@@ -54,6 +55,7 @@ async function openDesignCases(){
   }
   assert.equal(o.method,'GET');assert.equal(o.headers.Authorization,'Bearer OD-control')
   if(path.startsWith(cardPath))return inventory(path)
+  if(path==='/referrals/me')return summary()
   if(path==='/me')return response(200,invalid?{...user,id:'other'}:user)
   if(path==='/workspaces')return response(200,{items:[{...ws,workspaceType:'team',workspaceId:'other'},ws]})
   assert.equal(path,'/workspaces/personal-id/billing/preflight');return deny?response(401,{message:'OD-secret'}):response(200,data)
@@ -84,6 +86,8 @@ async function openDesignCases(){
  assert.equal(acc.fiveHour.resetsAt,plan.windows[1].resetsAt);assert.equal(acc.resetCredits,2)
  assert.deepEqual(Array.from(acc.resetExpiries,x=>x.at),[Date.parse(next.expiresAt),Date.parse(expiry)])
  assert.ok(acc.resetUnsupported&&acc.resetExpiries.every(x=>!x.usable&&!x.fingerprint))
+ assert.equal(api.cachedLocalWidgetProjection().data.accounts[0].resetCredits,2)
+ await tick(30001);assert.equal(api.cachedLocalWidgetProjection(),null)
  const reads=calls.filter(({u})=>u.includes('/reset-cards'))
  assert.deepEqual(reads.map(({u})=>u.slice(apiURL.length)),[cardPath,cardPath+'&cursor=OD-page%2B%2F%3D'])
  assert.ok(reads.every(({o})=>o.method==='GET'&&o.headers.Authorization==='Bearer OD-control'&&!o.body&&o.timeout<=3))
@@ -114,9 +118,42 @@ async function openDesignCases(){
  assert.equal(edge.fiveHour.remainingPercent,19.8);assert.equal(edge.sevenDay.remainingPercent,79.7)
  scripting.Widget.family='systemLarge'
  const n=calls.length;await button(detail,'在 OpenDesign 官网管理重置卡').props.action();assert.equal(opened,'https://open-design.ai/cloud/dashboard#quota-reset');assert.equal(calls.length,n)
+ // The home list read succeeds; the widget then receives fresh quota but a failed card lookup.
+ inventory=()=>response(200,{items:[card]})
+ const fresh=(await api.loadOfficialUsage()).data.accounts[0]
+ assert.equal(badge(fresh).props.children,'1')
+ const widgetBadge=account=>{
+  const previous=scripting.Widget.family,size=scripting.Widget.displaySize
+  scripting.Widget.family='systemMedium';scripting.Widget.displaySize={width:358,height:164}
+  const mixed=['a','b','c'].map(id=>({...account,id,provider:'openai',resetCredits:null}))
+  const tree=walk(widget.Root({data:{accounts:[...mixed,account],fetchedAt:now,today:null,month:null},error:null}))
+  scripting.Widget.family=previous;scripting.Widget.displaySize=size
+  const label=tree.find(x=>x?.props?.accessibilityLabel?.startsWith('重置卡'))
+  assert.equal(tree.some(x=>x?.props?.systemName==='clock'),!!label?.props.accessibilityLabel.includes('缓存'))
+  return label
+ }
+ assert.equal(widgetBadge(fresh).props.children,'1')
+ inventory=()=>response(503,{})
+ const fallback=(await api.loadOfficialUsage()).data.accounts[0]
+ assert.equal(fallback.resetCredits,1);assert.equal(fallback.quotaStale,undefined)
+ assert.ok(walk(page()).includes('可用重置卡（缓存）')&&walk(page()).includes('1 张'))
+ assert.ok(walk(page()).includes(times[1]))
+ assert.match(widgetBadge(api.cachedWidgetUsage().data.accounts[0]).props.accessibilityLabel,/缓存/)
+ assert.match(badge(api.managementAccounts()[0]).props.accessibilityLabel,/缓存/)
+ summary=()=>response(200,{accountId:user.id,availableCardCount:1,inviteCode:'OD-secret'})
+ const counted=(await api.refreshAccount(id,'official')).account
+ assert.equal(counted.resetCredits,1);assert.equal(counted.resetExpiries,undefined);assert.equal(counted.openDesignCardError,undefined)
+ assert.ok(walk(page()).includes('1 张')&&!walk(page()).includes('未知')&&!walk(page()).includes(times[1]))
+ assert.equal(widgetBadge(api.cachedLocalWidgetProjection().data.accounts[0]).props.children,'1')
+ assert.doesNotMatch(JSON.stringify([...store]),/OD-private-card|OD-secret|OD-control/)
+ summary=()=>response(200,{availableCardCount:0})
+ const none=(await api.refreshAccount(id,'official')).account
+ assert.equal(none.resetCredits,0);noBadge(none);assert.equal(widgetBadge(none),undefined)
+ summary=()=>response(503,{})
+ const beforeEmpty=calls.length
  inventory=()=>response(200,{items:[]})
- plan.windows.pop();plan.tier='pro';await page().props.toolbar.primaryAction.props.action();assert.equal(calls.length,n+2)
- assert.deepEqual(calls.slice(n).map(({u})=>u.slice(apiURL.length)).sort(),[cardPath,'/workspaces/personal-id/billing/preflight'])
+ plan.windows.pop();plan.tier='pro';await page().props.toolbar.primaryAction.props.action();assert.equal(calls.length,beforeEmpty+2)
+ assert.deepEqual(calls.slice(beforeEmpty).map(({u})=>u.slice(apiURL.length)).sort(),[cardPath,'/workspaces/personal-id/billing/preflight'])
  const weekly=api.managementAccounts()[0];assert.equal(api.accountPlan(weekly),'Go Pro');assert.ok(api.isWeeklyOnly(weekly));assert.ok(!walk(page()).includes('5 h'))
  for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge','accessoryRectangular','accessoryInline']){
   scripting.Widget.family=family
@@ -135,6 +172,34 @@ async function openDesignCases(){
   button(unavailable,'在 OpenDesign 官网管理重置卡')
   assert.ok(refreshed.account.openDesignCardError);assert.doesNotMatch(JSON.stringify(refreshed),/OD-secret/)
  }
+ const oneCard=async()=>{
+  inventory=()=>response(200,{items:[card]})
+  const result=await api.refreshAccount(id,'official');assert.equal(result.account.resetCredits,1)
+  assert.equal(result.account.openDesignCardError,undefined)
+  return result.account.openDesignCardsAt
+ }
+ for(const denied of [()=>response(403,{}),()=>response(200,{items:[{...card,accountId:'other'}]})]){
+  await oneCard();inventory=denied;const start=calls.length
+  const account=(await api.refreshAccount(id,'official')).account
+  assert.equal(calls.length,start+2);assert.equal(account.resetCredits,null);noBadge(account);assert.equal(widgetBadge(account),undefined)
+ }
+ await oneCard();inventory=()=>response(503,{})
+ summary=()=>response(200,{accountId:'other',availableCardCount:1})
+ assert.equal((await api.refreshAccount(id,'official')).account.resetCredits,null)
+ for(const value of [null,-1,1.5,'1',false]){
+  summary=()=>response(200,{availableCardCount:value})
+  assert.equal((await api.refreshAccount(id,'official')).account.resetCredits,null)
+ }
+ const verified=await oneCard();summary=()=>response(503,{});inventory=()=>response(429,{})
+ await tick(29*60000);const start=calls.length
+ const delayed=(await api.refreshAccount(id,'official')).account
+ assert.equal(calls.length,start+2);assert.equal(delayed.openDesignCardsAt,verified);assert.equal(delayed.resetCredits,1)
+ await tick(60000);assert.equal(api.managementAccounts()[0].resetCredits,null);assert.equal(widgetBadge(api.cachedWidgetUsage().data.accounts[0]),undefined)
+ assert.equal((await api.loadOfficialUsage()).data.accounts[0].resetCredits,null)
+ inventory=()=>response(200,{items:[{id:'cached-expiring',expiresAt:new Date(now+500).toISOString()}]})
+ await api.refreshAccount(id,'official');inventory=()=>response(503,{})
+ assert.equal((await api.refreshAccount(id,'official')).account.resetCredits,1)
+ await tick(501);assert.equal(api.managementAccounts()[0].resetCredits,null)
  inventory=()=>response(200,{items:[{id:'temporary',expiresAt:new Date(now+500).toISOString()}]})
  const recovered=await api.refreshAccount(id,'official');assert.equal(recovered.account.resetCredits,1);assert.equal(recovered.account.openDesignCardError,undefined)
  await tick(501);assert.equal(api.managementAccounts()[0].resetCredits,0)
@@ -142,6 +207,7 @@ async function openDesignCases(){
  data.workspaceMemberId='other';const mismatch=await api.refreshAccount(id,'official');assert.ok(mismatch.error);assert.equal(api.managementAccounts()[0].sevenDay.remainingPercent,78.9);data.workspaceMemberId='member'
  deny=true;const bad=await api.loadOfficialUsage();assert.ok(bad.stale&&bad.data.accounts[0].quotaStale);assert.doesNotMatch(JSON.stringify(bad),/OD-secret|OD-control/);deny=false
  const valid=()=>true
+ activation.expiresAt=new Date(now+600000).toISOString()
  const retry=async()=>{const d=await api.beginOpenDesignLogin(valid);const job=api.finishOpenDesignLogin(d,valid);await tick(1000);await job}
  await retry();assert.equal(api.officialAccounts().length,1)
  invalid=true;await assert.rejects(retry(),/核对登录账号/);invalid=false

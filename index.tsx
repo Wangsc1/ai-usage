@@ -324,6 +324,7 @@ function AccountHeaderLine({ provider, name, fixed = false, alias = "", acc, pri
   const label = region || custom || accountPlan(acc)
   const extra = region && custom && !/^(?:cn|intl)$/i.test(custom.trim()) ? custom : ""
   const count = acc?.resetCredits
+  const cachedCard = acc?.provider === "opendesign" && !!acc.openDesignCardError
   const showReset = typeof count === "number" && Number.isFinite(count) && count > 0
   const unavailable = !!acc && acc.enabled && !acc.available
   const muted = isAccountExhausted(acc)
@@ -343,7 +344,7 @@ function AccountHeaderLine({ provider, name, fixed = false, alias = "", acc, pri
     <Spacer minLength={1} />
     {showReset ? <HStack spacing={3} padding={{ horizontal: 6, vertical: 3 }} background={<RoundedRectangle cornerRadius={7} fill={tide.tint} />}>
       <Image systemName="ticket" antialiased interpolation="high" font={12} foregroundStyle={ACCENT} />
-      <Text font={11} fontWeight="semibold" foregroundStyle={ACCENT} accessibilityLabel={`重置卡 ${count} 张`}>{String(count)}</Text>
+      <Text font={11} fontWeight="semibold" foregroundStyle={ACCENT} accessibilityLabel={`重置卡 ${count} 张${cachedCard ? "（缓存）" : ""}`}>{cachedCard ? `${count} 缓存` : String(count)}</Text>
     </HStack> : null}
     {unavailable ? <Pill text="不可用" color={RED} bg={RED_PILL_BG} /> : null}
   </HStack>
@@ -801,11 +802,13 @@ function AccountCacheSections({ account, source = getSource(), refreshError = ""
       {account.openCode?.monthly ? <DetailKV label="月额度重置（北京时间）" value={iso(Date.parse(account.openCode.monthly.resetsAt ?? ""))} mono /> : null}
       {account.openCode?.limited ? <Text font={12} foregroundStyle={ORANGE}>当前 Go 额度已受限</Text> : null}
     </Section> : openDesign ? <Section listRowBackground={rowPaper()} header={<Text>重置卡</Text>}>
-      <DetailKV label={account.quotaStale && hasCards ? "可用重置卡（缓存）" : "可用重置卡"}
+      <DetailKV label={(account.quotaStale || account.openDesignCardError) && hasCards ? "可用重置卡（缓存）" : "可用重置卡"}
         value={hasCards ? `${cardCount} 张` : "未知"} mono />
       {details.map((card, i) => <DetailKV key={String(i)} label={`重置卡 ${i + 1}`}
         value={card.at == null ? "到期时间未提供" : `${iso(card.at)} 到期`} mono />)}
-      {!hasCards ? <Text font={12} foregroundStyle={SUB}>{account.openDesignCardError ?? "点右上角刷新重置卡数量"}</Text> : null}
+      {!hasCards ? <Text font={12} foregroundStyle={SUB}>{account.openDesignCardError ?? "点右上角刷新重置卡数量"}</Text>
+        : account.openDesignCardError ? <Text font={12} foregroundStyle={SUB}>本次查询失败，显示上次查到的卡数，请刷新确认。</Text>
+        : cardCount > 0 && !details.length ? <Text font={12} foregroundStyle={SUB}>已核对可用数量，未获取到期明细。</Text> : null}
       <Button title="在 OpenDesign 官网管理重置卡" systemImage="arrow.up.right.square" action={() => {
         void Safari.openURL("https://open-design.ai/cloud/dashboard#quota-reset")
       }} />
@@ -1179,7 +1182,12 @@ function SettingsView() {
       }
       if (r.data) {
         setAccounts(cachedAccounts())
-        if (requestSource === "official") setLogins(officialAccounts())
+        if (requestSource === "official") {
+          setLogins(officialAccounts())
+          // Project the same successful inventory to all widgets instead of immediately querying again.
+          if (r.data.accounts.some(a => a.provider === "opendesign" && !a.quotaStale && a.resetCredits != null && !a.openDesignCardError))
+            requestLocalWidgetProjection("official", 30000)
+        }
         await Widget.reloadAll()
         reloaded = true
       }

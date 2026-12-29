@@ -122,6 +122,7 @@ function CreditsRows({ acc, font = 8, compact = false, fullWidth = false, alignE
 }
 
 function AccountTitle({ acc, font }: { acc: Account; font: number }) {
+  const cachedCard = acc.provider === "opendesign" && !!acc.openDesignCardError
   const showReset = typeof acc.resetCredits === "number" && Number.isFinite(acc.resetCredits) && acc.resetCredits > 0
   // Same full-width container as the quota rows: trailing reset text aligns to the percentage right edge.
   // Only the two text labels share a baseline. Keep the icon and trailing items centered.
@@ -138,7 +139,8 @@ function AccountTitle({ acc, font }: { acc: Account; font: number }) {
     {showReset ? <HStack spacing={2} fixedSize={{ horizontal: true, vertical: true }}>
       <Image systemName="ticket" antialiased interpolation="high" font={font - 2} foregroundStyle={tide.accent} />
       <Text font={font - 3} fontWeight="semibold" monospacedDigit foregroundStyle={tide.accent} lineLimit={1}
-        accessibilityLabel={`重置卡 ${acc.resetCredits} 张`}>{String(acc.resetCredits)}</Text>
+        accessibilityLabel={`重置卡 ${acc.resetCredits} 张${cachedCard ? "（缓存）" : ""}`}>{String(acc.resetCredits)}</Text>
+      {cachedCard ? <Image systemName="clock" font={font - 3} foregroundStyle={ORANGE} /> : null}
     </HStack> : null}
   </HStack>
 }
