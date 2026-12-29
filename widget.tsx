@@ -122,23 +122,24 @@ function CreditsRows({ acc, font = 8, compact = false, fullWidth = false, alignE
 }
 
 function AccountTitle({ acc, font }: { acc: Account; font: number }) {
+  const muted = isQuotaExhausted(acc)
   const cachedCard = acc.provider === "opendesign" && !!acc.openDesignCardError
   const showReset = typeof acc.resetCredits === "number" && Number.isFinite(acc.resetCredits) && acc.resetCredits > 0
   // Same full-width container as the quota rows: trailing reset text aligns to the percentage right edge.
   // Only the two text labels share a baseline. Keep the icon and trailing items centered.
   return <HStack spacing={5}
     frame={showReset ? { maxWidth: "infinity" } : undefined}>
-    <ProviderIcon provider={acc.provider} size={font + 1} muted={isQuotaExhausted(acc)} />
+    <ProviderIcon provider={acc.provider} size={font + 1} muted={muted} />
     <HStack alignment="firstTextBaseline" spacing={5}>
-      <Text font={font} fontWeight="semibold" foregroundStyle={isQuotaExhausted(acc) ? SUB : FG} lineLimit={1} minScaleFactor={acc.provider === "workbuddy" ? 0.75 : undefined}>{providerName(acc)}</Text>
+      <Text font={font} fontWeight="semibold" foregroundStyle={muted ? SUB : FG} lineLimit={1} minScaleFactor={acc.provider === "workbuddy" ? 0.75 : undefined}>{providerName(acc)}</Text>
       <Text font={font - 3} foregroundStyle={SUB} minScaleFactor={0.68} lineLimit={1}>{shortName(acc)}</Text>
       {acc.quotaStale ? <Text font={font - 4} foregroundStyle={ORANGE} lineLimit={1} minScaleFactor={0.7}>{staleQuotaLabel(acc)}</Text> : null}
     </HStack>
     {acc.enabled && !acc.available ? <Text font={font - 3} foregroundStyle={RED}>不可用</Text> : null}
     {showReset ? <Spacer /> : null}
     {showReset ? <HStack spacing={2} fixedSize={{ horizontal: true, vertical: true }}>
-      <Image systemName="ticket" antialiased interpolation="high" font={font - 2} foregroundStyle={tide.accent} />
-      <Text font={font - 3} fontWeight="semibold" monospacedDigit foregroundStyle={tide.accent} lineLimit={1}
+      <Image systemName="ticket" antialiased interpolation="high" font={font - 3} foregroundStyle={FG} />
+      <Text font={font - 3} fontWeight="semibold" monospacedDigit foregroundStyle={FG} lineLimit={1}
         accessibilityLabel={`重置卡 ${acc.resetCredits} 张${cachedCard ? "（缓存）" : ""}`}>{String(acc.resetCredits)}</Text>
       {cachedCard ? <Image systemName="clock" font={font - 3} foregroundStyle={ORANGE} /> : null}
     </HStack> : null}

@@ -472,7 +472,7 @@ async function main() {
     return username
   }
   // All family layouts: common AccountTitle places one valid positive reset count at the full-width trailing edge.
-  for(const [family,parameter,titleCount,font] of [['systemSmall','1',1,11],['systemSmall','1,2',2,11],['systemMedium','',4,12],['systemLarge','',4,12]]){
+  for(const [family,parameter,titleCount,font] of [['systemSmall','1',1,11],['systemSmall','1,2',2,11],['systemMedium','',4,12],['systemLarge','',4,12],['systemExtraLarge','',4,12],['accessoryRectangular','',1,11]]){
     scripting.Widget.family=family;scripting.Widget.parameter=parameter
     for(const reset of [1,37,0,null,undefined,-1,NaN,Infinity]){
       const resetData={...singleData,accounts:singleData.accounts.map(a=>({...a,resetCredits:reset,name:'很长的账号用户名用于测试压缩但不挤掉重置卡'}))}
@@ -489,12 +489,24 @@ async function main() {
           assert.equal(row.props.alignment,undefined);assert.equal(row.props.frame.maxWidth,'infinity')
           const [spacer,badge]=children.slice(-2);assert.equal(spacer.type,'Spacer');assert.equal(badge.type,'HStack')
           const [ticket,text]=badge.props.children;assert.equal(ticket.props.systemName,'ticket')
-          assert.equal(text.props.children,String(reset));assert.equal(text.props.foregroundStyle,api.tide.accent)
+          assert.equal(ticket.props.font,font-3);assert.equal(ticket.props.foregroundStyle,api.tide.ink)
+          assert.equal(text.props.children,String(reset));assert.equal(text.props.foregroundStyle,api.tide.ink)
           assert.equal(text.props.font,name.props.font);assert.equal(text.props.lineLimit,1)
           assert.equal(badge.props.fixedSize.horizontal,true);assert.equal(badge.props.fixedSize.vertical,true)
         } else {assert.equal(row.props.frame,undefined);assert.equal(row.props.alignment,undefined);assert.ok(!children.some(x=>x.type==='Spacer'))}
       }
     }
+  }
+  for(const provider of ['openai','claude','opendesign'])for(const font of [11,12])for(const remainingPercent of [0,80]){
+    const acc={...singleData.accounts[0],provider,resetCredits:1,fiveHour:{remainingPercent},sevenDay:{remainingPercent:90},
+      openDesignCardError:provider==='opendesign'?'cached':undefined}
+    const row=AccountTitle({acc,font}),service=row.props.children[1].props.children[0]
+    const [ticket,count,clock]=row.props.children.at(-1).props.children
+    const color=remainingPercent===0?api.tide.secondary:api.tide.ink
+    assert.equal(service.props.foregroundStyle,color)
+    for(const node of [ticket,count])assert.equal(node.props.foregroundStyle,api.tide.ink)
+    assert.equal(ticket.props.font,font-3);assert.equal(count.props.font,font-3)
+    if(provider==='opendesign')assert.equal(clock.props.foregroundStyle,api.tide.low)
   }
   // Direct same-account parity: reset=1 adds only trailing Spacer/RE, never changes title vertical alignment.
   // Check emitted layout constraints; actual glyph positioning still needs native rendering.
@@ -508,7 +520,7 @@ async function main() {
     assert.equal(JSON.stringify(added.slice(0,original.length)),JSON.stringify(original))
     const username=checkTitleBaseline(noReset,font),re=added.at(-1).props.children[1]
     checkTitleBaseline(withReset,font)
-    assert.equal(re.props.font,username.props.font);assert.equal(re.props.foregroundStyle,api.tide.accent)
+    assert.equal(re.props.font,username.props.font);assert.equal(re.props.foregroundStyle,api.tide.ink)
     for(const text of [username,re])for(const forbidden of ['offset','padding','alignmentGuide','baselineOffset'])assert.equal(text.props[forbidden],undefined)
     assert.equal(added.at(-2).type,'Spacer');assert.equal(withReset.props.frame.maxWidth,'infinity')
   }
