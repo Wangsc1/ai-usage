@@ -138,7 +138,7 @@ function AccountTitle({ acc, font }: { acc: Account; font: number }) {
     {acc.enabled && !acc.available ? <Text font={font - 3} foregroundStyle={RED}>不可用</Text> : null}
     {showReset ? <Spacer /> : null}
     {showReset ? <HStack spacing={2} fixedSize={{ horizontal: true, vertical: true }}>
-      <Image systemName="ticket" antialiased interpolation="high" font={font - 3} foregroundStyle={FG} />
+      <Image systemName="ticket" antialiased interpolation="high" font={font - 4} foregroundStyle={FG} />
       <Text font={font - 3} fontWeight="semibold" monospacedDigit foregroundStyle={FG} lineLimit={1}
         accessibilityLabel={`重置卡 ${acc.resetCredits} 张${cachedCard ? "（缓存）" : ""}`}>{String(acc.resetCredits)}</Text>
       {cachedCard ? <Image systemName="clock" font={font - 3} foregroundStyle={ORANGE} /> : null}

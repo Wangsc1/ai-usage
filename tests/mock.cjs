@@ -489,7 +489,7 @@ async function main() {
           assert.equal(row.props.alignment,undefined);assert.equal(row.props.frame.maxWidth,'infinity')
           const [spacer,badge]=children.slice(-2);assert.equal(spacer.type,'Spacer');assert.equal(badge.type,'HStack')
           const [ticket,text]=badge.props.children;assert.equal(ticket.props.systemName,'ticket')
-          assert.equal(ticket.props.font,font-3);assert.equal(ticket.props.foregroundStyle,api.tide.ink)
+          assert.equal(ticket.props.font,font-4);assert.equal(ticket.props.foregroundStyle,api.tide.ink)
           assert.equal(text.props.children,String(reset));assert.equal(text.props.foregroundStyle,api.tide.ink)
           assert.equal(text.props.font,name.props.font);assert.equal(text.props.lineLimit,1)
           assert.equal(badge.props.fixedSize.horizontal,true);assert.equal(badge.props.fixedSize.vertical,true)
@@ -505,7 +505,7 @@ async function main() {
     const color=remainingPercent===0?api.tide.secondary:api.tide.ink
     assert.equal(service.props.foregroundStyle,color)
     for(const node of [ticket,count])assert.equal(node.props.foregroundStyle,api.tide.ink)
-    assert.equal(ticket.props.font,font-3);assert.equal(count.props.font,font-3)
+    assert.equal(ticket.props.font,font-4);assert.equal(count.props.font,font-3)
     if(provider==='opendesign')assert.equal(clock.props.foregroundStyle,api.tide.low)
   }
   // Direct same-account parity: reset=1 adds only trailing Spacer/RE, never changes title vertical alignment.
