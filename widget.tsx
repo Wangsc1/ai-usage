@@ -115,7 +115,7 @@ function CreditsRows({ acc, font = 8, compact = false, bodyHeight, inline }: { a
   const c = acc.credits, muted = isQuotaExhausted(acc)
   const amount = (n: number | null | undefined) => c?.reliable && typeof n === "number" && Number.isFinite(n) && n >= 0 ? n.toFixed(2) : "未提供"
   const remaining = amount(c?.remaining)
-  const consumption = c?.reliable && c.capacity != null && c.used != null ? fmtWorkBuddyUsed(c.used, c.capacity) : ""
+  const consumption = c?.reliable ? fmtWorkBuddyUsed(c.used, c.capacity, "percent") : ""
   const packages = (isGlobalWorkBuddy(acc) && c?.complete === false ? [] : c?.packages ?? []).filter(p => p.expiresAt && Date.parse(p.expiresAt) > Date.now() && p.remaining != null && p.remaining > 0).sort((a,b) => a.expiresAt!.localeCompare(b.expiresAt!))
   const expiry = packages[0]
   const stamp = (iso: string) => new Date(Date.parse(iso) + 8 * 3600000).toISOString().slice(2,16).replace("T", " ")

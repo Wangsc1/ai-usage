@@ -497,11 +497,31 @@ async function main(){
   if(mode==='yes'){const original=handler;handler=async(u,o)=>u.endsWith('/oauth/accounts/wb')?response(404,{}):original(u,o);const failedAccount=(await api.loadUsage()).data.accounts[0];assert.equal(failedAccount.credits.remaining,12.75);assert.equal(api.fmtWorkBuddyCheckin(failedAccount.credits.checkin),'签到未知（查询失败）','failed/missing detail must not carry previous checked-in as current');}
  }
  const shape={id:'layout',provider:'workbuddy',name:'Fixture',enabled:true,available:true,fiveHour:{},sevenDay:{},credits:{...snapshot.credits,packages:[],status:'known',complete:true,fetchedAt:now,checkin:api.workBuddyCheckin({todayCheckedIn:true},now)}};
+ {
+  const sample={...shape,credits:{...shape.credits,reliable:true,remaining:3899.75,used:100.25,capacity:4000}}
+  const other={...shape,id:'peer',provider:'openai',credits:undefined}
+  for(const realm of ['cn','global'])for(const [family,width,height,max] of [['systemSmall',158,158,2],['systemMedium',349,164,4],['systemLarge',358,376,4],['systemExtraLarge',720,376,4],['accessoryRectangular',158,76,1]]){
+   scripting.Widget.family=family;scripting.Widget.displaySize={width,height};scripting.Widget.parameter=''
+   for(let count=1;count<=max;count++)for(let slot=0;slot<count;slot++){
+    const accounts=Array.from({length:count},(_,i)=>i===slot?{...sample,credits:{...sample.credits,realm}}:{...other,id:'peer-'+i})
+    const nodes=walk(widget.Root({data:{accounts,fetchedAt:now},error:null}))
+    const points=nodes.filter(n=>n?.type==='Text'&&typeof n.props.children==='string'&&n.props.children.startsWith('剩余积分 '))
+    assert.equal(points.length,1);assert.equal(points[0].props.children,'剩余积分 3899.75 · 已用 2.51%')
+    assert.equal(points[0].props.lineLimit,1);assert.equal(points[0].props.minScaleFactor,0.65)
+    assert.equal(points[0].props.font,family.includes('Large')?11:10)
+   }
+  }
+  const details=walk(app.AccountCacheSections({account:sample,source:'official'}))
+  assert.ok(details.includes('已用 2.51%（100.25 / 4,000.00）'))
+  assert.equal(api.fmtWorkBuddyUsed(0,100,'percent'),'已用 0.00%')
+  for(const [used,total] of [[0,0],[null,100],[2,null],[NaN,100],[-1,100]])assert.equal(api.fmtWorkBuddyUsed(used,total,'percent'),'')
+  console.log('PASS WorkBuddy CN/INTL: compact credits in all desktop slots and rectangular lock screen; full usage in details')
+ }
  for(const family of ['systemSmall','systemMedium','systemLarge','systemExtraLarge','accessoryRectangular']){
   scripting.Widget.family=family;scripting.Widget.parameter='';scripting.Widget.displaySize={width:358,height:376}
   const credits={...shape.credits,capacity:500,used:200,remaining:300,reliable:true}
   const show=c=>walk(widget.Root({data:{accounts:[{...shape,credits:c}],fetchedAt:now},error:null})).filter(x=>typeof x==='string')
-  assert.ok(show(credits).includes('剩余积分 300.00 · 已用 40.00%（200.00 / 500.00）'),family)
+  assert.ok(show(credits).includes('剩余积分 300.00 · 已用 40.00%'),family)
   for(const realm of ['cn','global']){
    const noTotal=show({...credits,realm,capacity:null,used:null})
    assert.ok(noTotal.includes('剩余积分 300.00'));assert.doesNotMatch(noTotal.join(' '),/已用/)
@@ -514,7 +534,7 @@ async function main(){
  }
  for(const state of [true,false,null]){
   const account={...shape,credits:{...shape.credits,checkin:api.workBuddyCheckin({todayCheckedIn:state},now)}};
-  const rows=widget.CreditsRows({acc:account});const children=rows.props.children.filter(Boolean);assert.equal(children[0].props.children,'账户: 个人 · 中国区 | '+api.fmtWorkBuddyCheckin(account.credits.checkin));assert.equal(children[1].props.children,`剩余积分 ${account.credits.remaining.toFixed(2)} · 已用 ${(account.credits.used/account.credits.capacity*100).toFixed(2)}%（${account.credits.used.toFixed(2)} / ${account.credits.capacity.toFixed(2)}）`);assert.equal(children[0].props.font,children[1].props.font);assert.equal(children.filter(x=>String(x.props.children).includes('签到')).length,1);assert.ok(String(children[2].props.children).includes('有效期'));assert.equal(children[2].props.font,children[0].props.font);assert.equal(children[2].props.fontWeight,children[0].props.fontWeight);assert.equal(children[2].props.monospacedDigit,children[0].props.monospacedDigit);assert.ok(!children.some(x=>String(x.props.children).startsWith('已用 ')));assert.equal(rows.props.spacing,6);assert.equal(widget.CreditsRows({acc:account,compact:true}).props.spacing,3);
+  const rows=widget.CreditsRows({acc:account});const children=rows.props.children.filter(Boolean);assert.equal(children[0].props.children,'账户: 个人 · 中国区 | '+api.fmtWorkBuddyCheckin(account.credits.checkin));assert.equal(children[1].props.children,`剩余积分 ${account.credits.remaining.toFixed(2)} · 已用 ${(account.credits.used/account.credits.capacity*100).toFixed(2)}%`);assert.equal(children[0].props.font,children[1].props.font);assert.equal(children.filter(x=>String(x.props.children).includes('签到')).length,1);assert.ok(String(children[2].props.children).includes('有效期'));assert.equal(children[2].props.font,children[0].props.font);assert.equal(children[2].props.fontWeight,children[0].props.fontWeight);assert.equal(children[2].props.monospacedDigit,children[0].props.monospacedDigit);assert.ok(!children.some(x=>String(x.props.children).startsWith('已用 ')));assert.equal(rows.props.spacing,6);assert.equal(widget.CreditsRows({acc:account,compact:true}).props.spacing,3);
   for(const family of ['systemSmall','systemMedium','systemLarge','accessoryRectangular']){scripting.Widget.family=family;scripting.Widget.displaySize=family==='systemSmall'?{width:160,height:160}:family==='systemLarge'?{width:360,height:380}:{width:360,height:170};const tree=walk(widget.Root({data:{accounts:[account,{...account,id:'other',credits:{...account.credits,checkin:api.workBuddyCheckin({todayCheckedIn:state===true?false:true},now)}}],fetchedAt:now},stale:false,error:null}));assert.ok(tree.includes('账户: 个人 · 中国区 | '+api.fmtWorkBuddyCheckin(account.credits.checkin)));assert.equal(tree.filter(x=>typeof x==='string'&&x.includes('签到')).length,family==='accessoryRectangular'?1:2);assert.ok(!tree.filter(x=>typeof x==='string').join(' ').includes('采集'));}
  }
  for(const [remaining,expected] of [[3682.890000001,'3682.89'],[12.346,'12.35'],[12.344,'12.34'],[0,'0.00'],[1500,'1500.00']]){const rows=widget.CreditsRows({acc:{...shape,credits:{...shape.credits,reliable:true,remaining}}});assert.ok(rows.props.children.filter(Boolean)[1].props.children.startsWith('剩余积分 '+expected+' · 已用 '));}
