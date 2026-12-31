@@ -522,24 +522,24 @@ async function main(){
  for(const family of ['systemLarge','systemExtraLarge']) for(const height of [360,376,380]) {
   scripting.Widget.family=family;scripting.Widget.displaySize={width:358,height};scripting.Widget.parameter='';
   const accounts=[...Array.from({length:3},(_,i)=>({...shape,id:'quota-'+i,provider:i===2?'claude':'openai'})),shape];
-  const root=widget.Root({data:{accounts,fetchedAt:now},stale:false,error:null});assert.equal(root.type,'ZStack');assert.equal(root.props.children[0].props.children[0].props.frame.height,height-32);assert.equal(root.props.children[1].props.children[1].props.offset.x,3);assert.equal(root.props.children[1].props.children[1].props.offset.y,6);
-  const tree=walk(root),credits=tree.find(x=>x?.type==='VStack'&&x.props?.frame?.alignment==='leading'&&x.props?.children?.[0]?.props?.children==='账户: 个人 · 中国区 | 已签到');assert.ok(credits);assert.equal(credits.props.frame.maxWidth,'infinity');assert.equal(credits.props.spacing,3);assert.equal(credits.props.children[0].props.font,11);assert.equal(credits.props.children[2].props.font,11);assert.equal(tree.filter(x=>x?.type==='Button'&&x.props.intent).length,1);
+  const root=widget.Root({data:{accounts,fetchedAt:now},stale:false,error:null});assert.equal(root.type,'ZStack');assert.equal(root.props.children[0].props.padding.bottom,8);assert.equal(root.props.padding.vertical,12);assert.equal(root.props.children[1].props.children[1].props.offset.x,3);assert.equal(root.props.children[1].props.children[1].props.offset.y,6);
+  const tree=walk(root),credits=tree.find(x=>x?.type==='VStack'&&x.props?.frame?.alignment==='leading'&&x.props?.children?.[0]?.props?.children==='账户: 个人 · 中国区 | 已签到');assert.ok(credits);assert.equal(credits.props.frame.maxWidth,'infinity');assert.equal(credits.props.frame.height,43);assert.equal(credits.props.spacing,0);assert.equal(credits.props.children[0].props.font,11);assert.equal(credits.props.children[2].props.font,11);assert.equal(credits.props.children[4].props.frame.height,13);assert.equal(credits.props.children[4].props.children.props.font,11);assert.equal(tree.filter(x=>x?.type==='Button'&&x.props.intent).length,1);
   const quotaRoot=widget.Root({data:{accounts:accounts.slice(0,3),fetchedAt:now},stale:false,error:null});assert.equal(quotaRoot.type,'ZStack');assert.equal(quotaRoot.props.children[0].props.padding.bottom,8);
   const footer=root.props.children[1];for(const other of ['systemSmall','systemMedium']){scripting.Widget.family=other;const otherRoot=widget.Root({data:{accounts,fetchedAt:now},stale:false,error:null});assert.deepEqual(JSON.parse(JSON.stringify(otherRoot.props.children[1])),JSON.parse(JSON.stringify(footer)));}scripting.Widget.family=family;
  }
  console.log('PASS Large/ExtraLarge mixed four-account WorkBuddy full-width leading rows, preserved font, 8pt content reservation + footer tree identical to Small/Medium; same reservation without WorkBuddy; NOT native pixel proof');
- for(const [family,count,shift] of [['systemMedium',4,0],['systemMedium',3,0],['systemMedium',2,0],['systemMedium',1,0],['systemSmall',2,2],['systemSmall',1,2],['systemLarge',4,0]]) {
+ for(const [family,count,shift] of [['systemMedium',4,0],['systemMedium',3,0],['systemMedium',2,0],['systemMedium',1,0],['systemSmall',2,0],['systemSmall',1,0],['systemLarge',4,0]]) {
   scripting.Widget.family=family;scripting.Widget.parameter='';scripting.Widget.displaySize={width:358,height:family==='systemLarge'?376:170};
   const accounts=[...Array.from({length:count-1},(_,i)=>({...shape,id:'align-'+i,provider:'claude'})),shape];const tree=walk(widget.Root({data:{accounts,fetchedAt:now},stale:false,error:null}));
   const expiry=tree.find(x=>x?.type==='Text'&&x.props.children==='有效期未提供');assert.ok(expiry);assert.equal(expiry.props.offset?.y??0,shift);assert.equal(expiry.props.offset?.x??0,0);const points=tree.find(x=>x?.type==='Text'&&typeof x.props.children==='string'&&x.props.children.startsWith('剩余积分 '));const profile=tree.find(x=>x?.type==='Text'&&typeof x.props.children==='string'&&x.props.children.startsWith('账户: 个人'));assert.ok(points);assert.ok(profile);assert.equal(profile.props.offset?.y??0,0);assert.equal(points.props.offset?.y??0,shift/2);assert.equal((points.props.offset?.y??0)-(profile.props.offset?.y??0),(expiry.props.offset?.y??0)-(points.props.offset?.y??0));assert.equal(expiry.props.font,family==='systemLarge'?11:10);assert.equal(tree.filter(x=>x?.type==='Button'&&x.props.intent).length,1);
-  if(family==='systemMedium'){
+  if(family==='systemMedium'||family==='systemSmall'){
    const panel=tree.find(x=>x?.type==='VStack'&&x.props.children?.[0]===profile)
-   assert.equal(panel.props.frame.height,41);assert.equal(panel.props.spacing,0)
+   assert.equal(panel.props.frame.height,family==='systemMedium'?41:56.5);assert.equal(panel.props.spacing,0)
    const lines=panel.props.children;assert.equal(lines[1].type,'Spacer');assert.equal(lines[3].type,'Spacer')
    assert.equal(lines[2],points);assert.equal(lines[4].props.children,expiry);assert.equal(lines[4].props.offset.y,5/3)
   }
  }
- console.log('PASS Medium (1–4) equal flexible gaps and shared caption edge; Small retains 0/1/2pt row offsets; text font/content, Large and footer preserved; NOT native pixel proof');
+ console.log('PASS Medium (1–4) equal flexible gaps and shared caption edge; Small (1–2) shares flexible text layout; text font/content, Large and footer preserved; NOT native pixel proof');
  const creditsTree=(family,accounts)=>{scripting.Widget.family=family;scripting.Widget.displaySize=family==='systemSmall'?{width:170,height:170}:{width:358,height:170};scripting.Widget.parameter='';return walk(widget.Root({data:{accounts,fetchedAt:now},stale:false,error:null})).find(x=>x?.type==='VStack'&&x.props.children?.[0]?.props?.children==='账户: 个人 · 中国区 | 已签到')};
  const peer={...shape,id:'small-peer',provider:'claude'};const smallCredits=creditsTree('systemSmall',[shape]);
  for(const accounts of [[shape],[shape,peer],[peer,shape],[shape,{...shape,id:'small-wb2'}]]){

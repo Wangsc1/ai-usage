@@ -28,9 +28,9 @@ TYPESCRIPT_PATH=/absolute/path/to/typescript node tests/run.cjs
 - `services-refresh.cjs`：轮换时保留新行、独立查询结果、旧版登录、未保存的轮换凭据。
 - `detail-refresh.cjs` 和 `widget-deadline.cjs` 同步覆盖兑换保护、库存版本、离页、主动刷新及切换期间的视图提交。所有兑换均为模拟，不连接真实账号。
 
-## 中号小组件布局
+## 桌面小组件布局
 
-新增登录时复用 `widget.tsx` 的 `Quad`，按公共标题和内容高度排版，纯文字行可用 `mediumTextRows`。不要按平台、账号位置或是否有预估额外扩展格子。把新内容形态加入 `mock.cjs` 的 `shapes`：轮换 1–4 个账号及左右顺序，检查标题、末行文字或末条进度条、刷新区。JSX 测试不代替 iPhone 字体和像素验收。
+新增登录时复用 `widget.tsx` 的 `Quad`，按公共标题和内容高度排版，纯文字行可用 `accountTextRows`。不要按平台、账号位置或是否有预估额外扩展格子。把新内容形态加入 `mock.cjs` 的 `shapes`：小号轮换 1–2 个账号，中号、大号和特大号轮换 1–4 个账号，并交换位置。检查标题、末行文字或末条进度条、分隔线、统计区和刷新区。JSX 测试不代替 iPhone 字体和像素验收。
 
 ## 边界
 
